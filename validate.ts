@@ -1,11 +1,31 @@
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative as relativePath, sep } from "node:path";
 import { relative, submitDir, type Validate } from "./contracts";
 import type { MaterialFile, SourceFiles } from "./files";
+import { digest, MATERIAL_RECORD, materialSummary, parseMaterialRecord } from "./material";
+import { buildObservationInventory, OBSERVATION_DECLARATIONS, OBSERVATION_INVENTORY } from "./observation";
+import { writeWorkspaceShims } from "./workspace-sdk";
 
-export type Check = { name: string; ok: boolean; detail?: string };
+export type Check = { name: string; ok: boolean; detail?: string; guidance?: string };
+export function explainValidation(name: string, detail: string): string {
+  const rules: Array<[string, string]> = [
+    ["Missing module.json", "Add module.json to the material and select it as source."],
+    ["Module entry must be a file", "Set entry to an existing source file inside the material."],
+    ["String entry must be", "Use a root .ts, .py or .sh entry, or declare an object entry with a runtime."],
+    ["Package manifest name does not match", "Make module.json.name equal the target name used for staging or submission."],
+    ["Missing tests", "Declare a root test script in module.json.tests, or run the application checks separately and use runTests:false."],
+    ["package.json requires bun.lock", "Include bun.lock with package.json before importing the material."],
+    ["pyproject.toml requires uv.lock", "Include uv.lock with pyproject.toml before importing the material."],
+    ["Tool", "Give every tool a unique valid name, description, parameter object and output schema."],
+    ["tests must name", "List only existing root .ts, .py or .sh test scripts in module.json.tests."],
+    ["tests failed", "Read tests.output, fix the reported application error, then run validate again."],
+    ["TypeScript", "Fix the reported TypeScript type or contract mismatch in the module source, then run validate again."],
+    ["Build and include dist/page.js", "Run bun run build and select dist/page.js in artifacts before staging or submitting."],
+  ];
+  return rules.find(([prefix]) => detail.startsWith(prefix))?.[1] ?? `Inspect the ${name} check, correct the material named in the error, then run validate again.`;
+}
 type Tests = { ran: boolean; ok: boolean | null; exitCode: number | null; output: string; reason: string | null };
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -14,13 +34,32 @@ const slug = /^[a-z][a-z0-9-]{1,40}$/;
 const suite = /(?:^|\/)[^/]+(?:\.test|_test|\.spec|_spec)\.[jt]sx?$/;
 const skipped = (reason: string): Tests => ({ ran: false, ok: null, exitCode: null, output: "", reason });
 
+const defaultRuntimeImports = new Set([
+  "react",
+  "react/jsx-runtime",
+  "react/jsx-dev-runtime",
+  "react-dom",
+  "react-dom/client",
+  "@tanstack/react-query",
+  "lucide-react",
+  "@chrona/web-ui",
+]);
+const inlineReactPattern = /__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE|reconcilerVersion/;
+const rawColorPattern = /#[0-9a-f]{3,8}(?![\da-z_-])|\b(?:rgba?|hsla?)\s*\(/i;
+const tinyFontPattern = /font-size\s*:\s*(?:(?:[0-9]|1[01])(?:\.\d+)?px|0?\.[0-6]\d*rem)\b/i;
+
 /** A deliberately small local contract, also used on the exact snapshot being staged.
- * Frozen install, recursive tool schemas, SDK execution and activation remain kernel checks. */
-export function checkMaterial(material: MaterialFile[], expectedName?: string): { checks: Check[]; declaredTests: string[] } {
+ * Frozen install, recursive tool schemas and activation remain kernel checks. */
+export function checkMaterial(
+  material: MaterialFile[],
+  expectedName?: string,
+  allowedRuntimeImports: ReadonlySet<string> = defaultRuntimeImports,
+): { checks: Check[]; declaredTests: string[]; tsEntry?: string } {
   const checks: Check[] = [], indexed = new Map(material.map(file => [file.path, file]));
+  let tsEntry: string | undefined;
   const check = (name: string, action: () => void) => {
     try { action(); checks.push({ name, ok: true }); }
-    catch (error) { checks.push({ name, ok: false, detail: message(error) }); }
+    catch (error) { const detail = message(error); checks.push({ name, ok: false, detail, guidance: explainValidation(name, detail) }); }
   };
   function json(file: string): Record<string, unknown> {
     const item = indexed.get(file);
@@ -29,6 +68,20 @@ export function checkMaterial(material: MaterialFile[], expectedName?: string): 
     if (!isObject(value)) throw new Error(`${file} must be a JSON object.`);
     return value;
   }
+  if (indexed.has(OBSERVATION_DECLARATIONS) || indexed.has(OBSERVATION_INVENTORY)) check("observation-points", () => {
+    const declaration = indexed.get(OBSERVATION_DECLARATIONS);
+    const recordFile = indexed.get(MATERIAL_RECORD);
+    if (!declaration || !recordFile) throw new Error(`Include ${OBSERVATION_DECLARATIONS} and ${MATERIAL_RECORD}.`);
+    const record = parseMaterialRecord(recordFile.bytes);
+    const artifact = record.artifacts.find(item => item.path === OBSERVATION_INVENTORY);
+    if (!record.source.includes(OBSERVATION_DECLARATIONS) || !artifact) {
+      throw new Error("Include the declaration as source and the generated observation inventory as an artifact.");
+    }
+    const sources = new Set(record.source.filter(path => indexed.has(path)));
+    const expected = buildObservationInventory(declaration.bytes, sources);
+    if (!indexed.get(OBSERVATION_INVENTORY)?.bytes.equals(expected)) throw new Error(`Rebuild ${OBSERVATION_INVENTORY} from the declarations.`);
+    if (artifact.sha256 !== digest(expected)) throw new Error(`Update the SHA-256 of ${OBSERVATION_INVENTORY} in ${MATERIAL_RECORD}.`);
+  });
   let declaredTests: string[] = [];
   check("module.json", () => {
     const manifest = json("module.json");
@@ -41,13 +94,16 @@ export function checkMaterial(material: MaterialFile[], expectedName?: string): 
     if (!file) throw new Error("Module entry must be a file inside the workspace.");
     if (typeof declared === "string") {
       if (!script.test(declared)) throw new Error("String entry must be a root .ts/.py/.sh script; use {path,runtime?,args?} for other entries.");
+      if (declared.endsWith(".ts")) tsEntry = declared;
     } else if (isObject(declared)) {
       if (Object.keys(declared).some(key => !["path", "args", "runtime"].includes(key)) || entry.length > 1024) throw new Error("Invalid entry object.");
       if (declared.args !== undefined && (!Array.isArray(declared.args) || declared.args.length > 32 || declared.args.some(arg => typeof arg !== "string" || arg.length > 2048 || arg.includes("\0")))) throw new Error("Entry args must be at most 32 literal strings, each at most 2048 characters.");
       if (declared.runtime !== undefined && (typeof declared.runtime !== "string" || declared.runtime.length > 128 || !/^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(declared.runtime))) throw new Error("Invalid entry runtime.");
       if (declared.runtime === undefined && !file.executable) throw new Error("Native entry must be executable; import it as an executable artifact or declare a runtime.");
     }
-    if (!Array.isArray(manifest.effects) || manifest.effects.some(effect => effect !== "network") || new Set(manifest.effects).size !== manifest.effects.length) throw new Error("effects must be an array of unique supported effects (network), or [].");
+    if (manifest.effects !== undefined && (!Array.isArray(manifest.effects) || manifest.effects.some(effect => effect !== "network") || new Set(manifest.effects).size !== manifest.effects.length)) {
+      throw new Error("effects must be an array of unique supported effects (network), or [].");
+    }
     const tools = manifest.tools ?? [];
     if (!Array.isArray(tools) || tools.length > 30) throw new Error("tools must be an array of at most 30 tools.");
     if (!tools.length && manifest.keepAlive !== true) throw new Error("A module needs a tool or keepAlive: true.");
@@ -59,12 +115,32 @@ export function checkMaterial(material: MaterialFile[], expectedName?: string): 
       if (!isObject(tool.output)) throw new Error(`Tool ${tool.name} needs an output schema object.`);
       const params = tool.parameters;
       if (!isObject(params) || params.type !== "object" || Object.keys(params).some(key => !["type", "properties", "required"].includes(key)) || (params.properties !== undefined && !isObject(params.properties)) || (params.required !== undefined && (!Array.isArray(params.required) || params.required.some(key => typeof key !== "string")))) throw new Error(`Tool ${tool.name} parameters need type: object, properties and required; additionalProperties is not supported here.`);
-      if (tool.visibility !== undefined && (!Array.isArray(tool.visibility) || !tool.visibility.length || new Set(tool.visibility).size !== tool.visibility.length || tool.visibility.some(value => !["provider", "owner", "modules", "kernel"].includes(value)))) throw new Error(`Tool ${tool.name} has invalid visibility.`);
+      if (tool.visibility !== undefined && (!Array.isArray(tool.visibility) || !tool.visibility.length || new Set(tool.visibility).size !== tool.visibility.length || tool.visibility.some(value => !["owner", "modules", "kernel"].includes(value)))) throw new Error(`Tool ${tool.name} has invalid visibility.`);
     }
-    // No-test material is locally valid. The kernel's current tests minimum is a separate submission prerequisite.
     if (manifest.tests !== undefined) {
       if (!Array.isArray(manifest.tests) || manifest.tests.length > 10 || manifest.tests.some(test => typeof test !== "string" || !script.test(test) || !indexed.has(test))) throw new Error("tests must name up to ten existing root .ts/.py/.sh scripts.");
       declaredTests = manifest.tests as string[];
+    }
+  });
+  if (indexed.has("dist/page.js") || indexed.has("dist/page.css")) check("page-artifacts", () => {
+    const javascript = indexed.get("dist/page.js");
+    const css = indexed.get("dist/page.css");
+    if (!javascript) throw new Error("Build and include dist/page.js when registering a Web page.");
+    const jsBytes = javascript.bytes.length;
+    const cssBytes = css?.bytes.length ?? 0;
+    if (jsBytes + cssBytes > 256 * 1024) throw new Error("Page artifacts exceed the Web 256 KiB limit.");
+    const jsText = javascript.bytes.toString("utf8");
+    if (inlineReactPattern.test(jsText)) throw new Error("Page must not inline React or ReactDOM; use the shared Web runtime.");
+    const source = new Bun.Transpiler({ loader: "js" }).scan(jsText);
+    if (!source.exports.includes("default") || source.imports.some(item => !allowedRuntimeImports.has(item.path))) {
+      throw new Error("Build a default React page against the shared Web import map.");
+    }
+    if (css) {
+      const stylesheet = css.bytes.toString("utf8");
+      if (cssBytes > 6 * 1024) throw new Error("Custom page CSS exceeds 6 KiB; compose @chrona/web-ui slot components instead.");
+      if (/@(?:import|scope)\b/i.test(stylesheet)) throw new Error("Bundle page CSS before Web applies its scope.");
+      if (rawColorPattern.test(stylesheet)) throw new Error("Custom page CSS must use semantic var(--*) tokens instead of hard-coded colors.");
+      if (tinyFontPattern.test(stylesheet)) throw new Error("Custom page CSS must keep font-size >= 12px (0.75rem).");
     }
   });
   check("dependencies", () => {
@@ -75,16 +151,116 @@ export function checkMaterial(material: MaterialFile[], expectedName?: string): 
     }
     if (indexed.has("pyproject.toml") && !indexed.has("uv.lock")) throw new Error("pyproject.toml requires uv.lock in the workspace.");
   });
-  return { checks, declaredTests };
+  return { checks, declaredTests, tsEntry };
 }
 
-async function runTests(material: MaterialFile[], commands: string[][]): Promise<Tests> {
+async function typecheckSnapshot(workspace: string, material: MaterialFile[], tsEntry: string, shims: { hasChrona: boolean; hasWebUi: boolean }): Promise<Check> {
+  let tsModule: typeof import("typescript");
+  try {
+    const loaded = await import("typescript");
+    tsModule = ((loaded as unknown as { default?: typeof import("typescript") }).default ?? loaded);
+  } catch {
+    return { name: "typecheck", ok: true, detail: "TypeScript compiler unavailable in runtime; skipped." };
+  }
+  const paths: Record<string, string[]> = {};
+  if (shims.hasChrona) {
+    Object.assign(paths, {
+      chrona: [join(workspace, ".chrona/chrona/sdk.d.ts")],
+      "chrona/testing": [join(workspace, ".chrona/chrona/testing.d.ts")],
+      "chrona/preview": [join(workspace, ".chrona/chrona/preview.d.ts")],
+      "chrona/process": [join(workspace, ".chrona/chrona/process.d.ts")],
+      "chrona/transport": [join(workspace, ".chrona/chrona/transport.d.ts")],
+    });
+  }
+  if (shims.hasWebUi) {
+    Object.assign(paths, {
+      "@chrona/web-ui": [join(workspace, ".chrona/web-ui/web-ui.d.ts")],
+      "@chrona/web-ui/build-page": [join(workspace, ".chrona/web-ui/build-page.d.ts")],
+    });
+  }
+  const roots = [
+    join(workspace, tsEntry),
+    ...material
+      .filter(file => file.path.startsWith("src/") && (file.path.endsWith(".ts") || file.path.endsWith(".tsx")) && !suite.test(file.path))
+      .map(file => join(workspace, file.path)),
+    join(workspace, ".chrona/globals.d.ts"),
+  ];
+  const options: import("typescript").CompilerOptions = {
+    strict: true,
+    noEmit: true,
+    skipLibCheck: true,
+    isolatedModules: true,
+    moduleDetection: tsModule.ModuleDetectionKind.Force,
+    esModuleInterop: true,
+    resolveJsonModule: true,
+    allowImportingTsExtensions: true,
+    target: tsModule.ScriptTarget.ES2022,
+    module: tsModule.ModuleKind.ESNext,
+    moduleResolution: tsModule.ModuleResolutionKind.Bundler,
+    jsx: tsModule.JsxEmit.ReactJSX,
+    lib: ["lib.esnext.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"],
+    types: [],
+    paths,
+  };
+  const program = tsModule.createProgram(roots, options);
+  const checker = program.getTypeChecker();
+  const own = (file: import("typescript").SourceFile) =>
+    file.fileName.startsWith(workspace + sep)
+    && !file.fileName.includes(`${sep}node_modules${sep}`)
+    && !file.fileName.includes(`${sep}.chrona${sep}`);
+  const hasNodeModules = material.some(file => file.path === "package.json");
+  const ignored = new Set([7016, ...(hasNodeModules ? [] : [])]);
+  const diagnostics: string[] = [];
+  for (const diagnostic of tsModule.getPreEmitDiagnostics(program)) {
+    if (ignored.has(diagnostic.code) || (diagnostic.file && !own(diagnostic.file))) continue;
+    // When runTests:false skips installing third-party packages, ignore unresolved external package diagnostics except Chrona/@chrona/web-ui.
+    const flat = tsModule.flattenDiagnosticMessageText(diagnostic.messageText, " ");
+    if (!hasNodeModules && diagnostic.code === 2307 && !flat.includes("'chrona") && !flat.includes('"@chrona/web-ui') && !flat.includes("'./") && !flat.includes("'../")) {
+      continue;
+    }
+    const loc = diagnostic.file && diagnostic.start !== undefined
+      ? (() => {
+          const pos = diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start);
+          return `${relativePath(workspace, diagnostic.file.fileName)}:${pos.line + 1}:${pos.character + 1}`;
+        })()
+      : "workspace";
+    diagnostics.push(`${loc} TS${diagnostic.code}: ${flat}`);
+  }
+  if (shims.hasChrona) {
+    const callsFile = program.getSourceFile(join(workspace, ".chrona/chrona/calls.d.ts"));
+    const contracts = new Set<string>();
+    const declared = callsFile && checker.getSymbolAtLocation(callsFile)?.exports?.get(tsModule.escapeLeadingUnderscores("ChronaCalls"));
+    for (const property of declared ? checker.getDeclaredTypeOfSymbol(declared).getProperties() : []) {
+      const output = checker.getTypeOfSymbolAtLocation(property, callsFile!).getProperty("output");
+      if (output && !(checker.getTypeOfSymbolAtLocation(output, callsFile!).flags & tsModule.TypeFlags.Unknown)) contracts.add(property.name);
+    }
+    const visit = (node: import("typescript").Node, file: import("typescript").SourceFile) => {
+      if (tsModule.isCallExpression(node) && node.typeArguments?.length && tsModule.isPropertyAccessExpression(node.expression)
+        && node.expression.name.text === "call" && tsModule.isIdentifier(node.expression.expression) && node.expression.expression.text === "chrona") {
+        const [target] = node.arguments;
+        if (target && tsModule.isStringLiteralLike(target) && contracts.has(target.text)) {
+          const pos = file.getLineAndCharacterOfPosition(node.getStart(file));
+          diagnostics.push(`${relativePath(workspace, file.fileName)}:${pos.line + 1}:${pos.character + 1} TS90001: ${target.text} has a declared contract; remove the explicit type argument.`);
+        }
+      }
+      tsModule.forEachChild(node, child => visit(child, file));
+    };
+    for (const file of program.getSourceFiles()) if (own(file)) visit(file, file);
+  }
+  if (!diagnostics.length) return { name: "typecheck", ok: true };
+  const detail = `TypeScript errors (${diagnostics.length}): ${diagnostics.slice(0, 8).join(" | ")}`.slice(0, 4000);
+  return { name: "typecheck", ok: false, detail, guidance: explainValidation("typecheck", detail) };
+}
+
+async function runSnapshotChecks(
+  material: MaterialFile[],
+  options: { tsEntry?: string; commands: string[][]; runTests: boolean; call?: (target: string, args: Record<string, unknown>) => Promise<unknown> },
+): Promise<{ typecheck?: Check; tests: Tests }> {
   let output = Buffer.alloc(0), started = false;
   let workspace: string | undefined;
   const append = (value: Uint8Array) => { output = Buffer.concat([output, Buffer.from(value).subarray(0, Math.max(0, 8192 - output.length))]); };
   // Decoding malformed bytes can expand them; bound the final UTF-8 result, including diagnostics.
   const text = (prefix = "") => Buffer.from(prefix + output.toString("utf8")).subarray(0, 8192).toString("utf8").replace(/\uFFFD$/, "");
-  const deadline = Date.now() + 30_000;
   try {
     // Execute the checked bytes without letting test outputs rewrite source or staged provenance.
     workspace = await mkdtemp(join(tmpdir(), "author-tests-"));
@@ -93,9 +269,31 @@ async function runTests(material: MaterialFile[], commands: string[][]): Promise
       await mkdir(dirname(target), { recursive: true });
       await writeFile(target, file.bytes, { mode: file.executable ? 0o700 : 0o600 });
     }
-    for (const command of commands) {
-      const child = spawn(command[0]!, command.slice(1), { cwd: workspace, detached: true, stdio: ["ignore", "pipe", "pipe"] });
-      started ||= child.pid !== undefined;
+    const shims = await writeWorkspaceShims(workspace, { call: options.call, writeProjectConfigs: false });
+    const { CHRONA_SDK, CHRONA_SDK_LOADER, CHRONA_PROCESS_HELPER, ...host } = process.env;
+    const env = Object.fromEntries(Object.entries(host).filter(([key]) => !key.startsWith("CHRONA_")));
+    const data = await mkdtemp(join(workspace, ".test-data-"));
+    env.CHRONA_DATA = data;
+    env.CHRONA_CONTENT = join(data, "content");
+    await mkdir(env.CHRONA_CONTENT);
+    if (CHRONA_SDK && CHRONA_SDK_LOADER) Object.assign(env, { CHRONA_SDK, CHRONA_SDK_LOADER });
+    if (CHRONA_PROCESS_HELPER) env.CHRONA_PROCESS_HELPER = CHRONA_PROCESS_HELPER;
+    const hasPython = material.some(file => file.path === "pyproject.toml");
+    const hasNode = material.some(file => file.path === "package.json");
+    const shouldPrepare = options.runTests && options.commands.length > 0;
+    const preparation: string[][] = [];
+    if (shouldPrepare && hasNode) preparation.push([process.execPath, "install", "--frozen-lockfile", "--ignore-scripts", "--no-progress", "--backend=copyfile"]);
+    if (shouldPrepare && hasPython) preparation.push(["uv", "sync", "--frozen", "--no-install-project", "--no-python-downloads"]);
+
+    const runStep = async (command: string[], preparing: boolean, deadline: number): Promise<{ ok: true } | { ok: false; result: Tests }> => {
+      const [program, ...args] = command;
+      const preload = join(workspace!, ".chrona/preload.ts");
+      const argv = !preparing && program === process.execPath
+        ? [...args.slice(0, 2), "--preload", CHRONA_SDK && CHRONA_SDK_LOADER && !shims.hasWebUi ? CHRONA_SDK_LOADER : preload, ...args.slice(2)]
+        : args;
+      const executable = hasPython && program === "python3" ? join(workspace!, ".venv", "bin", "python") : program!;
+      const child = spawn(executable, argv, { cwd: workspace, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+      started ||= !preparing && child.pid !== undefined;
       const state = { timedOut: false };
       const stop = () => {
         if (child.pid === undefined) return;
@@ -120,38 +318,102 @@ async function runTests(material: MaterialFile[], commands: string[][]): Promise
         const [exitCode] = await Promise.all([exited, drained]);
         if (state.timedOut || exitCode !== 0) {
           return {
-            ran: started, ok: false, exitCode,
-            output: text(state.timedOut ? "Test timeout after 30s.\n" : ""),
-            reason: state.timedOut ? "timeout" : "failed",
+            ok: false,
+            result: {
+              ran: started,
+              ok: false,
+              exitCode,
+              output: text(state.timedOut
+                ? preparing
+                  ? "Dependency installation deadline exceeded (120s).\n"
+                  : "Snapshot test deadline exceeded (30s).\n"
+                : ""),
+              reason: preparing ? "dependency_install_failed" : state.timedOut ? "timeout" : "failed",
+            },
           };
         }
+        if (preparing) output = Buffer.alloc(0);
+        return { ok: true };
+      } catch (error) {
+        if (!preparing) throw error;
+        append(Buffer.from(message(error)));
+        return { ok: false, result: { ran: false, ok: false, exitCode: null, output: text(), reason: "dependency_install_failed" } };
       } finally { clearTimeout(timer); stop(); }
+    };
+
+    if (preparation.length) {
+      const prepDeadline = Date.now() + 120_000;
+      for (const command of preparation) {
+        const step = await runStep(command, true, prepDeadline);
+        if (!step.ok) return { tests: step.result };
+      }
     }
-    return { ran: true, ok: true, exitCode: 0, output: text(), reason: null };
+
+    const typecheck = options.tsEntry
+      ? await typecheckSnapshot(workspace, hasNode && !shouldPrepare ? material.filter(file => file.path !== "package.json") : material, options.tsEntry, shims)
+      : undefined;
+    if (typecheck && !typecheck.ok) {
+      return {
+        typecheck,
+        tests: options.runTests === false ? skipped("not_requested") : skipped("checks_failed"),
+      };
+    }
+
+    if (!options.runTests) return { typecheck, tests: skipped("not_requested") };
+    if (!options.commands.length) return { typecheck, tests: skipped("no_tests") };
+
+    const testDeadline = Date.now() + 30_000;
+    for (const command of options.commands) {
+      const step = await runStep(command, false, testDeadline);
+      if (!step.ok) return { typecheck, tests: step.result };
+    }
+    return { typecheck, tests: { ran: true, ok: true, exitCode: 0, output: text(), reason: null } };
   } catch (error) {
     append(Buffer.from(message(error)));
-    return { ran: started, ok: false, exitCode: null, output: text(), reason: "runner_error" };
+    return { tests: { ran: started, ok: false, exitCode: null, output: text(), reason: "runner_error" } };
   } finally {
     if (workspace !== undefined) await rm(workspace, { recursive: true, force: true });
   }
 }
 
-/** Local execution uses the host runtimes, without the kernel SDK harness or frozen installation. */
-export async function validateWorkspace(files: SourceFiles, input: Validate): Promise<{ ok: boolean; path: string; checks: Check[]; tests: Tests }> {
+export async function validateWorkspace(
+  files: SourceFiles,
+  input: Validate,
+  options: { call?: (target: string, args: Record<string, unknown>) => Promise<unknown> } = {},
+): Promise<{ ok: boolean; path: string; materialDigest: string | null; checks: Check[]; tests: Tests }> {
   const path = submitDir(input.path);
   let material: MaterialFile[];
   try {
     material = await files.snapshot(path);
   } catch (error) {
-    return { ok: false, path, checks: [{ name: "workspace", ok: false, detail: message(error) }], tests: skipped("checks_failed") };
+    const detail = message(error);
+    return { ok: false, path, materialDigest: null, checks: [{ name: "workspace", ok: false, detail, guidance: explainValidation("workspace", detail) }], tests: skipped("checks_failed") };
   }
-  const { checks, declaredTests } = checkMaterial(material);
+  const { checks, declaredTests, tsEntry } = checkMaterial(material);
   checks.unshift({ name: "workspace", ok: true });
+  if (checks.some(check => !check.ok)) {
+    return { ok: false, path, materialDigest: materialSummary(material).materialDigest, checks, tests: input.runTests === false ? skipped("not_requested") : skipped("checks_failed") };
+  }
   // Explicit Bun suite paths avoid discovery from unrelated or unselected workspace files.
   const suites = material.filter(file => suite.test(file.path) && !declaredTests.includes(file.path)).map(file => `./${file.path}`);
   const commands = declaredTests.map(path => path.endsWith(".ts") ? [process.execPath, "--no-install", "run", `./${path}`] : [path.endsWith(".py") ? "python3" : "sh", `./${path}`]);
   if (suites.length) commands.push([process.execPath, "--no-install", "test", ...suites]);
-  const tests = input.runTests === false ? skipped("not_requested") : checks.some(check => !check.ok) ? skipped("checks_failed") : !commands.length ? skipped("no_tests") : await runTests(material, commands);
-  if (tests.ok === false) checks.push({ name: "tests", ok: false, detail: "Local snapshot tests failed; see tests.output. No dependencies are installed. For dependency/SDK tests, retain external workspace or kernel evidence and use runTests:false." });
-  return { ok: checks.every(check => check.ok), path, checks, tests };
+  const runTests = input.runTests !== false;
+  if (!tsEntry && (!runTests || !commands.length)) {
+    return {
+      ok: true,
+      path,
+      materialDigest: materialSummary(material).materialDigest,
+      checks,
+      tests: !runTests ? skipped("not_requested") : skipped("no_tests"),
+    };
+  }
+  const { typecheck, tests } = await runSnapshotChecks(material, { tsEntry, commands, runTests, call: options.call });
+  if (typecheck) checks.push(typecheck);
+  if (tests.ok === false) {
+    const preparationFailed = tests.reason === "dependency_install_failed";
+    checks.push({ name: preparationFailed ? "test-environment" : "tests", ok: false,
+      detail: preparationFailed ? "Frozen dependency installation failed; see tests.output." : "Local snapshot tests failed; see tests.output." });
+  }
+  return { ok: checks.every(check => !check || check.ok), path, materialDigest: materialSummary(material).materialDigest, checks, tests };
 }

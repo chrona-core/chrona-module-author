@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict';
+import { change, tools } from './src/checklist';
+import manifest from './module.json';
+
+assert.deepEqual(manifest.tools.map(tool => tool.name), tools);
+const addId = crypto.randomUUID();
+const records = change([], 'add', { id: addId, title: '  第一条事项  ' });
+assert.equal(change(records, 'add', { id: addId, title: '第一条事项' }), records);
+const [{ id, title }] = records;
+assert.equal(title, '第一条事项');
+assert.throws(() => change(records, 'rename', { id, title: '   ' }));
+assert.deepEqual(change(records, 'rename', { id, title: '新标题' }), [{ id, title: '新标题' }]);
+assert.deepEqual(change(records, 'remove', { id }), []);
+const javascript = await Bun.file('dist/page.js').text();
+const source = new Bun.Transpiler({ loader: 'js' }).scan(javascript);
+assert(source.exports.includes('default'));
+assert(source.imports.some(entry => entry.path === '@chrona/web-ui'));
+assert(source.imports.every(entry => ['@chrona/web-ui', 'react', 'react/jsx-runtime'].includes(entry.path)));
+assert(Buffer.byteLength(JSON.stringify({ javascript, tools, id: 'main', title: manifest.name, layout: 'document', props: {} })) <= 256 * 1024);

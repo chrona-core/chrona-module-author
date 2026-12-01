@@ -1,0 +1,12 @@
+{
+  "name": "template",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build.ts",
+    "dev": "bun run build && bun preview.ts"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.17"
+  }
+}

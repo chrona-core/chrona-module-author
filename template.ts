@@ -1,0 +1,79 @@
+import { readFileSync } from "node:fs";
+import { planStep, reviewStep } from "./plan";
+import { observationReviewStep } from "./observation";
+
+export type TemplateInput = { name: string; description: string; variant?: "tool" | "page" };
+export type TemplateFile = { path: string; content: string };
+
+export function moduleTemplate(input: TemplateInput): { kind: "module-template"; name: string; files: TemplateFile[]; next: string[] } {
+  if (input.variant === "page") return pageTemplate(input);
+  const manifest = {
+    name: input.name,
+    description: input.description,
+    entry: "index.ts",
+    tools: [{
+      name: "execute",
+      description: "Replace this description with the module's first real user action.",
+      visibility: ["owner"],
+      idempotent: true,
+      parameters: { type: "object", properties: { input: { type: "string" } }, required: ["input"] },
+      output: { type: "object", properties: { json: { type: "string" } }, required: ["json"], additionalProperties: false },
+    }],
+    effects: [],
+    tests: ["test.ts"],
+  };
+  return {
+    kind: "module-template",
+    name: input.name,
+    files: [
+      { path: ".gitignore", content: "node_modules/\ndist/\n.chrona/\nbunfig.toml\ntsconfig.json\n" },
+      { path: "module.json", content: `${JSON.stringify(manifest, null, 2)}\n` },
+      { path: "index.ts", content: `import { on } from "chrona";\n\non("tool", async event => {\n  if (event.id !== "execute") throw new Error("Unknown tool");\n  // Replace this example with the planned tool contract and complete archetype baseline.\n  return { result: { json: JSON.stringify({ input: event.args.input }) } };\n});\n` },
+      { path: "test.ts", content: `import { strict as assert } from "node:assert";\nimport { startModule } from "chrona/testing";\n\nconst runtime = await startModule("index.ts", { stubs: {} });\ntry {\n  const reply = await runtime.send({ trigger: { kind: "tool", id: "execute", firedAt: new Date().toISOString(), args: { input: "fixture" }, caller: { kind: "owner", via: null } }, now: new Date().toISOString(), params: {} });\n  assert.equal(reply.error, undefined);\n} finally {\n  await runtime.stop();\n}\n` },
+    ],
+    next: [planStep, "Replace the example tool contract with the planned tool set for your archetype (including inspection/correction or lifecycle controls where applicable, without adding an unnecessary Web page).", "Implement the module in index.ts and run bun test.ts (and author.validate for full typecheck + snapshot checks).",
+      `${reviewStep} ${observationReviewStep} Pin the selected workspace files with author.prepare-submission, then pass the result to author.submit.`],
+  };
+}
+
+const pageFiles = [
+  ".gitignore", "AGENTS.md", "README.md", "build.ts", "bun.lock", "index.ts", "package.json", "preview.ts",
+  "src/App.tsx", "src/checklist.ts", "test.ts",
+];
+
+function pageTemplate(input: TemplateInput) {
+  const output = {
+    type: "object", required: ["items"], additionalProperties: false,
+    properties: { items: { type: "array", items: {
+      type: "object", required: ["id", "title"], additionalProperties: false,
+      properties: { id: { type: "string" }, title: { type: "string" } },
+    } } },
+  };
+  const manifest = {
+    name: input.name, description: input.description, entry: "index.ts", activated: true,
+    uses: ["web.page-set"], effects: [], data: { schema: 1 }, tests: ["test.ts"],
+    tools: [
+      { name: "list", description: "List checklist items.", fields: [] },
+      { name: "add", description: "Add a checklist item using a stable item ID.", fields: ["id", "title"] },
+      { name: "rename", description: "Rename a checklist item.", fields: ["id", "title"] },
+      { name: "remove", description: "Remove a checklist item.", fields: ["id"] },
+    ].map(({ name, description, fields }) => ({ name, description, visibility: ["owner"],
+      ...(name === "list" ? { readOnly: true } : {}),
+      parameters: { type: "object", properties: Object.fromEntries(fields.map(field => [field, { type: "string" }])), required: fields },
+      output,
+    })),
+  };
+  return {
+    kind: "module-template" as const, name: input.name,
+    files: [
+      { path: "module.json", content: `${JSON.stringify(manifest, null, 2)}\n` },
+      ...pageFiles.map(path => ({ path, content: readFileSync(new URL(`./templates/page/${path}`, import.meta.url), "utf8") })),
+    ],
+    next: [
+      planStep,
+      "Write the returned files to the application workspace. Run bun install --frozen-lockfile, bun run build and bun test.ts. For local preview, point CHRONA_WEB_ASSETS to matching built Web assets and run bun run dev.",
+      "Read web.catalog. Compose @chrona/web-ui slot components (PageHeader, FilterBar, SectionPanel, StatusBanner, ItemRow, BoundedList, SettingsForm, SplitWorkspace) with zero custom CSS by default.",
+      `Verify the registered page and inspect screenshots at 1440×900, 1024×768 and 390×844. ${reviewStep} ${observationReviewStep} Use author.prepare-submission with the selected source files and dist/page.js as artifact, then pass the result to author.submit.`,
+    ],
+  };
+}

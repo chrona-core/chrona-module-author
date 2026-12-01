@@ -9,15 +9,15 @@ import { authorTool, prepareMaterial, type AuthorContext } from "./workflow";
 // @ts-expect-error Chrona supplies the isolated test kernel.
 import { paths, startModule } from "chrona/testing";
 
-const version = "a".repeat(40), materialDigest = "b".repeat(64);
+const version = "a".repeat(64), materialDigest = "b".repeat(64);
 const intent = { changes: ["Create a fixture"], preserves: ["No network"] };
-const prepare = { requestKey: "material-1", submitter: { moduleId: "author-id", hash: version }, targets: [{ name: "fixture", moduleId: null, expectedActiveHash: null }], goal: "Create a local fixture", intent };
-const submission = { admissionId: "admission-1", requestKey: "material-1", items: [{ name: "fixture", dir: "packages/release/source", intent }] };
+const prepare = { requestKey: "material-1", submitter: { moduleId: "author-id", hash: version }, target: { name: "fixture", moduleId: null, expectedActiveHash: null }, goal: "Create a local fixture", intent };
+const submission = { admissionId: "admission-1", requestKey: "material-1", item: { name: "fixture", dir: "packages/release/source", intent } };
 const source = { admissionId: "admission-1", moduleId: "fixture-id", hash: version, to: "sources/imported" };
 const stage = { name: "fixture", from: "sources/work", to: "packages/release", provenance: { kind: "local", label: "Offline fixture" } };
 const manifestText = JSON.stringify({ name: "fixture", entry: "index.ts", tools: [], keepAlive: true, effects: [] });
 const owner = { kind: "owner" as const, via: null }, provider = { kind: "provider" as const, runId: "r" };
-const input = (value: unknown) => ({ input: JSON.stringify(value) });
+const input = (value: unknown) => ({ input: value });
 const root = await mkdtemp(join(tmpdir(), "author-source-"));
 try {
   const content = join(root, "content"), outside = join(root, "outside");
@@ -27,36 +27,23 @@ try {
   assert.deepEqual(await files.list("."), { path: "", entries: [] });
   await assert.rejects(files.list("sources"), { code: "not_found" });
   const prepared = prepareMaterial(parsePrepare(prepare));
-  assert.deepEqual(Object.keys(prepared).sort(), ["acceptance", "admission", "kind", "prompt", "request"]);
-  assert.deepEqual(prepared.admission, { requestKey: prepare.requestKey, submitter: prepare.submitter, targets: prepare.targets });
-  assert.deepEqual(prepared.request, { goal: prepare.goal, targets: prepare.targets, intent: prepare.intent });
-  assert.match(prepared.prompt, /bounded current task/);
-  assert.match(prepared.prompt, /author.validate before author.submit/);
-  await assert.rejects(files.read(prepared.acceptance.path), { code: "not_found" });
-  await files.write(prepared.acceptance.path, prepared.acceptance.content);
-  const saved = JSON.parse(prepared.acceptance.content);
-  saved.continuation.nextAction = "Check the original receipt after approval";
-  await files.write(prepared.acceptance.path, JSON.stringify(saved));
-  const resumed = createSourceFiles(content);
-  let persisted = "", offset = 0;
-  let range;
-  do {
-    range = await resumed.read(prepareMaterial(parsePrepare(prepare)).acceptance.path, offset);
-    persisted += range.content;
-    offset = range.nextOffset;
-  } while (!range.eof);
-  assert.equal(JSON.parse(persisted).continuation.nextAction, saved.continuation.nextAction, "fresh context resumes saved work without replacing evidence");
+  assert.deepEqual(Object.keys(prepared).sort(), ["admission", "kind", "prompt", "request"]);
+  assert.deepEqual(prepared.admission, { requestKey: prepare.requestKey, submitter: prepare.submitter, target: prepare.target });
+  assert.deepEqual(prepared.request, { goal: prepare.goal, target: prepare.target, intent: prepare.intent });
+  assert.match(prepared.prompt, /author.submit/);
   assert.equal(prepared.kind, "material-preparation");
   for (const bad of [
     { ...prepare, cwd: "/host" }, { ...prepare, execution: { model: "fake" } },
-    { ...prepare, targets: [prepare.targets[0], prepare.targets[0]] },
-    { ...prepare, targets: [{ name: "agent", moduleId: null, expectedActiveHash: null }] },
-    { ...prepare, targets: [{ name: "fixture", moduleId: "id", expectedActiveHash: null }] },
+    { ...prepare, targets: [prepare.target] }, { ...prepare, target: [prepare.target] },
+    { ...prepare, target: { name: "agent", moduleId: null, expectedActiveHash: null } },
+    { ...prepare, target: { name: "fixture", moduleId: null, expectedActiveHash: version } },
   ]) assert.throws(() => parsePrepare(bad), AuthorError);
   assert.throws(() => parseReceipt({ receiptId: "r", admissionId: "a", requestKey: "k" }), AuthorError);
   assert.throws(() => parseReceipt({ latest: true }), AuthorError);
   assert.throws(() => parseSubmit({ ...submission, root: "/host" }), AuthorError);
-  assert.throws(() => parseSubmit({ ...submission, items: [{ ...submission.items[0], dir: "../elsewhere" }] }), AuthorError);
+  assert.throws(() => parseSubmit({ admissionId: submission.admissionId, requestKey: submission.requestKey, items: [submission.item] }), AuthorError);
+  assert.throws(() => parseSubmit({ ...submission, item: { ...submission.item, dir: "../elsewhere" } }), AuthorError);
+  assert.throws(() => parseSubmit({ ...submission, item: [submission.item] }), AuthorError);
   await files.write("sources/work/module.json", manifestText);
   await files.write("sources/work/index.ts", "export const fixture = true;\n");
   await files.write("sources/work/lib/note.txt", "quote: \"\\\n😀".repeat(300));
@@ -103,8 +90,9 @@ try {
   await symlink(outside, join(content, "packages"));
   await assert.rejects(stagePackage(files, parseStage(stage)), AuthorError);
   await rm(join(content, "packages"));
+  await files.write("sources/work/chrona-material.json", JSON.stringify({ schema: 1, source: ["module.json", "index.ts", "lib/note.txt"], artifacts: [], build: { commands: [], toolchain: "bun", target: "host" } }));
   const staged = await stagePackage(files, parseStage(stage));
-  assert.equal(staged.dir, "packages/release/source"); assert.equal(staged.files, 3);
+  assert.equal(staged.dir, "packages/release/source"); assert.equal(staged.files, 4);
   assert.equal(await readFile(join(content, staged.dir, "module.json"), "utf8"), manifestText);
   const metadata = JSON.parse(await readFile(join(content, staged.metadata), "utf8"));
   assert.equal(metadata.provenanceAuthority, "caller-declared");
@@ -112,7 +100,7 @@ try {
   assert.deepEqual(metadata.provenance, stage.provenance);
   const oldSource = await open(join(content, "sources/work/index.ts"), "r");
   try {
-    await files.write("sources/work/index.ts", "changed after staging");
+    await files.write("sources/work/index.ts", "export const fixture = false;\n");
     assert.equal(await oldSource.readFile("utf8"), "export const fixture = true;\n", "write replaces the old inode rather than truncating it");
   } finally { await oldSource.close(); }
   assert.equal(await readFile(join(content, staged.dir, "index.ts"), "utf8"), "export const fixture = true;\n");
@@ -134,13 +122,18 @@ try {
   const deepEntry = `${Array.from({ length: 13 }, (_, i) => `d${i}`).join("/")}/index.ts`;
   await files.write("sources/deep/module.json", JSON.stringify({ name: "fixture", entry: { path: deepEntry, runtime: "bun" }, keepAlive: true, effects: [] }));
   await files.write(`sources/deep/${deepEntry}`, "export const deep = true;");
+  await files.write("sources/deep/chrona-material.json", JSON.stringify({ schema: 1, source: ["module.json", deepEntry], artifacts: [], build: { commands: [], toolchain: "bun", target: "host" } }));
   const deep = await stagePackage(files, parseStage({ ...stage, from: "sources/deep", to: "packages/deep" }));
   assert.equal(await readFile(join(content, deep.dir, deepEntry), "utf8"), "export const deep = true;");
   assert.ok((await files.list("packages")).entries.some(entry => entry.name === "deep"), "portable nested source paths survive staging");
 
   const upstreamError = Object.assign(new Error("lost receipt"), { code: "unknown" });
-  const calls: { target: string; args: Record<string, unknown> }[] = [];
-  const context: AuthorContext = { files, async call(target, args) { calls.push({ target, args }); throw upstreamError; } };
+  const calls: { target: string; args: Record<string, unknown>; options?: { key?: string } }[] = [];
+  const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files, async call(target, args, options) {
+    if (target === "web.catalog") return { runtime: "react" };
+    calls.push({ target, args, options });
+    throw upstreamError;
+  } };
   const validation = await authorTool(context, "validate", input({ path: "sources/work", runTests: false }), owner) as { ok: boolean; path: string; checks: { name: string; ok: boolean }[]; tests: { ran: boolean } };
   assert.equal(validation.ok, true);
   assert.equal(validation.path, "sources/work");
@@ -149,26 +142,39 @@ try {
   assert.deepEqual(calls, [], "validation runs locally without kernel calls");
   await assert.rejects(authorTool(context, "validate", input({ path: "sources/work", runTests: "no" }), owner), AuthorError);
   await assert.rejects(authorTool(context, "submit", input(submission), owner), error => error === upstreamError);
-  assert.deepEqual(calls, [{ target: "modules.submit", args: submission }]);
+  const { requestKey: _requestKey, ...submittedArgs } = submission;
+  assert.deepEqual(calls, [{ target: "modules.submit", args: submittedArgs, options: { key: submission.requestKey } }]);
   await assert.rejects(authorTool(context, "submit", input(submission), provider), { code: "forbidden" });
   await assert.rejects(authorTool(context, "write", { path: "sources/work/new.ts", content: "x" }, undefined), { code: "forbidden" });
   assert.equal(calls.length, 1, "unknown delivery never retries");
 } finally { await rm(root, { recursive: true, force: true }); }
 
 // Real SDK protocol, fake kernel, own temporary content only. No model, network or live database.
-const receipt = { receiptId: "receipt-1", admissionId: "admission-1", requestKey: "material-1", state: "unknown", stopConfirmed: false, future: { retain: true }, error: { code: "unknown", message: "Delivery uncertain" } };
-const sourceResult = { moduleId: "fixture-id", hash: version, ref: "immutable:fixture", materialDigest };
+const receipt = { receiptId: "receipt-1", admissionId: "admission-1", requestKey: "material-1", state: "unknown", member: { name: "fixture", moduleId: "fixture-id", hash: version }, approvalId: null, future: { retain: true }, error: { code: "unknown", message: "Delivery uncertain" } };
+const sourceResult = { moduleId: "fixture-id", hash: version, materialDigest };
 const runtime = await startModule("index.ts", { stubs: {
+  'qq.observation-points': (args: Record<string, unknown>) => {
+    assert.deepEqual(args, {});
+    return { json: '{"schema":1,"points":[]}' };
+  },
+  "modules.describe": () => ({ id: source.moduleId, name: "fixture", activeHash: version }),
+  "modules.admit": () => ({ admissionId: source.admissionId }),
   "modules.source": async (args: Record<string, unknown>) => {
-    assert.deepEqual(args, source);
+    const expected = { ...source, to: args.to === "sources/checkout" ? "sources/checkout" : source.to };
+    assert.deepEqual(args, expected);
     const files = createSourceFiles(paths.content);
-    await files.write("sources/imported/module.json", manifestText);
-    await files.write("sources/imported/index.ts", "export const imported = true;\n");
+    await files.write(`${expected.to}/module.json`, manifestText);
+    await files.write(`${expected.to}/index.ts`, "export const imported = true;\n");
     return sourceResult;
+  },
+  "modules.list": (args: Record<string, unknown>) => {
+    assert.deepEqual(args, { name: "fixture", limit: 1 });
+    return { items: [{ name: "fixture", id: "fixture-id", activeHash: null }] };
   },
   "modules.submit": (args: Record<string, unknown>) => { const { requestKey: _key, ...submitted } = submission; assert.deepEqual(args, submitted); return receipt; },
   "modules.receipt": (args: Record<string, unknown>) => {
-    assert.ok(JSON.stringify(args) === JSON.stringify({ receiptId: receipt.receiptId }) || JSON.stringify(args) === JSON.stringify({ admissionId: submission.admissionId, key: submission.requestKey }));
+    assert.ok([{ receiptId: receipt.receiptId }, { admissionId: submission.admissionId, key: submission.requestKey },
+      { requestKey: submission.requestKey }].some(selector => JSON.stringify(args) === JSON.stringify(selector)));
     return receipt;
   },
 } });
@@ -184,15 +190,20 @@ async function result(id: string, args: Record<string, unknown>, caller: Paramet
   return reply.result!.result;
 }
 try {
-  assert.deepEqual(await result("list", { path: "" }, provider), { path: "", entries: [] });
-  assert.deepEqual(await result("list", { path: "." }, provider), { path: "", entries: [] });
-  assert.equal((await tool("list", { path: "sources" }, provider)).errorCode, "not_found");
+  const template = await result("template", input({ name: "fixture", description: "A fixture" }), owner);
+  assert.equal(template.kind, "module-template");
+  const pageTemplate = await result("template", input({ name: "fixture", description: "A Web fixture", variant: "page" }), owner);
+  assert.equal(pageTemplate.kind, "module-template");
+  assert.ok((pageTemplate.files as { path: string }[]).some(file => file.path === "src/App.tsx"));
+  assert.deepEqual(await result("list", { path: "" }, owner), { path: "", entries: [] });
+  assert.deepEqual(await result("list", { path: "." }, owner), { path: "", entries: [] });
+  assert.equal((await tool("list", { path: "sources" }, owner)).errorCode, "not_found");
   const entry = { kind: "module" as const, module: "web", moduleId: "web-id", hash: version };
   const draft = await result("prepare", input(prepare), entry);
   assert.deepEqual(draft, prepareMaterial(parsePrepare(prepare)));
   assert.deepEqual(await result("prepare", input(prepare), entry), draft, "preparation is repeatable without effects");
   assert.deepEqual(runtime.calls, [], "prepare never calls discovery, owner admission or Agent");
-  assert.deepEqual(await result("list", { path: "" }, provider), { path: "", entries: [] }, "prepare never writes source material");
+  assert.deepEqual(await result("list", { path: "" }, owner), { path: "", entries: [] }, "prepare never writes source material");
   assert.ok((await tool("prepare", input(prepare), provider)).error);
   assert.ok((await tool("stage", input(stage), provider)).error);
   assert.ok((await tool("validate", {}, provider)).error);
@@ -218,30 +229,42 @@ try {
     assert.deepEqual(await readFile(join(workspace, "exported/payload.bin")), binary, "overwrite reaches the source file exporter");
   } finally { await rm(workspace, { recursive: true, force: true }); }
   assert.deepEqual(await result("source", input(source), entry), sourceResult);
-  assert.equal((await result("read", { path: "sources/imported/index.ts" }, provider) as { content: string }).content, "export const imported = true;\n");
-  await result("write", { path: "sources/work/module.json", content: manifestText }, provider);
-  await result("write", { path: "sources/work/index.ts", content: "export const fixture = true;\n" }, provider);
-  assert.ok((await tool("write", { path: "../escape", content: "no" }, provider)).error);
-  assert.ok((await tool("write", { path: "sources/work/huge", content: "x".repeat(65537) }, provider)).error);
-  assert.equal((await result("list", { path: "sources/work" }, provider) as { entries: unknown[] }).entries.length, 2);
+  assert.deepEqual(await result("checkout", { moduleId: source.moduleId, hash: source.hash, to: "sources/checkout" }, entry), sourceResult);
+  assert.equal((await result("read", { path: "sources/imported/index.ts" }, owner) as { content: string }).content, "export const imported = true;\n");
+  await result("write", { path: "sources/work/module.json", content: manifestText }, owner);
+  await result("write", { path: "sources/work/index.ts", content: "export const fixture = true;\n" }, owner);
+  assert.ok((await tool("write", { path: "../escape", content: "no" }, owner)).error);
+  assert.ok((await tool("write", { path: "sources/work/huge", content: "x".repeat(65537) }, owner)).error);
+  assert.equal((await result("list", { path: "sources/work" }, owner) as { entries: unknown[] }).entries.length, 2);
   const validation = await result("validate", input({ path: "sources/work", runTests: false }), entry) as { ok: boolean; path: string; tests: { ran: boolean } };
   assert.equal(validation.ok, true);
   assert.equal(validation.path, "sources/work");
   assert.equal(validation.tests.ran, false);
-  const staged = await result("stage", input(stage)) as { dir: string; files: number };
-  assert.equal(staged.dir, submission.items[0].dir);
-  assert.equal(staged.files, 2);
+  await result("write", { path: "sources/work/chrona-material.json", content: JSON.stringify({ schema: 1, source: ["module.json", "index.ts"], artifacts: [], build: { commands: [], toolchain: "bun", target: "host" } }) }, owner);
+  const staged = await result("stage", input({ ...stage, requestKey: "" })) as { dir: string; files: number };
+  assert.equal(staged.dir, submission.item.dir);
+  assert.equal(staged.files, 3);
+  const prepared = await result("prepare-submission", input({ item: submission.item }), entry);
+  assert.deepEqual(prepared.target, { name: "fixture", moduleId: "fixture-id", expectedActiveHash: null });
+  assert.match(prepared.item.materialDigest, /^[a-f0-9]{64}$/);
   assert.deepEqual(await result("submit", input(submission), entry), receipt);
   // Replay must still reach kernel even if local staged files changed or disappeared.
   await rm(join(paths.content, staged.dir), { recursive: true });
   assert.deepEqual(await result("submit", input(submission)), receipt);
   assert.deepEqual(await result("receipt", input({ receiptId: receipt.receiptId }), entry), receipt);
   assert.deepEqual(await result("receipt", input({ admissionId: submission.admissionId, requestKey: submission.requestKey })), receipt);
+  assert.deepEqual(await result("receipt", input({ requestKey: submission.requestKey }), entry), receipt);
   await result("write", { path: "sources/from-agent/note.txt", content: "current Agent material" }, entry);
   assert.equal((await result("read", { path: "sources/from-agent/note.txt" }, entry) as { content: string }).content, "current Agent material", "current Agent-selected file tools accept the originating owner-entry module identity");
+  const mind = { kind: 'module' as const, module: 'mind', moduleId: 'mind-id', hash: version };
+  const inventory = { moduleId: 'qq', hash: version };
+  assert.ok((await tool('observation-points', inventory, owner)).error);
+  assert.ok((await tool('observation-points', { ...inventory, moduleId: 'other' }, mind)).error);
+  assert.deepEqual(await result('observation-points', inventory, mind), { json: '{"schema":1,"points":[]}' });
+  assert.deepEqual(runtime.calls.at(-1)?.params.expectedTarget, { moduleId: 'qq', hash: version });
   const targets = runtime.calls.map((call: { params: { target?: string } }) => targetName(call.params.target));
-  assert.deepEqual(targets, ["modules.source", "modules.submit", "modules.submit", "modules.receipt", "modules.receipt"]);
-  assert.ok(!targets.some((target: string) => target.startsWith("agent.") || target.includes("admit") || target.startsWith("secrets.")));
+  assert.deepEqual(targets.filter(target => target !== "web.catalog"), ["modules.source", "modules.describe", "modules.admit", "modules.source", "modules.list", "modules.submit", "modules.submit", "modules.receipt", "modules.receipt", "modules.receipt", "qq.observation-points"]);
+  assert.ok(!targets.some((target: string) => target.startsWith("agent.") || target.startsWith("secrets.")));
   await writeFile(join(paths.data, "output-examples.json"), JSON.stringify(outputExamples));
   console.log("author: bounded files, distribution, exact forwarding, caller visibility and unknown receipts passed");
 } finally { await runtime.stop(); }

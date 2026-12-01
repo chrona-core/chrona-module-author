@@ -7,7 +7,7 @@ import { stagePackage } from "./distribution";
 import { createSourceFiles } from "./files";
 import { digest, MATERIAL_LIMITS, MATERIAL_RECORD, materialSummary, parseExport, parseImport, parseMaterialRecord, validateMaterial } from "./material";
 import { authorTool } from "./workflow";
-import { validateWorkspace } from "./validate";
+import { checkMaterial, validateWorkspace } from "./validate";
 
 const build = { commands: ["existing compiler --offline", "existing test command"], toolchain: "host tools already installed", target: "host fixture" };
 const manifest = JSON.stringify({ name: "fixture", entry: { path: "bin/runtime", args: [] }, tools: [], keepAlive: true, effects: [] });
@@ -29,6 +29,8 @@ async function fixture(action: (root: string, files: ReturnType<typeof createSou
 test("source and binary record round-trips through import, atomic stage and complete export", async () => fixture(async (root, files, input, binary) => {
   const imported = await files.import(input);
   expect(imported).toMatchObject({ path: "sources/imported", record: "sources/imported/chrona-material.json", files: 4 });
+  const validation = await validateWorkspace(files, { path: input.to, runTests: false });
+  expect(validation).toMatchObject({ ok: true, materialDigest: imported.materialDigest, tests: { ran: false, ok: null, reason: "not_requested" } });
   const source = join(root, "content/sources/imported");
   const record = parseMaterialRecord(await readFile(join(source, MATERIAL_RECORD)));
   expect(record).toEqual({ schema: 1, source: input.source, artifacts: [{ path: "bin/runtime", executable: true, sha256: digest(binary) }], build });
@@ -89,7 +91,7 @@ test("explicit selection rejects identity claims, digests, overlap, hidden stora
     await expect(files.export(input.to, privatePath)).rejects.toThrow(/private application storage/);
   }
   // Providers cannot gain host I/O through the new owner tools.
-  const context = { files, async call() { throw new Error("no kernel calls"); } };
+  const context = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files, async call() { throw new Error("no kernel calls"); } };
   for (const id of ["import", "export"]) for (const caller of [undefined, { kind: "provider" }]) await expect(authorTool(context, id, {}, caller)).rejects.toMatchObject({ code: "forbidden" });
 }));
 
@@ -127,7 +129,7 @@ test("artifact digest, mode, membership and source limits are revalidated before
   await rm(join(source, "extra")); await rm(artifact);
   await expect(files.snapshot(input.to)).rejects.toThrow(/missing files/);
   await writeFile(artifact, binary); await chmod(artifact, 0o700);
-  await writeFile(join(input.from, "module.json"), Buffer.alloc(1024 * 1024 + 1));
+  await writeFile(join(input.from, "module.json"), Buffer.alloc(MATERIAL_LIMITS.sourceBytes + 1));
   await expect(files.import({ ...input, to: "sources/oversized" })).rejects.toMatchObject({ code: "too_large" });
   await expect(lstat(join(root, "content/sources/oversized"))).rejects.toMatchObject({ code: "ENOENT" });
   const invalidRecord = Buffer.from(JSON.stringify({ schema: 1, source: ["module.json"], artifacts: [{ path: "bin/runtime", sha256: "a".repeat(64) }], build }));
@@ -227,7 +229,7 @@ test("material transport preserves hidden build configuration and sources larger
 test("source budget reserves the material record before any import is published", async () => fixture(async (root, files, input) => {
   expect(() => parseImport({ ...input, source: ["module.json", ...Array.from({ length: 199 }, (_, index) => `source-${index}`)] })).toThrow(AuthorError);
   const manifestBytes = await readFile(join(input.from, "module.json"));
-  await writeFile(join(input.from, "large-source"), Buffer.alloc(1024 * 1024 - manifestBytes.length, 97));
+  await writeFile(join(input.from, "large-source"), Buffer.alloc(MATERIAL_LIMITS.sourceBytes - manifestBytes.length, 97));
   const selected = parseImport({ ...input, source: ["module.json", "large-source"], artifacts: [] });
   await expect(files.import(selected)).rejects.toMatchObject({ code: "too_large" });
   await expect(lstat(join(root, "content/sources/imported"))).rejects.toMatchObject({ code: "ENOENT" });
@@ -284,11 +286,118 @@ async function validationFixture(action: (files: ReturnType<typeof createSourceF
   } finally { await rm(root, { recursive: true, force: true }); }
 }
 
+const observation = {
+  id: "fixture.save_failed", operation: "Save fixture", trigger: "Confirmed save failure with user-visible error",
+  source: "save.ts", symbol: "save", fields: ["pointId", "eventId", "count", "firstAt", "lastAt"],
+  windowMs: 60_000, maxCount: 1000,
+};
+
+test("material validation rebuilds the observation inventory and rejects duplicates or drift", () => {
+  const declarations = { schema: 1, points: [observation] };
+  const file = (path: string, value: unknown) => ({ path, bytes: Buffer.from(`${JSON.stringify(value, null, 2)}\n`) });
+  const generated = file("observation-points.json", declarations);
+  const record = { schema: 1, source: ["module.json", "observation-declarations.json", observation.source],
+    artifacts: [{ path: generated.path, sha256: digest(generated.bytes) }], build };
+  const source = [file("chrona-material.json", record), file("observation-declarations.json", declarations),
+    { path: observation.source, bytes: Buffer.from("export function save() {}") }];
+  const check = (materials: typeof source) => checkMaterial(materials).checks.find(row => row.name === "observation-points");
+  expect(check([...source, generated])).toMatchObject({ ok: true });
+  const firstOnly = { schema: 1, points: [{ ...observation, fields: observation.fields.filter(field => field !== 'lastAt') }] };
+  const firstOnlyInventory = file(generated.path, firstOnly);
+  const firstOnlyRecord = { ...record, artifacts: [{ path: generated.path, sha256: digest(firstOnlyInventory.bytes) }] };
+  expect(check([file('chrona-material.json', firstOnlyRecord), file('observation-declarations.json', firstOnly), source[2]!, firstOnlyInventory]))
+    .toMatchObject({ ok: true });
+  expect(check([...source, file("observation-points.json", { schema: 1, points: [] })])).toMatchObject({ ok: false, detail: expect.stringContaining("Rebuild") });
+  const staleDigest = { ...record, artifacts: [{ ...record.artifacts[0], sha256: "0".repeat(64) }] };
+  expect(check([file("chrona-material.json", staleDigest), ...source.slice(1), generated])).toMatchObject({ ok: false, detail: expect.stringContaining("SHA-256") });
+  const duplicate = { schema: 1, points: [observation, observation] };
+  expect(check([source[0]!, source[2]!, file("observation-declarations.json", duplicate), file("observation-points.json", duplicate)]))
+    .toMatchObject({ ok: false, detail: expect.stringContaining("unique ID") });
+  const empty = { schema: 1, points: [] };
+  const emptyInventory = file("observation-points.json", empty);
+  const legacyRecord = { ...record, artifacts: [{ path: emptyInventory.path, sha256: digest(emptyInventory.bytes) }] };
+  expect(check([file("chrona-material.json", legacyRecord), file("observation-declarations.json", empty), source[2]!, emptyInventory]))
+    .toMatchObject({ ok: true });
+});
+
+test("stage enforces the workspace observation review and preserves the generated inventory with the version", async () => fixture(async (root, files, input) => {
+  const stage = { name: "fixture", from: input.to, to: "packages/release", provenance: { kind: "local", label: "reporting review fixture" } };
+  const owner = { kind: "owner" };
+  const context = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files, async call() { throw new Error("unexpected kernel call"); } };
+  const stageMaterial = ({ from, source, artifacts, build }: Pick<typeof input, "from" | "source" | "artifacts" | "build">, destination = stage) =>
+    authorTool(context, "stage", { input: { ...destination, material: { from, source, artifacts, build } } }, owner);
+  await expect(stageMaterial(input)).rejects.toThrow("Select observation-declarations.json as source");
+  const declaration = { schema: 1, points: [observation] };
+  const declarationPath = join(input.from, "observation-declarations.json");
+  await writeFile(declarationPath, JSON.stringify(declaration));
+  await writeFile(join(input.from, "PLAN.md"), [
+    "# Module Plan: fixture",
+    "- **Archetype**: `Background Watcher` (headless scheduled check; no Web page needed)",
+    "",
+    "## Architecture & Capability Map",
+    "```mermaid",
+    "flowchart LR",
+    "  Caller --> Tools[save / status / pause] --> Store[(private data)]",
+    "```",
+    "",
+    "## Self-Audit",
+    "- **Day-1**: Immediate status check confirms initial state.",
+    "- **Day-7**: Supports status inspection and pause/update without recreating.",
+    "- **Anti-Bloat**: No Web dashboard.",
+    "",
+    "## Outcomes Checklist",
+    "- [x] Save an item",
+    "",
+    "## Verification",
+    "Fixture verifies the save result.",
+  ].join("\n"));
+  const selection = { ...input, source: [...input.source, "observation-declarations.json", "PLAN.md"] };
+  await expect(stageMaterial(selection)).rejects.toThrow("selected source file and symbol");
+  await writeFile(join(input.from, observation.source), "export function save() {}\n");
+  selection.source.push(observation.source);
+  await writeFile(declarationPath, JSON.stringify({ ...declaration, points: [{ ...observation, fields: [...observation.fields.slice(1), "page"] }] }));
+  await expect(stageMaterial(selection)).rejects.toThrow("Observation fields must include");
+  await writeFile(declarationPath, JSON.stringify(declaration));
+  const full = { ...selection, artifacts: Array.from({ length: 1000 }, (_, i) => ({ path: `artifacts/${i}.txt` })) };
+  await expect(stageMaterial(full)).rejects.toThrow('Leave one material artifact slot');
+  const inventory = `${JSON.stringify(declaration, null, 2)}\n`;
+  const prebuilt = { ...selection, artifacts: [...selection.artifacts, { path: "observation-points.json" }] };
+  await writeFile(join(input.from, "observation-points.json"), '{"schema":1,"points":[]}\n');
+  await expect(stageMaterial(prebuilt)).rejects.toThrow("Rebuild observation-points.json");
+  const staged = await stageMaterial(selection) as { dir: string; materialDigest: string };
+  expect(staged).toMatchObject({ dir: "packages/release/source", checks: expect.arrayContaining([{ name: "observation-points", ok: true }]) });
+  const artifactPath = join(root, "content", staged.dir, "observation-points.json");
+  expect(await readFile(artifactPath, "utf8")).toBe(inventory);
+  expect(await validateWorkspace(files, { path: staged.dir, runTests: false })).toMatchObject({ ok: true, materialDigest: staged.materialDigest });
+  expect(await readFile(join(input.from, "observation-points.json"), "utf8")).toBe('{"schema":1,"points":[]}\n');
+  await writeFile(join(input.from, "observation-points.json"), inventory);
+  expect(await stageMaterial(prebuilt, { ...stage, from: "sources/prebuilt", to: "packages/prebuilt" }))
+    .toMatchObject({ dir: "packages/prebuilt/source", materialDigest: staged.materialDigest });
+}));
+
 test("validateWorkspace passes a valid module and discovers a passing local test", async () => validationFixture(async (files, path, root) => {
   expect(await files.workspacePath(path)).toBe(join(root, path));
-  expect(await validateWorkspace(files, { path })).toMatchObject({ ok: true, path, tests: { ran: false } });
+  expect(await validateWorkspace(files, { path })).toMatchObject({ ok: true, path, tests: { ran: false, ok: null, reason: "no_tests" } });
   await files.write(`${path}/pass.bun.test.ts`, 'import { test, expect } from "bun:test"; test("local pass", () => expect(1).toBe(1));');
   expect(await validateWorkspace(files, { path })).toMatchObject({ ok: true, tests: { ran: true, ok: true, exitCode: 0 } });
+}));
+
+test("validateWorkspace preloads the host SDK in the snapshot without passing its application identity", async () => validationFixture(async (files, path) => {
+  const previous = { ...process.env };
+  process.env.CHRONA_SDK = new URL("../Chrona/packages/app-sdk", import.meta.url).pathname;
+  process.env.CHRONA_SDK_LOADER = join(process.env.CHRONA_SDK, "chrona-sdk-loader.ts");
+  process.env.CHRONA_MODULE = "/different-application";
+  process.env.CHRONA_IPC_TOKEN = "parent-token";
+  try {
+    await files.write(`${path}/sdk.bun.test.ts`, `import { test, expect } from 'bun:test'; import { startModule } from 'chrona/testing';
+      test('SDK loaded without host identity', () => { expect(typeof startModule).toBe('function'); expect(process.env.CHRONA_MODULE).toBeUndefined(); expect(process.env.CHRONA_IPC_TOKEN).toBeUndefined(); });`);
+    expect(await validateWorkspace(files, { path })).toMatchObject({ ok: true, tests: { ran: true, ok: true } });
+  } finally {
+    for (const name of ["CHRONA_SDK", "CHRONA_SDK_LOADER", "CHRONA_MODULE", "CHRONA_IPC_TOKEN"]) {
+      if (previous[name] === undefined) delete process.env[name];
+      else process.env[name] = previous[name];
+    }
+  }
 }));
 
 test("validateWorkspace requires bun.lock for every package.json", async () => validationFixture(async (files, path) => {
@@ -296,7 +405,7 @@ test("validateWorkspace requires bun.lock for every package.json", async () => v
     await files.write(`${path}/package.json`, JSON.stringify({ [key]: { fixture: "1.0.0" } }));
     const result = await validateWorkspace(files, { path });
     expect(result.ok).toBe(false);
-    expect(result.checks).toContainEqual({ name: "dependencies", ok: false, detail: "package.json requires bun.lock in the workspace (including empty packages)." });
+    expect(result.checks).toEqual(expect.arrayContaining([expect.objectContaining({ name: "dependencies", ok: false, detail: "package.json requires bun.lock in the workspace (including empty packages).", guidance: "Include bun.lock with package.json before importing the material." })]));
   }
   await files.write(`${path}/bun.lock`, "{}\n");
   expect((await validateWorkspace(files, { path })).ok).toBe(true);
@@ -319,7 +428,7 @@ test("validateWorkspace reports failing test output and supports explicitly skip
   expect(result.tests!.exitCode).not.toBe(0);
   expect(Buffer.byteLength(result.tests!.output)).toBeLessThanOrEqual(8192);
   expect(result.tests!.output.length).toBeGreaterThan(0);
-  expect(await validateWorkspace(files, { path, runTests: false })).toMatchObject({ ok: true, tests: { ran: false } });
+  expect(await validateWorkspace(files, { path, runTests: false })).toMatchObject({ ok: true, materialDigest: result.materialDigest, tests: { ran: false, ok: null, reason: "not_requested" } });
 }));
 
 test("validateWorkspace rejects symlinks, special files, oversized trees and missing workspaces", async () => validationFixture(async (files, path, root) => {
@@ -332,7 +441,7 @@ test("validateWorkspace rejects symlinks, special files, oversized trees and mis
   await rm(target);
   await writeFile(target, Buffer.alloc(64 * 1024 + 1));
   expect((await validateWorkspace(files, { path })).ok).toBe(false);
-  expect((await validateWorkspace(files, { path: "sources/missing" })).ok).toBe(false);
+  expect(await validateWorkspace(files, { path: "sources/missing" })).toMatchObject({ ok: false, materialDigest: null, tests: { ran: false, reason: "checks_failed" } });
 }));
 
 
@@ -341,7 +450,7 @@ test("validateWorkspace rejects obsolete run paths, supports recorded native ent
     await files.write(`${path}/module.json`, JSON.stringify({ name: "fixture", run: "index.ts" }));
     expect((await validateWorkspace(files, { path })).ok).toBe(false);
     await rm(join(root, path, "module.json"));
-    expect((await validateWorkspace(files, { path })).checks).toContainEqual({ name: "module.json", ok: false, detail: "Missing module.json." });
+    expect((await validateWorkspace(files, { path })).checks).toEqual(expect.arrayContaining([expect.objectContaining({ name: "module.json", ok: false, detail: "Missing module.json." })]));
   });
   await fixture(async (_root, files, input) => {
     await files.import(input);
@@ -377,10 +486,10 @@ test("declared standalone test.ts and shell scripts execute alongside JavaScript
 test("stage reuses exact-snapshot checks, leaves invalid material unstaged and never runs tests", async () => validationFixture(async (files, path, root) => {
   const input = parseStage({ name: "fixture", from: path, to: "packages/checked", provenance: { kind: "local", label: "local checks" } });
   const original = (await files.read(`${path}/module.json`)).content;
-  await files.write(`${path}/package.json`, "{}");
+  await files.write(`${path}/package.json`, '{"name":"fixture"}');
   await expect(stagePackage(files, input)).rejects.toThrow("bun.lock");
   await expect(lstat(join(root, input.to))).rejects.toMatchObject({ code: "ENOENT" });
-  await files.write(`${path}/bun.lock`, "{}\n");
+  await files.write(`${path}/bun.lock`, '{"lockfileVersion":1,"configVersion":1,"workspaces":{"":{"name":"fixture"}},"packages":{}}\n');
   const manifest = JSON.parse(original);
   delete manifest.tools[0].output;
   await files.write(`${path}/module.json`, JSON.stringify(manifest));
@@ -388,14 +497,28 @@ test("stage reuses exact-snapshot checks, leaves invalid material unstaged and n
   await expect(lstat(join(root, input.to))).rejects.toMatchObject({ code: "ENOENT" });
   await files.write(`${path}/module.json`, original);
   await files.write(`${path}/fail.test.ts`, 'throw new Error("tests only run when requested");');
+  await expect(stagePackage(files, input)).rejects.toThrow("chrona-material.json");
+  await files.write(`${path}/chrona-material.json`, JSON.stringify({ schema: 1, source: ["module.json", "index.ts", "package.json", "bun.lock", "fail.test.ts"], artifacts: [], build: { commands: [], toolchain: "bun", target: "host" } }));
   const staged = await stagePackage(files, input);
   const checked = await validateWorkspace(files, { path: staged.dir, runTests: false });
   expect(staged.checks.every(check => check.ok)).toBe(true);
-  expect(checked.checks.filter(check => check.name !== "workspace")).toEqual(staged.checks);
+  expect(checked.checks.filter(check => check.name !== "workspace" && check.name !== "typecheck")).toEqual(staged.checks);
   expect(checked.tests).toMatchObject({ ran: false, ok: null, reason: "not_requested" });
   await files.write(`${path}/module.json`, "{}");
   expect((await validateWorkspace(files, { path: staged.dir, runTests: false })).ok).toBe(true);
-  expect(await validateWorkspace(files, { path: staged.dir })).toMatchObject({ ok: false, tests: { ran: true, ok: false } });
+  expect(await validateWorkspace(files, { path: staged.dir })).toMatchObject({ ok: false, tests: { ran: false, ok: false, reason: "dependency_install_failed" } });
+}));
+
+test("snapshot installs locked local Bun dependencies before running tests", async () => validationFixture(async (files, path, root) => {
+  const dependency = join(root, path, "dep");
+  await mkdir(dependency);
+  await writeFile(join(dependency, "package.json"), '{"name":"fixture-dep","version":"1.0.0","main":"index.js"}');
+  await writeFile(join(dependency, "index.js"), 'export default 42;');
+  await files.write(`${path}/package.json`, '{"name":"fixture","dependencies":{"fixture-dep":"file:./dep"}}');
+  const locked = Bun.spawnSync([process.execPath, "install", "--lockfile-only", "--ignore-scripts"], { cwd: join(root, path) });
+  expect(locked.exitCode).toBe(0);
+  await files.write(`${path}/dependency.test.ts`, 'import value from "fixture-dep"; if (value !== 42) throw new Error("dependency missing");');
+  expect(await validateWorkspace(files, { path })).toMatchObject({ ok: true, tests: { ran: true, ok: true } });
 }));
 
 test("snapshot tests retain selected imports without rewriting recorded source or stage digests", async () => fixture(async (root, files, input) => {
@@ -443,7 +566,7 @@ test("local manifest checks catch common kernel entry/tool/lock mismatches", asy
   await files.write(`${path}/module.json`, JSON.stringify({ ...original, entry: { path: "index.ts", runtime: "bun", args: ["--no-install"] }, tests: [] }));
   expect((await validateWorkspace(files, { path })).ok).toBe(true);
   await files.write(`${path}/pyproject.toml`, "[project]\nname = 'fixture'\n");
-  expect((await validateWorkspace(files, { path })).checks).toContainEqual({ name: "dependencies", ok: false, detail: "pyproject.toml requires uv.lock in the workspace." });
+  expect((await validateWorkspace(files, { path })).checks).toEqual(expect.arrayContaining([expect.objectContaining({ name: "dependencies", ok: false, detail: "pyproject.toml requires uv.lock in the workspace." })]));
   await files.write(`${path}/uv.lock`, "version = 1\n");
   expect((await validateWorkspace(files, { path })).ok).toBe(true);
 }));
@@ -490,7 +613,25 @@ test("local timeout bounds shell descendants holding output pipes", async () => 
   const started = Date.now();
   const result = await validateWorkspace(files, { path });
   expect(result).toMatchObject({ ok: false, tests: { ran: true, ok: false, reason: "timeout" } });
-  expect(result.tests.output).toContain("Test timeout after 30s");
+  expect(result.tests.output).toContain("Snapshot test deadline exceeded (30s)");
   expect(Buffer.byteLength(result.tests.output)).toBeLessThanOrEqual(8192);
   expect(Date.now() - started).toBeLessThan(35_000);
 }), 40_000);
+
+test("validateWorkspace catches TypeScript contract errors and enforces zero-CSS page artifact rules", async () => validationFixture(async (files, path) => {
+  await files.write(`${path}/index.ts`, 'import { chrona } from "chrona"; export async function bad() { return chrona.call("modules.list", { nonexistentOption: 123 }); }\n');
+  const brokenTs = await validateWorkspace(files, { path, runTests: false });
+  expect(brokenTs.ok).toBe(false);
+  expect(brokenTs.checks.find(check => check.name === "typecheck")).toMatchObject({ ok: false, detail: expect.stringContaining("TS") });
+
+  await files.write(`${path}/index.ts`, 'import { on } from "chrona"; on("tool", () => ({ result: {} }));\n');
+  await files.write(`${path}/dist/page.js`, 'import { defineChronaPage } from "@chrona/web-ui"; export default defineChronaPage(() => null);\n');
+  const zeroCssPage = await validateWorkspace(files, { path, runTests: false });
+  expect(zeroCssPage.ok).toBe(true);
+  expect(zeroCssPage.checks.find(check => check.name === "page-artifacts")).toMatchObject({ ok: true });
+
+  await files.write(`${path}/dist/page.css`, '.box { color: #ff0000; }\n');
+  const hardcodedColor = await validateWorkspace(files, { path, runTests: false });
+  expect(hardcodedColor.ok).toBe(false);
+  expect(hardcodedColor.checks.find(check => check.name === "page-artifacts")).toMatchObject({ ok: false, detail: expect.stringContaining("hard-coded colors") });
+}));

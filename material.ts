@@ -4,7 +4,7 @@ import { AuthorError, fail, object, relative, sourceDir, submitDir, text } from 
 export type MaterialFile = { path: string; bytes: Buffer; executable?: boolean };
 
 export const MATERIAL_RECORD = "chrona-material.json";
-export const MATERIAL_LIMITS = { fileBytes: 64 * 1024 * 1024, totalBytes: 257 * 1024 * 1024, artifactBytes: 256 * 1024 * 1024, files: 1200, entries: 4000, recordBytes: 1024 * 1024 } as const;
+export const MATERIAL_LIMITS = { fileBytes: 64 * 1024 * 1024, totalBytes: 258 * 1024 * 1024, sourceBytes: 2 * 1024 * 1024, artifactBytes: 256 * 1024 * 1024, files: 1200, artifacts: 1000, entries: 4000, recordBytes: 2 * 1024 * 1024 } as const;
 export const SOURCE_LIMITS = { fileBytes: 64 * 1024, totalBytes: 1024 * 1024, files: 200, entries: 400, outputBytes: 16384, readCharacters: 2000 } as const;
 export type Build = { commands: string[]; toolchain: string; target: string };
 export type Artifact = { path: string; executable?: boolean };
@@ -36,7 +36,7 @@ function materialPath(value: unknown) {
   return path;
 }
 function selection(source: unknown, artifacts: unknown, recorded: boolean) {
-  if (!Array.isArray(source) || !source.length || source.length >= SOURCE_LIMITS.files || !Array.isArray(artifacts) || artifacts.length > 1000 || source.length + artifacts.length + 1 > MATERIAL_LIMITS.files) return fail("Expected bounded explicit source and artifact file selections.");
+  if (!Array.isArray(source) || !source.length || source.length >= SOURCE_LIMITS.files || !Array.isArray(artifacts) || artifacts.length > MATERIAL_LIMITS.artifacts || source.length + artifacts.length + 1 > MATERIAL_LIMITS.files) return fail("Expected bounded explicit source and artifact file selections.");
   const sources = source.map(materialPath);
   if (!sources.includes("module.json")) return fail("Select module.json as source.");
   const outputs = artifacts.map(value => {
@@ -65,7 +65,7 @@ export function parseExport(value: unknown): ExportMaterial {
   return { path: submitDir(row.path), to: workspaceDirectory(row.to), ...(overwrite === undefined ? {} : { overwrite }) };
 }
 export function parseMaterialRecord(bytes: Buffer): MaterialRecord {
-  if (bytes.length > MATERIAL_LIMITS.recordBytes) throw new AuthorError("too_large", "Material record exceeds 1 MiB.");
+  if (bytes.length > MATERIAL_LIMITS.recordBytes) throw new AuthorError("too_large", "Material record exceeds 2 MiB.");
   let value: unknown;
   try { value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); } catch { return fail("Material record must be UTF-8 JSON."); }
   const row = object(value, ["schema", "source", "artifacts", "build"]);
@@ -86,12 +86,12 @@ export function validateMaterial(files: MaterialFile[]) {
   for (const file of files) {
     const artifact = artifacts.get(file.path);
     const source = sources.has(file.path);
-    const max = source ? (record ? SOURCE_LIMITS.totalBytes : SOURCE_LIMITS.fileBytes) : file.path === MATERIAL_RECORD ? MATERIAL_LIMITS.recordBytes : MATERIAL_LIMITS.fileBytes;
+    const max = source ? (record ? MATERIAL_LIMITS.sourceBytes : SOURCE_LIMITS.fileBytes) : file.path === MATERIAL_RECORD ? MATERIAL_LIMITS.recordBytes : MATERIAL_LIMITS.fileBytes;
     if (record && !source && !artifact && file.path !== MATERIAL_RECORD) return fail("Material contains a file outside its record.");
     total += file.bytes.length;
     if (source || file.path === MATERIAL_RECORD) sourceBytes += file.bytes.length;
     if (artifact) artifactBytes += file.bytes.length;
-    if (file.bytes.length > max || total > limit.totalBytes || sourceBytes > SOURCE_LIMITS.totalBytes || artifactBytes > MATERIAL_LIMITS.artifactBytes) throw new AuthorError("too_large", "Material exceeds source or artifact byte limits.");
+    if (file.bytes.length > max || total > limit.totalBytes || sourceBytes > (record ? MATERIAL_LIMITS.sourceBytes : SOURCE_LIMITS.totalBytes) || artifactBytes > MATERIAL_LIMITS.artifactBytes) throw new AuthorError("too_large", "Material exceeds source or artifact byte limits.");
     if (artifact && (digest(file.bytes) !== artifact.sha256 || Boolean(file.executable) !== Boolean(artifact.executable))) throw new AuthorError("conflict", "Artifact bytes or executable mode differ from the material record.");
   }
   if (record && files.length !== record.source.length + record.artifacts.length + 1) return fail("Material record names missing files.");
@@ -99,10 +99,10 @@ export function validateMaterial(files: MaterialFile[]) {
 }
 export function materialSummary(files: MaterialFile[]) {
   // The stage proof and kernel receipt must identify the same frozen bytes.
-  const hash = createHash("sha256"), explicit = files.some(file => file.path === MATERIAL_RECORD);
+  const hash = createHash("sha256");
   for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
     hash.update(file.path).update("\0");
-    if (explicit) hash.update(`${file.executable ? "755" : "644"}:${file.bytes.length}:`);
+    hash.update(`${file.executable ? "755" : "644"}:${file.bytes.length}:`);
     hash.update(file.bytes).update("\0");
   }
   return { files: files.length, bytes: files.reduce((total, file) => total + file.bytes.length, 0), materialDigest: hash.digest("hex") };
