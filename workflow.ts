@@ -3,7 +3,7 @@ import { stagePackage } from "./distribution";
 import type { SourceFiles } from "./files";
 import { MATERIAL_LIMITS, MATERIAL_RECORD, digest, materialSummary, parseExport, parseImport } from "./material";
 import { observationReviewStep } from "./observation";
-import { checkMaterial, validateWorkspace } from "./validate";
+import { checkMaterial, hasPageDependencies, validateWorkspace } from "./validate";
 import { planStep, reviewStep } from "./plan";
 import { moduleTemplate } from "./template";
 import { writeWorkspaceShims } from "./workspace-sdk";
@@ -66,6 +66,11 @@ async function prepareSubmission(context: AuthorContext, raw: unknown) {
   const failed = checks.filter(check => !check.ok);
   if (failed.length) throw new AuthorError("invalid", JSON.stringify(failed));
   const { materialDigest } = materialSummary(files);
+  if (hasPageDependencies(files)) {
+    const validation = await validateWorkspace(context.files, { path: item.dir, runTests: false }, { call: (tool, args) => context.call(tool, args) });
+    if (!validation.ok) throw new AuthorError("invalid", JSON.stringify(validation.checks.filter(check => !check.ok)));
+    if (validation.materialDigest !== materialDigest) throw new AuthorError("conflict", "Submission material changed during validation.");
+  }
   if ((imported && imported.materialDigest !== materialDigest) || (item.materialDigest && item.materialDigest !== materialDigest)) {
     throw new AuthorError("conflict", "Submission material changed during preparation.");
   }

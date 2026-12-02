@@ -16,4 +16,4 @@ const source = new Bun.Transpiler({ loader: 'js' }).scan(javascript);
 assert(source.exports.includes('default'));
 assert(source.imports.some(entry => entry.path === '@chrona/web-ui'));
 assert(source.imports.every(entry => ['@chrona/web-ui', 'react', 'react/jsx-runtime'].includes(entry.path)));
-assert(Buffer.byteLength(JSON.stringify({ javascript, tools, id: 'main', title: manifest.name, layout: 'document', props: {} })) <= 256 * 1024);
+assert(Buffer.byteLength(javascript) <= 256 * 1024);

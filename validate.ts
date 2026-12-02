@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import { dirname, join, relative as relativePath, sep } from "node:path";
 import { relative, submitDir, type Validate } from "./contracts";
 import type { MaterialFile, SourceFiles } from "./files";
@@ -28,7 +29,7 @@ export function explainValidation(name: string, detail: string): string {
 }
 type Tests = { ran: boolean; ok: boolean | null; exitCode: number | null; output: string; reason: string | null };
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
-const message = (error: unknown) => error instanceof Error ? error.message : String(error);
+const message = (error: unknown) => error instanceof AggregateError ? `${error.message}: ${error.errors.map(item => String(item)).join('; ')}` : error instanceof Error ? error.message : String(error);
 const script = /^[A-Za-z0-9_-]+\.(ts|py|sh)$/;
 const slug = /^[a-z][a-z0-9-]{1,40}$/;
 const suite = /(?:^|\/)[^/]+(?:\.test|_test|\.spec|_spec)\.[jt]sx?$/;
@@ -50,6 +51,9 @@ const tinyFontPattern = /font-size\s*:\s*(?:(?:[0-9]|1[01])(?:\.\d+)?px|0?\.[0-6
 
 /** A deliberately small local contract, also used on the exact snapshot being staged.
  * Frozen install, recursive tool schemas and activation remain kernel checks. */
+const vendorJavascriptPath = /^dist\/vendor-(?:0|[1-9]\d*)\.js$/;
+export const hasPageDependencies = (material: MaterialFile[]) => material.some(file => file.path === 'dist/page.vendor.css' || vendorJavascriptPath.test(file.path));
+
 export function checkMaterial(
   material: MaterialFile[],
   expectedName?: string,
@@ -122,22 +126,43 @@ export function checkMaterial(
       declaredTests = manifest.tests as string[];
     }
   });
-  if (indexed.has("dist/page.js") || indexed.has("dist/page.css")) check("page-artifacts", () => {
+  const vendorJavascript = material.filter(file => vendorJavascriptPath.test(file.path));
+  if (vendorJavascript.length || ["dist/page.js", "dist/page.css", "dist/page.vendor.css"].some(path => indexed.has(path))) check("page-artifacts", () => {
     const javascript = indexed.get("dist/page.js");
     const css = indexed.get("dist/page.css");
+    const vendor = indexed.get("dist/page.vendor.css");
     if (!javascript) throw new Error("Build and include dist/page.js when registering a Web page.");
     const jsBytes = javascript.bytes.length;
-    const cssBytes = css?.bytes.length ?? 0;
-    if (jsBytes + cssBytes > 256 * 1024) throw new Error("Page artifacts exceed the Web 256 KiB limit.");
-    const jsText = javascript.bytes.toString("utf8");
-    if (inlineReactPattern.test(jsText)) throw new Error("Page must not inline React or ReactDOM; use the shared Web runtime.");
-    const source = new Bun.Transpiler({ loader: "js" }).scan(jsText);
-    if (!source.exports.includes("default") || source.imports.some(item => !allowedRuntimeImports.has(item.path))) {
-      throw new Error("Build a default React page against the shared Web import map.");
+    if (jsBytes > 256 * 1024) throw new Error("Page JavaScript exceeds the Web 256 KiB limit.");
+    if (vendor) {
+      if (/@(?:import|scope)\b/i.test(vendor.bytes.toString("utf8"))) throw new Error("Bundle vendor CSS before Web applies its scope.");
+      if (!indexed.has("package.json") || !indexed.has("bun.lock")) throw new Error("Vendor CSS requires package.json and bun.lock.");
+      const pkg = json("package.json");
+      const styles = pkg.chronaPageVendorStyles;
+      if (!Array.isArray(styles) || !styles.length || styles.some(specifier => {
+        if (typeof specifier !== "string" || !/^(?:@[\w.-]+\/)?[\w-][\w.-]*\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.css$/.test(specifier)) return true;
+        const name = specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
+        return ![pkg.dependencies, pkg.devDependencies].some(dependencies => isObject(dependencies) && Object.hasOwn(dependencies, name));
+      })) throw new Error("Declare vendor stylesheet exports from direct dependencies in package.json chronaPageVendorStyles.");
+    }
+    if (vendorJavascript.length) {
+      if (!indexed.has("package.json") || !indexed.has("bun.lock")) throw new Error("Vendor JavaScript requires package.json and bun.lock.");
+      const imports = json("package.json").chronaPageVendorJavascript;
+      if (!isObject(imports) || !Object.keys(imports).length) throw new Error("Declare dependency exports in package.json chronaPageVendorJavascript.");
+    }
+    const allowedImports = new Set([...allowedRuntimeImports, ...vendorJavascript.map(file => `./${file.path.slice('dist/'.length)}`)]);
+    const transpiler = new Bun.Transpiler({ loader: "js" });
+    for (const file of [javascript, ...vendorJavascript]) {
+      const text = file.bytes.toString("utf8");
+      if (inlineReactPattern.test(text)) throw new Error("Page must not inline React or ReactDOM; use the shared Web runtime.");
+      const source = transpiler.scan(text);
+      if ((file === javascript && !source.exports.includes("default")) || source.imports.some(item => !allowedImports.has(item.path))) {
+        throw new Error("Build a default React page against the shared Web import map and its declared dependency files.");
+      }
     }
     if (css) {
       const stylesheet = css.bytes.toString("utf8");
-      if (cssBytes > 6 * 1024) throw new Error("Custom page CSS exceeds 6 KiB; compose @chrona/web-ui slot components instead.");
+      if (css.bytes.length > 6 * 1024) throw new Error("Custom page CSS exceeds 6 KiB; compose @chrona/web-ui slot components instead.");
       if (/@(?:import|scope)\b/i.test(stylesheet)) throw new Error("Bundle page CSS before Web applies its scope.");
       if (rawColorPattern.test(stylesheet)) throw new Error("Custom page CSS must use semantic var(--*) tokens instead of hard-coded colors.");
       if (tinyFontPattern.test(stylesheet)) throw new Error("Custom page CSS must keep font-size >= 12px (0.75rem).");
@@ -280,7 +305,9 @@ async function runSnapshotChecks(
     if (CHRONA_PROCESS_HELPER) env.CHRONA_PROCESS_HELPER = CHRONA_PROCESS_HELPER;
     const hasPython = material.some(file => file.path === "pyproject.toml");
     const hasNode = material.some(file => file.path === "package.json");
-    const shouldPrepare = options.runTests && options.commands.length > 0;
+    const vendor = material.find(file => file.path === 'dist/page.vendor.css');
+    const vendorJavascript = material.filter(file => vendorJavascriptPath.test(file.path));
+    const shouldPrepare = Boolean(vendor) || vendorJavascript.length > 0 || options.runTests && options.commands.length > 0;
     const preparation: string[][] = [];
     if (shouldPrepare && hasNode) preparation.push([process.execPath, "install", "--frozen-lockfile", "--ignore-scripts", "--no-progress", "--backend=copyfile"]);
     if (shouldPrepare && hasPython) preparation.push(["uv", "sync", "--frozen", "--no-install-project", "--no-python-downloads"]);
@@ -349,6 +376,40 @@ async function runSnapshotChecks(
       }
     }
 
+    if (vendorJavascript.length) {
+      try {
+        if (!shims.hasWebUi) throw Error("A Web SDK with vendor JavaScript support is required");
+        const sdk = await import(pathToFileURL(join(workspace, '.chrona/web-ui/build-page.js')).href);
+        if (typeof sdk.buildChronaVendorJavascript !== 'function') throw Error("A Web SDK with vendor JavaScript support is required");
+        const pkg = await Bun.file(join(workspace, 'package.json')).json();
+        const rebuilt = await sdk.buildChronaVendorJavascript(workspace, pkg.chronaPageVendorJavascript) as Record<string, string>;
+        if (Object.keys(rebuilt).length !== vendorJavascript.length) throw Error("Vendor JavaScript files differ from the locked dependency build");
+        for (const file of vendorJavascript) {
+          const name = file.path.slice('dist/'.length);
+          if (!Object.hasOwn(rebuilt, name) || !file.bytes.equals(Buffer.from(rebuilt[name]!))) {
+            throw Error(`Vendor JavaScript differs from the locked dependency build: ${file.path}`);
+          }
+        }
+      } catch (cause) {
+        return { tests: { ran: false, ok: false, exitCode: null, output: message(cause), reason: 'vendor_artifact_mismatch' } };
+      }
+    }
+    if (vendor) {
+      try {
+        const manifest = material.find(file => file.path === 'package.json')!;
+        const styles = JSON.parse(manifest.bytes.toString('utf8')).chronaPageVendorStyles as string[];
+        const chunks = await Promise.all(styles.map(async specifier => {
+          const path = Bun.resolveSync(specifier, workspace!);
+          if (!path.includes('/node_modules/') || !path.endsWith('.css')) throw Error('Invalid dependency stylesheet');
+          const output = await Bun.build({ entrypoints: [path], target: 'browser', minify: true });
+          if (!output.success || output.outputs.length !== 1 || output.outputs[0]?.loader !== 'css') throw Error('Invalid stylesheet build');
+          return output.outputs[0].text();
+        }));
+        if (!vendor.bytes.equals(Buffer.from(chunks.join('\n').trim()))) throw Error('Vendor CSS differs from the locked dependency stylesheets');
+      } catch (cause) {
+        return { tests: { ran: false, ok: false, exitCode: null, output: message(cause), reason: 'vendor_artifact_mismatch' } };
+      }
+    }
     const typecheck = options.tsEntry
       ? await typecheckSnapshot(workspace, hasNode && !shouldPrepare ? material.filter(file => file.path !== "package.json") : material, options.tsEntry, shims)
       : undefined;
@@ -399,7 +460,7 @@ export async function validateWorkspace(
   const commands = declaredTests.map(path => path.endsWith(".ts") ? [process.execPath, "--no-install", "run", `./${path}`] : [path.endsWith(".py") ? "python3" : "sh", `./${path}`]);
   if (suites.length) commands.push([process.execPath, "--no-install", "test", ...suites]);
   const runTests = input.runTests !== false;
-  if (!tsEntry && (!runTests || !commands.length)) {
+  if (!tsEntry && (!runTests || !commands.length) && !hasPageDependencies(material)) {
     return {
       ok: true,
       path,
@@ -413,7 +474,7 @@ export async function validateWorkspace(
   if (tests.ok === false) {
     const preparationFailed = tests.reason === "dependency_install_failed";
     checks.push({ name: preparationFailed ? "test-environment" : "tests", ok: false,
-      detail: preparationFailed ? "Frozen dependency installation failed; see tests.output." : "Local snapshot tests failed; see tests.output." });
+      detail: preparationFailed ? "Frozen dependency installation failed; see tests.output." : tests.reason === 'vendor_artifact_mismatch' ? tests.output : "Local snapshot tests failed; see tests.output." });
   }
   return { ok: checks.every(check => !check || check.ok), path, materialDigest: materialSummary(material).materialDigest, checks, tests };
 }
