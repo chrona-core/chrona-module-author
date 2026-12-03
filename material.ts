@@ -5,7 +5,7 @@ export type MaterialFile = { path: string; bytes: Buffer; executable?: boolean }
 
 export const MATERIAL_RECORD = "chrona-material.json";
 export const MATERIAL_LIMITS = { fileBytes: 64 * 1024 * 1024, totalBytes: 258 * 1024 * 1024, sourceBytes: 2 * 1024 * 1024, artifactBytes: 256 * 1024 * 1024, files: 1200, artifacts: 1000, entries: 4000, recordBytes: 2 * 1024 * 1024 } as const;
-export const SOURCE_LIMITS = { fileBytes: 64 * 1024, totalBytes: 1024 * 1024, files: 200, entries: 400, outputBytes: 16384, readCharacters: 2000 } as const;
+export const SOURCE_LIMITS = { fileBytes: MATERIAL_LIMITS.sourceBytes, totalBytes: MATERIAL_LIMITS.sourceBytes, files: 200, entries: 400, outputBytes: 16384, readCharacters: 2000 } as const;
 export type Build = { commands: string[]; toolchain: string; target: string };
 export type Artifact = { path: string; executable?: boolean };
 export type MaterialRecord = { schema: 1; source: string[]; artifacts: (Artifact & { sha256: string })[]; build: Build };

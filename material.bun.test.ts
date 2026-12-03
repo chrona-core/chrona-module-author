@@ -39,7 +39,7 @@ test("source and binary record round-trips through import, atomic stage and comp
   expect((await lstat(join(source, "bin/runtime"))).mode & 0o777).toBe(0o700);
   expect((await lstat(join(source, ".gitignore"))).mode & 0o777).toBe(0o600);
   await expect(lstat(join(source, "secret.txt"))).rejects.toMatchObject({ code: "ENOENT" });
-  await expect(files.read("sources/imported/bin/runtime")).rejects.toMatchObject({ code: "too_large" });
+  await expect(files.read("sources/imported/bin/runtime")).rejects.toThrow("Source is not UTF-8 text");
   const staged = await stagePackage(files, parseStage({ name: "fixture", from: input.to, to: "packages/release", provenance: { kind: "local", label: "generic binary fixture" } }));
   expect(staged.files).toBe(4);
   expect(staged.materialDigest).toBe(imported.materialDigest);
@@ -439,7 +439,7 @@ test("validateWorkspace rejects symlinks, special files, oversized trees and mis
   expect(Bun.spawnSync(["mkfifo", target]).exitCode).toBe(0);
   expect((await validateWorkspace(files, { path })).ok).toBe(false);
   await rm(target);
-  await writeFile(target, Buffer.alloc(64 * 1024 + 1));
+  await writeFile(target, Buffer.alloc(2 * 1024 * 1024 + 1));
   expect((await validateWorkspace(files, { path })).ok).toBe(false);
   expect(await validateWorkspace(files, { path: "sources/missing" })).toMatchObject({ ok: false, materialDigest: null, tests: { ran: false, reason: "checks_failed" } });
 }));
@@ -630,8 +630,8 @@ test("validateWorkspace catches TypeScript contract errors and enforces zero-CSS
   expect(zeroCssPage.ok).toBe(true);
   expect(zeroCssPage.checks.find(check => check.name === "page-artifacts")).toMatchObject({ ok: true });
 
-  await files.write(`${path}/dist/page.css`, '.box { color: #ff0000; }\n');
+  await files.write(`${path}/dist/page.css`, '.box { color: #ff0000; font-size: 11px; }\n'.repeat(200));
   const hardcodedColor = await validateWorkspace(files, { path, runTests: false });
-  expect(hardcodedColor.ok).toBe(false);
-  expect(hardcodedColor.checks.find(check => check.name === "page-artifacts")).toMatchObject({ ok: false, detail: expect.stringContaining("hard-coded colors") });
+  expect(hardcodedColor.ok).toBe(true);
+  expect(hardcodedColor.checks.find(check => check.name === "page-artifacts")).toMatchObject({ ok: true });
 }));

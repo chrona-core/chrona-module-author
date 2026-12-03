@@ -1,7 +1,7 @@
 import { AuthorError, hash, name, integer, structuredInput, object, parseCheckout, parsePrepare, parseReceipt, parseSource, parseStage, parseSubmit, parseSubmitItem, parseTemplate, parseValidate, text, type Prepare, type Target } from "./contracts";
 import { stagePackage } from "./distribution";
 import type { SourceFiles } from "./files";
-import { MATERIAL_LIMITS, MATERIAL_RECORD, digest, materialSummary, parseExport, parseImport } from "./material";
+import { MATERIAL_LIMITS, MATERIAL_RECORD, SOURCE_LIMITS, digest, materialSummary, parseExport, parseImport } from "./material";
 import { observationReviewStep } from "./observation";
 import { checkMaterial, hasPageDependencies, validateWorkspace } from "./validate";
 import { planStep, reviewStep } from "./plan";
@@ -93,7 +93,7 @@ export async function authorTool(context: AuthorContext, id: string, args: Recor
     case "write": return writeSource(context, args);
     case "read": {
       object(args, ["path", "offset", "limit"], ["path"]);
-      return context.files.read(text(args.path, 1000), integer(args.offset, 0, 65536), integer(args.limit, 2000, 2000));
+      return context.files.read(text(args.path, 1000), integer(args.offset, 0, SOURCE_LIMITS.fileBytes), integer(args.limit, SOURCE_LIMITS.readCharacters, SOURCE_LIMITS.readCharacters));
     }
     case "list": {
       object(args, ["path"]);
@@ -112,9 +112,10 @@ export async function authorTool(context: AuthorContext, id: string, args: Recor
       const input = parseStage(fields);
       const admission = requestKey === undefined || requestKey === "" ? undefined
         : await admit(context, text(requestKey), { name: input.name, moduleId: null, expectedActiveHash: null });
-      if (material === undefined) return { ...await stagePackage(context.files, input), ...(admission ? { admissionId: admission.admissionId, admission } : {}) };
-      const imported = await context.files.import(parseAuthoringMaterial(material, input.from), { reviewObservations: true });
-      return { ...await stagePackage(context.files, input, imported.materialDigest), ...(admission ? { admissionId: admission.admissionId, admission } : {}) };
+      const imported = material === undefined ? undefined : await context.files.import(parseAuthoringMaterial(material, input.from), { reviewObservations: true });
+      const staged = await stagePackage(context.files, input, imported?.materialDigest);
+      const proof = { name: staged.name, dir: staged.dir, materialDigest: staged.materialDigest, ...(admission ? { admission } : {}) };
+      return { ...staged, ...(admission ? { admissionId: admission.admissionId, admission } : {}), receipt: proof };
     }
     case "checkout": {
       const { workspace, ...fields } = object(args, ["moduleId", "hash", "to", "workspace"], ["moduleId", "hash", "to"]);

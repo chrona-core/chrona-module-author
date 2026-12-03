@@ -282,7 +282,7 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
       const parts = visible(path, true);
       if (typeof content !== "string") return fail("Expected source text.");
       const bytes = Buffer.from(content);
-      if (bytes.length > SOURCE_LIMITS.fileBytes) throw new AuthorError("too_large", "Source file exceeds 64 KiB.");
+      if (bytes.length > SOURCE_LIMITS.fileBytes) throw new AuthorError("too_large", "Source file exceeds 2 MiB.");
       return scope(async (scope, root) => {
         const parent = await directory(scope, root, parts.slice(0, -1), true);
         const target = child(parent, parts.at(-1)!);

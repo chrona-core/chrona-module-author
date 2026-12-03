@@ -670,6 +670,17 @@
           "materialDigest": {
             "type": "string"
           },
+          "receipt": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "dir": { "type": "string" },
+              "materialDigest": { "type": "string" },
+              "admission": { "type": "object", "additionalProperties": true }
+            },
+            "required": ["name", "dir", "materialDigest"],
+            "additionalProperties": false
+          },
           "checks": {
             "type": "array",
             "items": {

@@ -234,7 +234,9 @@ try {
   await result("write", { path: "sources/work/module.json", content: manifestText }, owner);
   await result("write", { path: "sources/work/index.ts", content: "export const fixture = true;\n" }, owner);
   assert.ok((await tool("write", { path: "../escape", content: "no" }, owner)).error);
-  assert.ok((await tool("write", { path: "sources/work/huge", content: "x".repeat(65537) }, owner)).error);
+  await result("write", { path: "sources/range/large.ts", content: "x".repeat(65537) + "tail" }, owner);
+  assert.equal((await result("read", { path: "sources/range/large.ts", offset: 65537 }, owner) as { content: string }).content, "tail");
+  assert.ok((await tool("write", { path: "sources/work/huge", content: "x".repeat(2 * 1024 * 1024 + 1) }, owner)).error);
   assert.equal((await result("list", { path: "sources/work" }, owner) as { entries: unknown[] }).entries.length, 2);
   const validation = await result("validate", input({ path: "sources/work", runTests: false }), entry) as { ok: boolean; path: string; tests: { ran: boolean } };
   assert.equal(validation.ok, true);
