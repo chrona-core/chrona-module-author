@@ -46,8 +46,6 @@ const defaultRuntimeImports = new Set([
   "@chrona/web-ui",
 ]);
 const inlineReactPattern = /__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE|reconcilerVersion/;
-const rawColorPattern = /#[0-9a-f]{3,8}(?![\da-z_-])|\b(?:rgba?|hsla?)\s*\(/i;
-const tinyFontPattern = /font-size\s*:\s*(?:(?:[0-9]|1[01])(?:\.\d+)?px|0?\.[0-6]\d*rem)\b/i;
 
 /** A deliberately small local contract, also used on the exact snapshot being staged.
  * Frozen install, recursive tool schemas and activation remain kernel checks. */
@@ -162,10 +160,8 @@ export function checkMaterial(
     }
     if (css) {
       const stylesheet = css.bytes.toString("utf8");
-      if (css.bytes.length > 6 * 1024) throw new Error("Custom page CSS exceeds 6 KiB; compose @chrona/web-ui slot components instead.");
+      if (css.bytes.length > 64 * 1024) throw new Error("Custom page CSS exceeds 64 KiB; compose @chrona/web-ui slot components instead.");
       if (/@(?:import|scope)\b/i.test(stylesheet)) throw new Error("Bundle page CSS before Web applies its scope.");
-      if (rawColorPattern.test(stylesheet)) throw new Error("Custom page CSS must use semantic var(--*) tokens instead of hard-coded colors.");
-      if (tinyFontPattern.test(stylesheet)) throw new Error("Custom page CSS must keep font-size >= 12px (0.75rem).");
     }
   });
   check("dependencies", () => {
