@@ -2,16 +2,18 @@ import { snapshotModuleMaterial, storeVersionMaterial } from "../../Chrona/packa
 import { checkoutModule } from "../../Chrona/packages/kernel/src/modules/module-files";
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { moduleManifestSchema } from "@chrona/contracts/steward";
+import { candidateReceiptSchema, fixedCandidateSubmitInputSchema, lifecycleOperationSchema, moduleManifestSchema } from "@chrona/contracts/steward";
 import { createTools } from "../../Chrona/packages/kernel/src/tools";
 import { createStewardRuntime } from "../../Chrona/apps/server/src/steward-runtime";
-import { createScriptSandbox } from "../../Chrona/packages/host/src/runtime/script-sandbox";
 import { testDb } from "../../Chrona/packages/kernel/src/__testing__/test-db";
+import { callSync, kernelOrigin } from "../../Chrona/packages/kernel/src/modules/module-calls";
+import { collectStore } from "../../Chrona/packages/kernel/src/store-gc";
+import { parseMaterialRecord } from "../material";
 
-/** Real native-tool auth, router, supervisor, SDK and private content; only the Run is fake. */
+/** Real router, supervisor, SDK and private content. Author starts from a seeded approved version. */
 async function fixture() {
   const db = testDb({ injectedAgent: false });
   const databases = await db.$queryRawUnsafe<{ name: string; file: string }[]>("PRAGMA database_list");
@@ -21,17 +23,7 @@ async function fixture() {
     throw new Error("Author regression requires its own OS-temp test.db");
   }
   const root = await mkdtemp(join(tmpdir(), "chrona-author-runtime-"));
-  const sandbox = createScriptSandbox({ executionMode: "trusted-local", dataDir: root });
-  const runtime = createStewardRuntime(db, {
-    provider: null,
-    dataDir: root,
-    packages: {
-      installNpmDependencies: async () => {},
-      installedNpmDependencies: () => true,
-      installPythonDependencies: async () => {},
-    },
-    sandbox: { ...sandbox.health, startModule: sandbox.startModule },
-  });
+  const runtime = createStewardRuntime(db, { dataDir: root });
   async function close() {
     try { await runtime.stop(); } finally {
       await db.$disconnect();
@@ -47,18 +39,29 @@ async function fixture() {
     const manifest = moduleManifestSchema.parse(JSON.parse(new TextDecoder().decode(files.find(file => file.path === "module.json")!.bytes)));
     const author = await db.module.create({ data: { workspaceId, name: "author", activeHash: hash, status: "active" } });
     await db.moduleVersion.create({ data: { moduleId: author.id, hash, manifest, source: "user", status: "approved", intent: {}, report: {} } });
-    // An ordinary caller has only the selected file tools; it never acquires owner authority.
-    const targets = ["author.list", "author.read", "author.write"];
-    const entry = await db.module.create({ data: { workspaceId, name: "author-file-client", activeHash: "v1", status: "active" } });
-    await db.moduleVersion.create({ data: { moduleId: entry.id, hash: "v1", manifest: moduleManifestSchema.parse({ name: entry.name, entry: "index.ts", tests: ["test.ts"], effects: [], keepAlive: true, uses: targets }), source: "user", status: "approved", intent: {}, report: {} } });
-    const session = await db.agentContext.create({ data: { workspaceId, ownerId: "owner", moduleId: entry.id, hash: "v1" } });
-    const token = "author-offline-run", expires = new Date(Date.now() + 120_000);
-    const run = await db.run.create({ data: { workspaceId, sessionId: session.id, lane: "foreground", trigger: "message", status: "running", provider: "offline-fixture", tokenHash: createHash("sha256").update(token).digest("hex"), cwd: root, prompt: "No model execution", deadlineAt: expires, leaseUntil: expires } });
-    await db.agentRunAdmission.create({ data: { runId: run.id, moduleId: entry.id, hash: session.hash, targets: targets.map(target => ({ target, moduleId: author.id })), content: [] } });
-    const tools = createTools(runtime.ports);
-    const request = (tool: string, args: unknown, capability = token) =>
-      tools.call(capability, `m_author_${tool}`, args, { timeoutSeconds: 10 });
-    return { db, author, entry, run, request, content: join(root, "platform/content", author.id), root, close };
+    async function fileCaller() {
+      // An ordinary caller has only the selected file tools.
+      const targets = ["author.list", "author.read", "author.write"];
+      const entry = await db.module.create({ data: { workspaceId, name: "author-file-client", activeHash: "v1", status: "active" } });
+      await db.moduleVersion.create({ data: { moduleId: entry.id, hash: "v1", manifest: moduleManifestSchema.parse({ name: entry.name, entry: "index.ts", tests: ["test.ts"], effects: [], keepAlive: true, uses: targets }), source: "user", status: "approved", intent: {}, report: {} } });
+      const session = await db.agentContext.create({ data: { workspaceId, ownerId: "owner", moduleId: entry.id, hash: "v1" } });
+      const token = "author-offline-run", expires = new Date(Date.now() + 120_000);
+      const run = await db.run.create({ data: { workspaceId, sessionId: session.id, lane: "foreground", trigger: "message", status: "running", provider: "offline-fixture", tokenHash: createHash("sha256").update(token).digest("hex"), cwd: root, prompt: "No model execution", deadlineAt: expires, leaseUntil: expires } });
+      await db.agentRunAdmission.create({ data: { runId: run.id, moduleId: entry.id, hash: session.hash, targets: targets.map(target => ({ target, moduleId: author.id })), content: [] } });
+      const tools = createTools(runtime.ports);
+      const request = (tool: string, args: unknown, capability = token) =>
+        tools.call(capability, `m_author_${tool}`, args, { timeoutSeconds: 10 });
+      return { entry, run, request };
+    }
+    const owner = { ...kernelOrigin(workspaceId), caller: { kind: "owner" as const, via: null } };
+    const call = async (target: string, args: Record<string, unknown>, key?: string) =>
+      (await callSync(runtime.ports, owner, target, args, { key, timeoutMs: 15_000 })).output;
+    const settleBuilds = async () => {
+      await runtime.tickOnce();
+      await runtime.service.tick.settled();
+    };
+    const sweep = (days: number) => collectStore(runtime.ports, new Date(runtime.ports.now().getTime() + days * 86_400_000));
+    return { db, author, fileCaller, call, settleBuilds, sweep, content: join(root, "platform/content", author.id), root, close };
   } catch (error) { await close(); throw error; }
 }
 
@@ -74,36 +77,229 @@ async function success(request: Promise<unknown>, result: unknown) {
 test("fresh Author returns bounded missing-source errors through the production native SDK route", async () => {
   const f = await fixture();
   try {
-    await failure(f.request("list", { path: "sources" }, "wrong-token"), "forbidden");
+    const { request, entry, run } = await f.fileCaller();
+    await failure(request("list", { path: "sources" }, "wrong-token"), "forbidden");
     // Before the fix source_io was rejected by the event-reply schema and became Module event timeout.
-    await failure(f.request("list", { path: "sources" }), "not_found");
+    await failure(request("list", { path: "sources" }), "not_found");
     expect(await readdir(f.content)).toEqual([]);
-    await success(f.request("list", { path: "" }), { path: "", entries: [] });
-    await success(f.request("list", { path: "." }), { path: "", entries: [] });
-    await failure(f.request("list", { path: "packages" }), "not_found");
-    await failure(f.request("read", { path: "sources/missing/index.ts" }), "not_found");
-    await failure(f.request("list", { path: "../outside" }), "invalid");
-    await failure(f.request("read", { path: "" }), "invalid");
-    await failure(f.request("write", { path: "", content: "no" }), "invalid");
-    await failure(f.request("prepare", {}), "forbidden");
-    await success(f.request("write", { path: "sources/work/index.ts", content: "explicit offline material" }), { path: "sources/work/index.ts", size: 25 });
-    await success(f.request("list", { path: "sources/work" }), { path: "sources/work", entries: [{ name: "index.ts", kind: "file" }] });
+    await success(request("list", { path: "" }), { path: "", entries: [] });
+    await success(request("list", { path: "." }), { path: "", entries: [] });
+    await failure(request("list", { path: "packages" }), "not_found");
+    await failure(request("read", { path: "sources/missing/index.ts" }), "not_found");
+    await failure(request("list", { path: "../outside" }), "invalid");
+    await failure(request("read", { path: "" }), "invalid");
+    await failure(request("write", { path: "", content: "no" }), "invalid");
+    await failure(request("prepare", {}), "forbidden");
+    await success(request("write", { path: "sources/work/index.ts", content: "explicit offline material" }), { path: "sources/work/index.ts", size: 25 });
+    await success(request("list", { path: "sources/work" }), { path: "sources/work", entries: [{ name: "index.ts", kind: "file" }] });
     // ENOTDIR remains a sanitized failure; source_io must never cross the SDK wire.
-    const ioFailure = await failure(f.request("read", { path: "sources/work/index.ts/child" }), "failed");
+    const ioFailure = await failure(request("read", { path: "sources/work/index.ts/child" }), "failed");
     expect(JSON.stringify(ioFailure)).not.toContain(f.root);
     // Root only reveals the two public namespaces, never other private content.
     await writeFile(join(f.content, "private-state.json"), "private");
-    await success(f.request("list", { path: "" }), { path: "", entries: [{ name: "sources", kind: "directory" }] });
+    await success(request("list", { path: "" }), { path: "", entries: [{ name: "sources", kind: "directory" }] });
     await symlink(f.root, join(f.content, "sources/work/escape"));
-    await failure(f.request("list", { path: "sources/work" }), "invalid");
+    await failure(request("list", { path: "sources/work" }), "invalid");
     await symlink(f.root, join(f.content, "packages"));
-    await failure(f.request("list", { path: "" }), "invalid");
+    await failure(request("list", { path: "" }), "invalid");
     const invocations = await f.db.moduleInvocation.findMany({ where: { target: "author" } });
     expect(invocations.length).toBeGreaterThan(0);
-    expect(invocations.every(row => row.callerModuleId === f.entry.id)).toBe(true);
+    expect(invocations.every(row => row.callerModuleId === entry.id)).toBe(true);
     expect(invocations.some(row => row.error?.includes("Module event timeout"))).toBe(false);
     expect(await f.db.run.count()).toBe(1);
-    expect((await f.db.run.findUniqueOrThrow({ where: { id: f.run.id } })).status).toBe("running");
-    await f.db.run.update({ where: { id: f.run.id }, data: { status: "finished" } });
+    expect((await f.db.run.findUniqueOrThrow({ where: { id: run.id } })).status).toBe("running");
+    await f.db.run.update({ where: { id: run.id }, data: { status: "finished" } });
   } finally { await f.close(); }
 }, 20_000);
+
+const app = "author-release-fixture";
+const missingProgram = "chrona-author-fixture-missing-program";
+const originalData = "original fixture data\n";
+const v1Artifact = Buffer.from([0, 255, 128, 1]);
+const v2Artifact = Buffer.from([0, 255, 128, 2]);
+const declaration = Buffer.from('{ "schema": 1, "points": [], "rationale": "Inspect only reads private fixture state." }\n');
+const inventory = Buffer.from('{\n  "schema": 1,\n  "points": []\n}\n');
+
+function git(workspace: string, ...args: string[]) {
+  const { exitCode, stdout, stderr } = Bun.spawnSync(["git", ...args], { cwd: workspace,
+    env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } });
+  expect(exitCode, stderr.toString()).toBe(0);
+  return stdout.toString();
+}
+
+async function releaseWorkspace(root: string, revision: "initial" | "missing" | "interrupted" | "upgraded") {
+  const from = join(root, revision);
+  await mkdir(join(from, "bin"), { recursive: true });
+  const migrates = revision === "interrupted" || revision === "upgraded";
+  const assets = revision === "initial" ? v1Artifact : v2Artifact;
+  const manifest = { name: app, entry: "index.ts", effects: [],
+    ...(revision === "missing" ? { packages: [missingProgram] } : {}),
+    data: migrates ? { schema: 2, migrate: "migrate.ts" } : { schema: 1 },
+    tools: [{ name: "inspect", description: "Read current fixture state and exact artifact", visibility: ["owner"],
+      parameters: { type: "object", properties: {}, required: [] },
+      output: { type: "object", properties: { hash: { type: "string" }, data: { type: "string" }, artifact: { type: "array", items: { type: "integer" } } },
+        required: ["hash", "data", "artifact"], additionalProperties: false } }] };
+  const plan = await readFile(new URL("../test-fixtures/delivery-plan.md", import.meta.url));
+  const entry = await readFile(new URL("../test-fixtures/inspect.ts", import.meta.url));
+  await Promise.all([
+    writeFile(join(from, "module.json"), JSON.stringify(manifest)), writeFile(join(from, "index.ts"), entry),
+    writeFile(join(from, ".gitignore"), "bin/\n"), writeFile(join(from, "PLAN.md"), plan),
+    writeFile(join(from, "observation-declarations.json"), declaration), writeFile(join(from, "bin/payload"), assets),
+  ]);
+  await chmod(join(from, "bin/payload"), 0o751);
+  if (migrates) {
+    await writeFile(join(from, "migrate.ts"), `
+import { join } from "node:path";
+const { migrate } = await new Response(Bun.stdin.stream()).json();
+const path = join(process.env.CHRONA_DATA, "state");
+if (migrate.from !== 1 || migrate.to !== 2 || await Bun.file(path).text() !== ${JSON.stringify(originalData)}) {
+  throw new Error("Unexpected migration input");
+}
+await Bun.write(path, ${JSON.stringify(revision === "interrupted" ? "partial data\n" : "migrated data\n")});
+${revision === "interrupted" ? 'console.error("fixture migration interrupted after a write"); process.exit(73);' : ''}
+`);
+  }
+  return { from, plan, source: ["module.json", "index.ts", ".gitignore", "PLAN.md", "observation-declarations.json", ...(migrates ? ["migrate.ts"] : [])],
+    artifacts: [{ path: "bin/payload", executable: true }], build: { commands: [], toolchain: "bun", target: "offline-fixture" } };
+}
+
+test("Author stages exact Git workspace bytes, replays fixed receipts, and preserves app data across native lifecycle", async () => {
+  const f = await fixture();
+  try {
+    const author = (tool: string, args: Record<string, unknown>) => f.call(`author.${tool}`, args);
+    const receipt = async (selector: Record<string, string>) => candidateReceiptSchema.parse(await author("receipt", { input: selector }));
+    const inspect = () => f.call(`${app}.inspect`, {});
+    // A successful activation can return before the old generation finishes retiring.
+    const inspectAfterRetirement = async () => {
+      const deadline = performance.now() + 5000;
+      while (true) {
+        try { return await inspect(); }
+        catch (error) {
+          if (performance.now() >= deadline || !error || typeof error !== "object" || !("reason" in error) || error.reason !== "not_dispatched") throw error;
+          await Bun.sleep(25);
+        }
+      }
+    };
+    const decide = (approval: string) => f.call("approvals.resolve", { approval, decision: "approve" }, `approve-${approval}`);
+    const material = await releaseWorkspace(f.root, "initial");
+    git(material.from, "init", "--quiet", "--template=");
+    expect(git(material.from, "check-ignore", "bin/payload")).toBe("bin/payload\n");
+    const { plan, ...selection } = material;
+    const intent = { changes: ["Publish the exact fixture release"], preserves: ["Keep application data"] };
+    const initial = await author("stage", { input: { name: app, from: "sources/initial", to: "packages/initial", requestKey: "initial-admission",
+      provenance: { kind: "local", label: "Offline Git workspace" }, material: selection } }) as { dir: string; materialDigest: string;
+        admissionId: string; admission: { admissionId: string }; receipt: unknown };
+    const staged = join(f.content, initial.dir);
+    expect(initial.receipt).toEqual({ name: app, dir: "packages/initial/source", materialDigest: initial.materialDigest, admission: initial.admission });
+    expect(initial.admission.admissionId).toBe(initial.admissionId);
+    expect(await readFile(join(staged, "PLAN.md"))).toEqual(plan);
+    expect(await readFile(join(staged, "observation-declarations.json"))).toEqual(declaration);
+    expect(await readFile(join(staged, "observation-points.json"))).toEqual(inventory);
+    expect(await readFile(join(staged, "bin/payload"))).toEqual(v1Artifact);
+    expect((await stat(join(staged, "bin/payload"))).mode & 0o777).toBe(0o700);
+    expect(parseMaterialRecord(await readFile(join(staged, "chrona-material.json"))).artifacts).toEqual([
+      { path: "bin/payload", executable: true, sha256: createHash("sha256").update(v1Artifact).digest("hex") },
+      { path: "observation-points.json", sha256: createHash("sha256").update(inventory).digest("hex") },
+    ]);
+    await expect(stat(join(staged, ".git"))).rejects.toMatchObject({ code: "ENOENT" });
+    await writeFile(join(material.from, "bin/payload"), v2Artifact);
+    const item = { name: app, dir: initial.dir, intent, materialDigest: initial.materialDigest };
+    const submit = { input: { admissionId: initial.admissionId, requestKey: "initial-submit", item } };
+    // The first caller discards its reply and reconciles the original key.
+    await author("submit", submit);
+    await f.settleBuilds();
+    const pending = await receipt({ requestKey: submit.input.requestKey });
+    expect(pending).toMatchObject({ admissionId: initial.admissionId, requestKey: submit.input.requestKey,
+      submitter: { moduleId: f.author.id, hash: f.author.activeHash }, state: "pending_approval",
+      member: { name: app, hash: initial.materialDigest, materialDigest: initial.materialDigest, expectedActiveHash: null, selected: false } });
+    const approvalId = pending.approvalId!;
+    const { items: approvals } = await f.call("approvals.list", {}) as { items: { id: string; preview: string }[] };
+    expect(approvals).toEqual([expect.objectContaining({ id: approvalId, action: "activate_module", status: "open", moduleId: pending.member.moduleId,
+      preview: expect.stringContaining(initial.materialDigest) })]);
+    expect(await receipt({ receiptId: pending.receiptId })).toEqual(pending);
+    expect(await receipt({ admissionId: pending.admissionId, requestKey: pending.requestKey })).toEqual(pending);
+    await expect(receipt({ admissionId: pending.admissionId, requestKey: "different-key" })).rejects.toMatchObject({ code: "conflict" });
+    await expect(receipt({ requestKey: "different-key" })).rejects.toMatchObject({ code: "not_found" });
+    expect(await decide(approvalId)).toMatchObject({ id: approvalId, status: "approved" });
+    const selected = await receipt({ receiptId: pending.receiptId });
+    expect(selected).toEqual({ ...pending, state: "approved", member: { ...pending.member, status: "approved", selected: true } });
+    await rm(staged, { recursive: true });
+    const replay = candidateReceiptSchema.parse(await author("submit", submit));
+    expect(replay).toMatchObject({ receiptId: selected.receiptId, member: { versionId: selected.member.versionId } });
+    await expect(author("submit", { input: { ...submit.input, item: { ...item, materialDigest: "0".repeat(64) } } }))
+      .rejects.toMatchObject({ code: "conflict" });
+
+    const { moduleId, hash } = selected.member;
+    const live = join(f.root, "platform/data", moduleId);
+    await mkdir(live, { recursive: true });
+    await writeFile(join(live, "state"), originalData);
+    const baseline = { hash, data: originalData, artifact: [...v1Artifact] };
+    expect(await inspect()).toEqual(baseline);
+    expect(await author("source", { input: { name: app, requestKey: "baseline-source", moduleId, hash, to: "sources/baseline" } }))
+      .toMatchObject({ moduleId, hash, materialDigest: initial.materialDigest });
+    const restored = join(f.content, "sources/baseline");
+    expect(await readFile(join(restored, "PLAN.md"))).toEqual(plan);
+    expect(await readFile(join(restored, "bin/payload"))).toEqual(v1Artifact);
+    expect((await stat(join(restored, "bin/payload"))).mode & 0o777).toBe(0o755);
+
+    const submitUpgrade = async (revision: "missing" | "interrupted" | "upgraded") => {
+      const { plan: _plan, ...material } = await releaseWorkspace(f.root, revision);
+      const fixed = fixedCandidateSubmitInputSchema.parse(await author("prepare-submission", { input: {
+        item: { name: app, dir: `sources/${revision}`, intent }, material,
+      } }));
+      expect(fixed.target).toEqual({ name: app, moduleId, expectedActiveHash: hash });
+      const sent = candidateReceiptSchema.parse(await author("submit", fixed));
+      await f.settleBuilds();
+      const checked = await receipt({ requestKey: fixed.requestKey });
+      expect(checked).toMatchObject({ receiptId: sent.receiptId, member: { moduleId, hash: fixed.item.materialDigest,
+        materialDigest: fixed.item.materialDigest, expectedActiveHash: hash, selected: false } });
+      return checked;
+    };
+    const missing = await submitUpgrade("missing");
+    expect(missing).toMatchObject({ state: "rejected", approvalId: null, member: { status: "rejected", selected: false } });
+    expect(await f.call("modules.list", { name: app, detail: true })).toMatchObject({ items: [{ versions: expect.arrayContaining([
+      expect.objectContaining({ hash: missing.member.hash, errors: [expect.stringContaining(`Missing system programs: ${missingProgram}`)] }),
+    ]) }] });
+    expect(await inspect()).toEqual(baseline);
+
+    const interrupted = await submitUpgrade("interrupted");
+    expect(interrupted.state).toBe("pending_approval");
+    expect(await inspect()).toEqual(baseline);
+    expect(await decide(interrupted.approvalId!)).toMatchObject({ id: interrupted.approvalId, status: "approved" });
+    expect(await receipt({ receiptId: interrupted.receiptId })).toMatchObject({ state: "rejected", member: { selected: false } });
+    expect(await f.call("modules.list", { name: app, detail: true })).toMatchObject({ items: [{ versions: expect.arrayContaining([
+      expect.objectContaining({ hash: interrupted.member.hash, errors: [expect.stringContaining("fixture migration interrupted after a write")] }),
+    ]) }] });
+    expect(await inspectAfterRetirement()).toEqual(baseline);
+
+    const upgrade = await submitUpgrade("upgraded");
+    expect(upgrade.state).toBe("pending_approval");
+    // Compare against expired rejected versions so protection is exercised by a sweep that actually removes material.
+    expect(await f.sweep(31)).toMatchObject({ versionsRemoved: 2, indexesRemoved: 2 });
+    expect(await receipt({ receiptId: upgrade.receiptId })).toEqual(upgrade);
+    expect(await receipt({ receiptId: interrupted.receiptId })).toMatchObject({ state: "rejected", member: { hash: interrupted.member.hash, selected: false } });
+    expect(await inspect()).toEqual(baseline);
+    expect(await decide(upgrade.approvalId!)).toMatchObject({ id: upgrade.approvalId, status: "approved" });
+    expect(await receipt({ receiptId: upgrade.receiptId })).toMatchObject({ state: "approved", member: { selected: true } });
+    expect(await inspectAfterRetirement()).toEqual({ hash: upgrade.member.hash, data: "migrated data\n", artifact: [...v2Artifact] });
+
+    const rollback = lifecycleOperationSchema.parse(await f.call("modules.rollback", { moduleId, hash, reason: "Restore original data" }, "restore-release"));
+    expect(rollback).toMatchObject({ status: "pending_approval", moduleId });
+    expect(await f.sweep(33)).toMatchObject({ versionsRemoved: 0, indexesRemoved: 0 });
+    await decide(rollback.approvalId!);
+    expect(await f.call("modules.operation", { operationId: rollback.operationId })).toMatchObject({ status: "done", moduleId, result: { activeHash: hash } });
+    expect(await inspectAfterRetirement()).toEqual(baseline);
+    expect(await receipt({ receiptId: upgrade.receiptId })).toMatchObject({ state: "approved", member: { selected: false } });
+
+    const removal = lifecycleOperationSchema.parse(await f.call("modules.remove", { moduleId, reason: "Remove the offline fixture" }, "remove-release"));
+    expect(removal).toMatchObject({ status: "pending_approval", moduleId });
+    await decide(removal.approvalId!);
+    expect(await f.call("modules.operation", { operationId: removal.operationId })).toMatchObject({ status: "done", moduleId, result: { status: "removed" } });
+    expect(await f.call("modules.list", { name: app })).toMatchObject({ items: [] });
+    expect(await receipt({ receiptId: pending.receiptId })).toMatchObject({ state: "approved", member: { hash, selected: false } });
+    const backups = join(f.root, "platform/removed");
+    const [backup] = await readdir(backups);
+    expect(await readFile(join(backups, backup!, "data", "state"), "utf8")).toBe(originalData);
+    expect(await readFile(join(backups, backup!, "material", "bin", "payload"))).toEqual(v1Artifact);
+  } finally { await f.close(); }
+}, 60_000);
