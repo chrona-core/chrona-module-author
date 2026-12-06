@@ -1,11 +1,11 @@
-import { snapshotModuleMaterial, storeVersionMaterial } from "../../Chrona/packages/kernel/src/modules/module-artifacts";
+import { moduleMaterialDigest, snapshotModuleMaterial, storeVersionMaterial } from "../../Chrona/packages/kernel/src/modules/module-artifacts";
 import { checkoutModule } from "../../Chrona/packages/kernel/src/modules/module-files";
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { candidateReceiptSchema, fixedCandidateSubmitInputSchema, lifecycleOperationSchema, moduleManifestSchema } from "@chrona/contracts/steward";
+import { candidateReceiptSchema, lifecycleOperationSchema, moduleManifestSchema } from "@chrona/contracts/steward";
 import { createTools } from "../../Chrona/packages/kernel/src/tools";
 import { createStewardRuntime } from "../../Chrona/apps/server/src/steward-runtime";
 import { testDb } from "../../Chrona/packages/kernel/src/__testing__/test-db";
@@ -89,7 +89,7 @@ test("fresh Author returns bounded missing-source errors through the production 
     await failure(request("list", { path: "../outside" }), "invalid");
     await failure(request("read", { path: "" }), "invalid");
     await failure(request("write", { path: "", content: "no" }), "invalid");
-    await failure(request("prepare", {}), "forbidden");
+    await failure(request("submit_admitted", {}), "forbidden");
     await success(request("write", { path: "sources/work/index.ts", content: "explicit offline material" }), { path: "sources/work/index.ts", size: 25 });
     await success(request("list", { path: "sources/work" }), { path: "sources/work", entries: [{ name: "index.ts", kind: "file" }] });
     // ENOTDIR remains a sanitized failure; source_io must never cross the SDK wire.
@@ -167,7 +167,7 @@ test("Author stages exact Git workspace bytes, replays fixed receipts, and prese
   const f = await fixture();
   try {
     const author = (tool: string, args: Record<string, unknown>) => f.call(`author.${tool}`, args);
-    const receipt = async (selector: Record<string, string>) => candidateReceiptSchema.parse(await author("receipt", { input: selector }));
+    const receipt = async (selector: Record<string, string>) => candidateReceiptSchema.parse(await author("receipt", selector));
     const inspect = () => f.call(`${app}.inspect`, {});
     // A successful activation can return before the old generation finishes retiring.
     const inspectAfterRetirement = async () => {
@@ -204,12 +204,12 @@ test("Author stages exact Git workspace bytes, replays fixed receipts, and prese
     await expect(stat(join(staged, ".git"))).rejects.toMatchObject({ code: "ENOENT" });
     await writeFile(join(material.from, "bin/payload"), v2Artifact);
     const item = { name: app, dir: initial.dir, intent, materialDigest: initial.materialDigest };
-    const submit = { input: { admissionId: initial.admissionId, requestKey: "initial-submit", item } };
+    const submit = { admissionId: initial.admissionId, requestKey: "initial-submit", item };
     // The first caller discards its reply and reconciles the original key.
-    await author("submit", submit);
+    await author("submit-admitted", submit);
     await f.settleBuilds();
-    const pending = await receipt({ requestKey: submit.input.requestKey });
-    expect(pending).toMatchObject({ admissionId: initial.admissionId, requestKey: submit.input.requestKey,
+    const pending = await receipt({ requestKey: submit.requestKey });
+    expect(pending).toMatchObject({ admissionId: initial.admissionId, requestKey: submit.requestKey,
       submitter: { moduleId: f.author.id, hash: f.author.activeHash }, state: "pending_approval",
       member: { name: app, hash: initial.materialDigest, materialDigest: initial.materialDigest, expectedActiveHash: null, selected: false } });
     const approvalId = pending.approvalId!;
@@ -224,9 +224,9 @@ test("Author stages exact Git workspace bytes, replays fixed receipts, and prese
     const selected = await receipt({ receiptId: pending.receiptId });
     expect(selected).toEqual({ ...pending, state: "approved", member: { ...pending.member, status: "approved", selected: true } });
     await rm(staged, { recursive: true });
-    const replay = candidateReceiptSchema.parse(await author("submit", submit));
+    const replay = candidateReceiptSchema.parse(await author("submit-admitted", submit));
     expect(replay).toMatchObject({ receiptId: selected.receiptId, member: { versionId: selected.member.versionId } });
-    await expect(author("submit", { input: { ...submit.input, item: { ...item, materialDigest: "0".repeat(64) } } }))
+    await expect(author("submit-admitted", { ...submit, item: { ...item, materialDigest: "0".repeat(64) } }))
       .rejects.toMatchObject({ code: "conflict" });
 
     const { moduleId, hash } = selected.member;
@@ -242,17 +242,14 @@ test("Author stages exact Git workspace bytes, replays fixed receipts, and prese
     expect(await readFile(join(restored, "bin/payload"))).toEqual(v1Artifact);
     expect((await stat(join(restored, "bin/payload"))).mode & 0o777).toBe(0o755);
 
-    const submitUpgrade = async (revision: "missing" | "interrupted" | "upgraded") => {
+    const submitUpgrade = async (revision: "missing" | "interrupted") => {
       const { plan: _plan, ...material } = await releaseWorkspace(f.root, revision);
-      const fixed = fixedCandidateSubmitInputSchema.parse(await author("prepare-submission", { input: {
-        item: { name: app, dir: `sources/${revision}`, intent }, material,
-      } }));
-      expect(fixed.target).toEqual({ name: app, moduleId, expectedActiveHash: hash });
-      const sent = candidateReceiptSchema.parse(await author("submit", fixed));
+      const sent = candidateReceiptSchema.parse(await author("submit", { item: { name: app, dir: `sources/${revision}`, intent }, material }));
+      const materialDigest = moduleMaterialDigest(await snapshotModuleMaterial(f.content, `sources/${revision}`));
       await f.settleBuilds();
-      const checked = await receipt({ requestKey: fixed.requestKey });
-      expect(checked).toMatchObject({ receiptId: sent.receiptId, member: { moduleId, hash: fixed.item.materialDigest,
-        materialDigest: fixed.item.materialDigest, expectedActiveHash: hash, selected: false } });
+      const checked = await receipt({ requestKey: sent.requestKey });
+      expect(checked).toMatchObject({ receiptId: sent.receiptId, member: { moduleId, hash: materialDigest,
+        materialDigest, expectedActiveHash: hash, selected: false } });
       return checked;
     };
     const missing = await submitUpgrade("missing");
@@ -272,8 +269,19 @@ test("Author stages exact Git workspace bytes, replays fixed receipts, and prese
     ]) }] });
     expect(await inspectAfterRetirement()).toEqual(baseline);
 
-    const upgrade = await submitUpgrade("upgraded");
-    expect(upgrade.state).toBe("pending_approval");
+    const { plan: _plan, ...upgradeMaterial } = await releaseWorkspace(f.root, "upgraded");
+    const upgradeItem = { name: app, dir: "sources/upgraded", intent };
+    const sent = candidateReceiptSchema.parse(await author("submit", { item: upgradeItem, material: {
+      ...upgradeMaterial, source: upgradeMaterial.source.filter(path => path !== "PLAN.md" && path !== "observation-declarations.json"),
+    } }));
+    const upgradeFiles = await snapshotModuleMaterial(f.content, upgradeItem.dir);
+    expect(upgradeFiles.map(file => file.path)).not.toContain("observation-points.json");
+    const upgradeDigest = moduleMaterialDigest(upgradeFiles);
+    await f.settleBuilds();
+    const upgrade = await receipt({ requestKey: sent.requestKey });
+    expect(upgrade).toMatchObject({ receiptId: sent.receiptId, state: "pending_approval", member: {
+      moduleId, hash: upgradeDigest, materialDigest: upgradeDigest, expectedActiveHash: hash, selected: false,
+    } });
     // Compare against expired rejected versions so protection is exercised by a sweep that actually removes material.
     expect(await f.sweep(31)).toMatchObject({ versionsRemoved: 2, indexesRemoved: 2 });
     expect(await receipt({ receiptId: upgrade.receiptId })).toEqual(upgrade);

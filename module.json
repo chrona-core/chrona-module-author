@@ -25,6 +25,7 @@
   "tools": [
     {
       "name": "observation-points",
+      "agentTool": false,
       "description": "Read the approved QQ pilot observation inventory for the supplied exact active version.",
       "visibility": ["modules"],
       "readOnly": true,
@@ -37,7 +38,7 @@
     },
     {
       "name": "template",
-      "description": "Prepare a tool or page starter. First choose the module archetype (Headless Tool, Background Watcher, or User-Facing App) and plan its capability map and Day-1/Day-7/Anti-Bloat self-audit; pure Agent/module tools need no Web page. Set input.to to a new absolute workspace directory to write the files and return paths only. Omit it to read inline source.",
+      "description": "Start a tool or Web page. Set to to a new absolute workspace directory, or omit it for inline files. Tool schemas in module.json use parameters root type: object, properties and required. Strings allow enum and numbers/integers allow minimum/maximum. Omit root additionalProperties and minLength/maxLength/pattern/default. output is a schema object, allows additionalProperties, and requires each required key in properties.",
       "visibility": [
         "owner"
       ],
@@ -45,29 +46,29 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "input": {
-            "type": "object",
-            "properties": {
-              "to": { "type": "string", "description": "New absolute directory in the task workspace" },
-              "name": {
-                "type": "string"
-              },
-              "description": {
-                "type": "string"
-              },
-              "variant": {
-                "type": "string",
-                "enum": ["tool", "page"]
-              }
-            },
-            "required": [
-              "name",
-              "description"
+          "to": {
+            "type": "string",
+            "description": "New absolute directory in the task workspace"
+          },
+          "name": {
+            "type": "string",
+            "description": "Lowercase application name such as read-later. Use 2–41 letters, digits or hyphens, starting with a letter."
+          },
+          "description": {
+            "type": "string",
+            "description": "Short description of what the application does."
+          },
+          "variant": {
+            "type": "string",
+            "enum": [
+              "tool",
+              "page"
             ]
           }
         },
         "required": [
-          "input"
+          "name",
+          "description"
         ]
       },
       "output": {
@@ -79,7 +80,9 @@
           "name": {
             "type": "string"
           },
-          "path": { "type": "string" },
+          "path": {
+            "type": "string"
+          },
           "files": {
             "type": "array",
             "items": {
@@ -92,7 +95,9 @@
                   "type": "string"
                 }
               },
-              "required": ["path"],
+              "required": [
+                "path"
+              ],
               "additionalProperties": false
             }
           },
@@ -110,244 +115,12 @@
           "next"
         ],
         "additionalProperties": false
-      }
-    },
-    {
-      "name": "prepare",
-      "description": "Guide the current Agent through archetype planning (PLAN.md capability map and Day-1/Day-7/Anti-Bloat self-audit), implementation, verification and material delivery. Returns admission metadata and guidance without starting a Run or writing files.",
-      "visibility": [
-        "owner"
-      ],
-      "idempotent": true,
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "input": {
-            "type": "object",
-            "properties": {
-              "requestKey": {
-                "type": "string"
-              },
-              "submitter": {
-                "type": "object",
-                "properties": {
-                  "moduleId": {
-                    "type": "string"
-                  },
-                  "hash": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "moduleId",
-                  "hash"
-                ],
-                "additionalProperties": false
-              },
-              "target": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "moduleId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "expectedActiveHash": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": [
-                  "name",
-                  "moduleId",
-                  "expectedActiveHash"
-                ],
-                "additionalProperties": false
-              },
-              "goal": {
-                "type": "string"
-              },
-              "intent": {
-                "type": "object",
-                "properties": {
-                  "changes": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  },
-                  "preserves": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "changes"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "required": [
-              "requestKey",
-              "submitter",
-              "target",
-              "goal",
-              "intent"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "input"
-        ]
       },
-      "output": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "const": "material-preparation"
-          },
-          "request": {
-            "type": "object",
-            "properties": {
-              "goal": {
-                "type": "string"
-              },
-              "target": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "moduleId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "expectedActiveHash": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": [
-                  "name",
-                  "moduleId",
-                  "expectedActiveHash"
-                ],
-                "additionalProperties": false
-              },
-              "intent": {
-                "type": "object",
-                "properties": {
-                  "changes": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  },
-                  "preserves": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "changes",
-                  "preserves"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "required": [
-              "goal",
-              "target",
-              "intent"
-            ],
-            "additionalProperties": false
-          },
-          "admission": {
-            "type": "object",
-            "properties": {
-              "requestKey": {
-                "type": "string"
-              },
-              "submitter": {
-                "type": "object",
-                "properties": {
-                  "moduleId": {
-                    "type": "string"
-                  },
-                  "hash": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "moduleId",
-                  "hash"
-                ],
-                "additionalProperties": false
-              },
-              "target": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "moduleId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "expectedActiveHash": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": [
-                  "name",
-                  "moduleId",
-                  "expectedActiveHash"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "required": [
-              "requestKey",
-              "submitter",
-              "target"
-            ],
-            "additionalProperties": false
-          },
-          "prompt": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "request",
-          "admission",
-          "prompt"
-        ],
-        "additionalProperties": false
-      }
+      "agentTool": true
     },
     {
       "name": "write",
+      "agentTool": false,
       "description": "Write UTF-8 source text under sources/<workspace>/file. Maximum 64 KiB per file. Rejects symlinks, hard links and special files.",
       "visibility": [
         "modules",
@@ -388,6 +161,7 @@
     },
     {
       "name": "read",
+      "agentTool": false,
       "description": "Read a UTF-8 source or staged file in a bounded range. Offsets and limit count UTF-16 code units; limit is 1–2000. Rejects files over 64 KiB.",
       "visibility": [
         "modules",
@@ -446,6 +220,7 @@
     },
     {
       "name": "list",
+      "agentTool": false,
       "description": "List a source or package directory (maximum 200 entries, 16 KiB output). Use path '' or '.' for the public root; missing paths return not_found. Unsafe entries fail the operation.",
       "visibility": [
         "modules",
@@ -501,7 +276,8 @@
     },
     {
       "name": "stage",
-      "description": "Freeze material for a coordinator. Include the reviewed PLAN.md in material.source. Set from=sources/<fresh-name> and to=packages/<fresh-name>. After functional acceptance, implement and test reporting points or write a rationale for empty points. Select observation-declarations.json (schema 1) in material.source. Author builds or checks its inventory. For a new app set requestKey to obtain admission. For an upgrade keep the admissionId from author.source and omit requestKey.",
+      "agentTool": false,
+      "description": "Coordinator tool to freeze a package for staged review. Use from=sources/<name> and to=packages/<name>. Set requestKey for a new app admission, or keep the upgrade admissionId from author.source and omit requestKey. PLAN.md and observation-declarations.json are optional. Foreground authoring can use author.submit directly.",
       "visibility": [
         "owner"
       ],
@@ -718,7 +494,8 @@
     },
     {
       "name": "source",
-      "description": "Provide name, moduleId, hash and requestKey to admit and export an exact active version into an empty own sources/<workspace>. Set workspace to a new absolute build directory to copy that exact baseline there in the same call. Before editing, write a short PLAN.md for this change using the prepare guidance. When editing a Web page, follow the active Web catalog.",
+      "agentTool": false,
+      "description": "Provide name, moduleId, hash and requestKey to admit and export an exact active version into an empty own sources/<workspace>. Set workspace to a new absolute build directory to copy that exact baseline there in the same call. When editing a Web page, follow the active Web catalog.",
       "visibility": [
         "owner"
       ],
@@ -766,6 +543,7 @@
     },
     {
       "name": "checkout",
+      "agentTool": true,
       "description": "Export the exact active version into a new sources/<workspace>. Optionally copy it into a new absolute workspace directory. Use modules.list to resolve the active version.",
       "visibility": ["owner"],
       "idempotent": false,
@@ -782,8 +560,8 @@
       "output": { "type": "object", "additionalProperties": true }
     },
     {
-      "name": "prepare-submission",
-      "description": "Prepare selected material for submission. Select the reviewed PLAN.md and observation-declarations.json when importing. Pass the returned fields unchanged to author.submit.",
+      "name": "submit",
+      "description": "Submit selected workspace files after building and testing. Author resolves the application and baseline, checks and fixes the material, and returns a durable receipt. Chrona checks and processes activation independently.",
       "visibility": [
         "owner"
       ],
@@ -791,273 +569,186 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "input": {
+          "item": {
             "type": "object",
             "properties": {
-              "item": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "dir": {
-                    "type": "string"
-                  },
-                  "materialDigest": {
-                    "type": "string"
-                  },
-                  "intent": {
-                    "type": "object",
-                    "properties": {
-                      "changes": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      "preserves": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      }
-                    },
-                    "required": [
-                      "changes"
-                    ],
-                    "additionalProperties": false
-                  }
-                },
-                "required": [
-                  "name",
-                  "dir",
-                  "intent"
-                ],
-                "additionalProperties": false
+              "name": {
+                "type": "string",
+                "description": "Lowercase kebab-case application name matching module.json.name. Use 2–41 letters, digits or hyphens and start with a letter, e.g. expense-ledger."
               },
-              "material": {
+              "dir": {
+                "type": "string",
+                "description": "Destination for the selected files, such as sources/expense-ledger. Use sources/<app-name>."
+              },
+              "intent": {
                 "type": "object",
+                "description": "List user-visible changes and, optionally, preserved behavior.",
                 "properties": {
-                  "from": {
-                    "type": "string"
-                  },
-                  "source": {
+                  "changes": {
                     "type": "array",
                     "items": {
                       "type": "string"
-                    }
+                    },
+                    "description": "List the user-visible changes this candidate makes."
                   },
-                  "artifacts": {
+                  "preserves": {
                     "type": "array",
                     "items": {
-                      "type": "object",
-                      "properties": {
-                        "path": {
-                          "type": "string"
-                        },
-                        "executable": {
-                          "type": "boolean"
-                        }
-                      },
-                      "required": [
-                        "path"
-                      ],
-                      "additionalProperties": false
-                    }
-                  },
-                  "build": {
-                    "type": "object",
-                    "properties": {
-                      "commands": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      "toolchain": {
-                        "type": "string"
-                      },
-                      "target": {
-                        "type": "string"
-                      }
+                      "type": "string"
                     },
-                    "required": [
-                      "commands",
-                      "toolchain",
-                      "target"
-                    ],
-                    "additionalProperties": false
+                    "description": "List existing behavior and data the candidate must preserve."
                   }
                 },
                 "required": [
-                  "from",
-                  "source",
-                  "build"
+                  "changes"
                 ],
                 "additionalProperties": false
               }
             },
             "required": [
-              "item"
+              "name",
+              "dir",
+              "intent"
             ],
             "additionalProperties": false
+          },
+          "material": {
+            "type": "object",
+            "description": "Select source files and generated artifacts from the local workspace.",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "Normalized absolute path to the local workspace build directory."
+              },
+              "source": {
+                "type": "array",
+                "description": "Select file paths relative to material.from without a leading ./, including module.json.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "artifacts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "executable": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Select generated files such as dist/page.js by relative path. Set executable for executable files."
+              },
+              "build": {
+                "type": "object",
+                "properties": {
+                  "commands": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "toolchain": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "commands",
+                  "toolchain",
+                  "target"
+                ],
+                "additionalProperties": false,
+                "description": "Record the commands, toolchain and target used to build this material."
+              }
+            },
+            "required": [
+              "from",
+              "source",
+              "build"
+            ],
+            "additionalProperties": false
+          },
+          "requestKey": {
+            "type": "string",
+            "description": "Stable key for this exact submission. Omit to derive it from the target and material digest. If the outcome is uncertain, use the original key with author.receipt."
           }
         },
         "required": [
-          "input"
+          "item",
+          "material"
         ]
       },
       "output": {
         "type": "object",
-        "properties": {
-          "target": {
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "string"
-              },
-              "moduleId": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "expectedActiveHash": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "name",
-              "moduleId",
-              "expectedActiveHash"
-            ],
-            "additionalProperties": false
-          },
-          "item": {
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "string"
-              },
-              "dir": {
-                "type": "string"
-              },
-              "materialDigest": {
-                "type": "string"
-              },
-              "intent": {
-                "type": "object",
-                "properties": {
-                  "changes": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  },
-                  "preserves": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "changes",
-                  "preserves"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "required": [
-              "name",
-              "dir",
-              "intent",
-              "materialDigest"
-            ],
-            "additionalProperties": false
-          },
-          "requestKey": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "target",
-          "item",
-          "requestKey"
-        ],
-        "additionalProperties": false
-      }
+        "additionalProperties": true
+      },
+      "agentTool": true
     },
     {
-      "name": "submit",
-      "description": "Submit the fixed material returned by author.prepare-submission unchanged and return its durable receipt. Chrona checks and processes activation independently. Report the receipt and its current state without waiting for approval or activation. If submission is uncertain, look up the original request with author.receipt.",
+      "name": "submit-admitted",
+      "description": "Submit material under an existing exact admission and return its durable receipt. Coordinators can submit a staged package or supply selected workspace files.",
       "visibility": [
+        "modules",
         "owner"
       ],
       "idempotent": false,
       "parameters": {
         "type": "object",
         "properties": {
-          "target": {
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "string"
-              },
-              "moduleId": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "expectedActiveHash": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "name",
-              "moduleId",
-              "expectedActiveHash"
-            ],
-            "additionalProperties": false
+          "admissionId": {
+            "type": "string",
+            "description": "Existing kernel admission ID for this application and exact baseline."
+          },
+          "requestKey": {
+            "type": "string",
+            "description": "Stable key for this exact admitted submission. Reuse it when looking up the receipt."
           },
           "item": {
             "type": "object",
             "properties": {
               "name": {
-                "type": "string"
+                "type": "string",
+                "description": "Lowercase kebab-case application name matching module.json.name. Use 2–41 letters, digits or hyphens and start with a letter, e.g. expense-ledger."
               },
               "dir": {
-                "type": "string"
+                "type": "string",
+                "description": "Exact staged package source (packages/<stage>/source) or Author workspace destination (sources/<workspace>)."
               },
               "materialDigest": {
-                "type": "string"
+                "type": "string",
+                "description": "Exact digest returned by Author for fixed material. Author checks the digest when selected workspace files are supplied."
               },
               "intent": {
                 "type": "object",
+                "description": "List user-visible changes and, optionally, preserved behavior.",
                 "properties": {
                   "changes": {
                     "type": "array",
                     "items": {
                       "type": "string"
-                    }
+                    },
+                    "description": "List the user-visible changes this candidate makes."
                   },
                   "preserves": {
                     "type": "array",
                     "items": {
                       "type": "string"
-                    }
+                    },
+                    "description": "List existing behavior and data the candidate must preserve."
                   }
                 },
                 "required": [
-                  "changes",
-                  "preserves"
+                  "changes"
                 ],
                 "additionalProperties": false
               }
@@ -1065,139 +756,88 @@
             "required": [
               "name",
               "dir",
-              "intent",
-              "materialDigest"
+              "intent"
             ],
             "additionalProperties": false
           },
-          "requestKey": {
-            "type": "string"
-          },
-          "input": {
+          "material": {
             "type": "object",
+            "description": "Select local workspace material. Omit to submit existing staged material.",
             "properties": {
-              "admissionId": {
-                "type": "string"
+              "from": {
+                "type": "string",
+                "description": "Normalized absolute path to the local workspace build directory."
               },
-              "requestKey": {
-                "type": "string"
+              "source": {
+                "type": "array",
+                "description": "Select file paths relative to material.from without a leading ./, including module.json.",
+                "items": {
+                  "type": "string"
+                }
               },
-              "material": {
+              "artifacts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "executable": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Select generated files such as dist/page.js by relative path. Set executable for executable files."
+              },
+              "build": {
                 "type": "object",
                 "properties": {
-                  "from": {
-                    "type": "string"
-                  },
-                  "source": {
+                  "commands": {
                     "type": "array",
                     "items": {
                       "type": "string"
                     }
                   },
-                  "artifacts": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "path": {
-                          "type": "string"
-                        },
-                        "executable": {
-                          "type": "boolean"
-                        }
-                      },
-                      "required": [
-                        "path"
-                      ],
-                      "additionalProperties": false
-                    }
+                  "toolchain": {
+                    "type": "string"
                   },
-                  "build": {
-                    "type": "object",
-                    "properties": {
-                      "commands": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      "toolchain": {
-                        "type": "string"
-                      },
-                      "target": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "commands",
-                      "toolchain",
-                      "target"
-                    ],
-                    "additionalProperties": false
+                  "target": {
+                    "type": "string"
                   }
                 },
                 "required": [
-                  "from",
-                  "source",
-                  "build"
+                  "commands",
+                  "toolchain",
+                  "target"
                 ],
-                "additionalProperties": false
-              },
-              "item": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "dir": {
-                    "type": "string"
-                  },
-                  "materialDigest": {
-                    "type": "string"
-                  },
-                  "intent": {
-                    "type": "object",
-                    "properties": {
-                      "changes": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      "preserves": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      }
-                    },
-                    "required": [
-                      "changes"
-                    ],
-                    "additionalProperties": false
-                  }
-                },
-                "required": [
-                  "name",
-                  "dir",
-                  "intent"
-                ],
-                "additionalProperties": false
+                "additionalProperties": false,
+                "description": "Record the commands, toolchain and target used to build this material."
               }
             },
             "required": [
-              "requestKey",
-              "item"
+              "from",
+              "source",
+              "build"
             ],
             "additionalProperties": false
           }
         },
-        "required": []
+        "required": [
+          "admissionId",
+          "requestKey",
+          "item"
+        ]
       },
       "output": {
         "type": "object",
         "additionalProperties": true
-      }
+      },
+      "agentTool": false
     },
     {
       "name": "receipt",
@@ -1209,49 +849,30 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "input": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "receiptId": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "receiptId"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "admissionId": {
-                    "type": "string"
-                  },
-                  "requestKey": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "requestKey"
-                ],
-                "additionalProperties": false
-              }
-            ]
+          "receiptId": {
+            "type": "string",
+            "description": "Exact receipt ID returned by Author. Supply it by itself."
+          },
+          "requestKey": {
+            "type": "string",
+            "description": "Original submission request key. Use it when the receipt ID is unknown."
+          },
+          "admissionId": {
+            "type": "string",
+            "description": "Original admission ID. Pair it with requestKey to look up an admitted submission."
           }
         },
-        "required": [
-          "input"
-        ]
+        "required": []
       },
       "output": {
         "type": "object",
         "additionalProperties": true
-      }
+      },
+      "agentTool": true
     },
     {
       "name": "import",
+      "agentTool": false,
       "description": "Copy selected source and binary artifacts from a trusted-local project directory into sources/<workspace>. Input JSON: {from,to,source:[...],artifacts?:[...],build?:...,overwrite?:boolean}. Set overwrite:true to replace an existing workspace.",
       "visibility": [
         "owner"
@@ -1365,6 +986,7 @@
     },
     {
       "name": "export",
+      "agentTool": false,
       "description": "Copy a complete own version including binary bytes and executable modes into a trusted-local absolute directory. For updates first use author.source for the exact admitted baseline. Optional overwrite: true replaces that destination after staging; no caller/Run authority.",
       "visibility": [
         "owner"
@@ -1436,24 +1058,17 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "input": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "runTests": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "path"
-            ],
-            "additionalProperties": false
+          "path": {
+            "type": "string",
+            "description": "Author workspace path such as sources/expense-ledger or packages/expense-ledger/source."
+          },
+          "runTests": {
+            "type": "boolean",
+            "description": "Run the application’s declared tests. Defaults to true."
           }
         },
         "required": [
-          "input"
+          "path"
         ]
       },
       "output": {
@@ -1542,7 +1157,8 @@
           "materialDigest"
         ],
         "additionalProperties": false
-      }
+      },
+      "agentTool": true
     }
   ]
 }

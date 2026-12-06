@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
-import { parsePrepare, parseReceipt, parseStage, parseSubmit, relative, structuredInput } from "./contracts";
+import { parseReceipt, parseStage, parseSubmit, relative, structuredInput } from "./contracts";
 
 const requestKey = fc.stringMatching(/^[a-z0-9-]{1,64}$/);
 const name = requestKey.map(suffix => `a-${suffix.slice(0, 39)}`);
@@ -10,19 +10,12 @@ const intent = fc.record({ changes: fc.array(requestKey, { minLength: 1, maxLeng
 const dir = fc.oneof(name.map(value => `sources/${value}`), name.map(value => `packages/${value}/source`));
 const json = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
-test("prepare and submit contracts preserve exact baselines, intents and optional digests through JSON", () => {
-  const baseline = fc.oneof(fc.constant({ moduleId: null, expectedActiveHash: null }),
-    fc.record({ moduleId: id, expectedActiveHash: fc.option(hash) }));
-  const prepare = fc.record({ requestKey, submitter: fc.record({ moduleId: id, hash }),
-    target: fc.tuple(name, baseline).map(([name, baseline]) => ({ name, ...baseline })), goal: requestKey, intent });
+test("admitted submission preserves exact intent and optional digest through JSON", () => {
   const submit = fc.record({ admissionId: id, requestKey, item: fc.record({ name, dir, intent, materialDigest: hash },
     { requiredKeys: ["name", "dir", "intent"] }) });
-  fc.assert(fc.property(prepare, submit, (draft, submission) => {
-    expect(parsePrepare(json(draft))).toEqual(draft);
+  fc.assert(fc.property(submit, hash, (submission, invalidDigest) => {
     expect(parseSubmit(json(submission))).toEqual(submission);
-    expect(() => parsePrepare(json({ ...draft, target: { ...draft.target, moduleId: null, expectedActiveHash: draft.submitter.hash } })))
-      .toThrow(expect.objectContaining({ code: "invalid" }));
-    expect(() => parseSubmit(json({ ...submission, item: { ...submission.item, materialDigest: `${draft.submitter.hash}0` } })))
+    expect(() => parseSubmit(json({ ...submission, item: { ...submission.item, materialDigest: `${invalidDigest}0` } })))
       .toThrow(expect.objectContaining({ code: "invalid" }));
   }));
 });

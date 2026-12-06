@@ -18,6 +18,7 @@
 
 完全接管一组凭据时，把它列入 `managedCredentials`。需要在写凭据前校验业务字段的 Section 或 Collection 可声明 `validate: true`，由模块用同一业务逻辑处理 `{"action":"validate","input":{...}}`，返回 `{ok,message}`。凭据值不进入 `settings` 的参数或结果。
 
-## 验证门禁
+## 构建与提交
 
-- 真实浏览器核对 `1440×900`、`1024×768`、`390×844`（中英文、深浅色）：零横向溢出、全部可见字号 `>= 12px`、主操作吸顶可达。
+- 运行 `bun run build` 和 `bun test.ts`，然后用 `author.submit` 提交选定源码和制品 `dist/page.js`。
+- `preview.ts` 和浏览器截图可用于本地布局调试，例如检查手机视口的主操作和横向溢出。

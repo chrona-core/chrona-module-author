@@ -186,19 +186,16 @@ const overlaps = (a: string, b: string) => a === b || a.startsWith(`${b}${sep}`)
 type SourceScope = <T>(action: (scope: Scope, root: FileHandle) => Promise<T>) => Promise<T>;
 function materialTransfers(scope: SourceScope, external: (path: string) => void) {
   return {
-    async import(input: ImportMaterial, { reuseExact = false, reviewObservations = false } = {}) {
+    async import(input: ImportMaterial, checkAuthoringMaterial?: (files: MaterialFile[]) => void | Promise<void>) {
       external(input.from);
       const parts = sourceDir(input.to).split("/");
       const sources = new Set(input.source);
       const artifacts = [...input.artifacts];
-      const generateInventory = reviewObservations && !artifacts.some(file => file.path === OBSERVATION_INVENTORY);
+      const generateInventory = checkAuthoringMaterial && sources.has(OBSERVATION_DECLARATIONS)
+        && !sources.has(OBSERVATION_INVENTORY) && !artifacts.some(file => file.path === OBSERVATION_INVENTORY);
       if (generateInventory && (artifacts.length >= MATERIAL_LIMITS.artifacts || sources.size + artifacts.length + 1 >= MATERIAL_LIMITS.files)) {
         return fail(`Leave one material artifact slot for ${OBSERVATION_INVENTORY}.`);
       }
-      if (reviewObservations && (!sources.has(OBSERVATION_DECLARATIONS) || sources.has(OBSERVATION_INVENTORY))) {
-        return fail(`Select ${OBSERVATION_DECLARATIONS} as source and leave ${OBSERVATION_INVENTORY} for Author to generate, or select it as a built artifact.`);
-      }
-      if (reviewObservations && !sources.has(PLAN_FILE)) return fail(`Select ${PLAN_FILE} with the completed user-path review in material.source.`);
       // Validate expanded paths before allocating or publishing anything.
       for (const path of [...sources, ...artifacts.map(file => file.path), ...(generateInventory ? [OBSERVATION_INVENTORY] : []), MATERIAL_RECORD]) relative(`${input.to}/${path}`);
       return scope(async (scope, root) => {
@@ -216,26 +213,25 @@ function materialTransfers(scope: SourceScope, external: (path: string) => void)
           if (sourceBytes > MATERIAL_LIMITS.sourceBytes) throw new AuthorError("too_large", "Selected sources exceed 2 MiB.");
           files.push({ ...file, path: selected.path });
         }
-        if (reviewObservations) {
-          checkDeliveryPlan(files.find(file => file.path === PLAN_FILE)!.bytes);
+        if (sources.has(PLAN_FILE)) checkDeliveryPlan(files.find(file => file.path === PLAN_FILE)!.bytes);
+        if (generateInventory) {
           const declaration = files.find(file => file.path === OBSERVATION_DECLARATIONS)!;
-          const bytes = buildObservationInventory(declaration.bytes, sources, true);
-          if (generateInventory) {
-            files.push({ path: OBSERVATION_INVENTORY, bytes });
-            artifacts.push({ path: OBSERVATION_INVENTORY });
-          } else if (!files.find(file => file.path === OBSERVATION_INVENTORY)?.bytes.equals(bytes)) {
-            return fail(`Rebuild ${OBSERVATION_INVENTORY} from the declarations.`);
-          }
+          const bytes = buildObservationInventory(declaration.bytes, sources);
+          files.push({ path: OBSERVATION_INVENTORY, bytes });
+          artifacts.push({ path: OBSERVATION_INVENTORY });
         }
         const record: MaterialRecord = { schema: 1, source: input.source, artifacts: artifacts.map(artifact => ({ ...artifact, sha256: digest(files.find(file => file.path === artifact.path)!.bytes) })), build: input.build };
         files.push({ path: MATERIAL_RECORD, bytes: Buffer.from(`${JSON.stringify(record, null, 2)}\n`) });
         validateMaterial(files);
+        // Validate the same captured bytes that publication will copy. Bundle checks
+        // may materialize them separately in a disposable validation workspace.
+        await checkAuthoringMaterial?.(files);
         const parent = await directory(scope, root, ["sources"], true);
         const summary = materialSummary(files);
         try {
           await publish(scope, parent, parts[1], temporary => copyFiles(scope, temporary, files), input.overwrite ?? false);
         } catch (error) {
-          if (!reuseExact || !(error instanceof AuthorError) || error.code !== "conflict") throw error;
+          if (!checkAuthoringMaterial || !(error instanceof AuthorError) || error.code !== "conflict") throw error;
           const saved = await snapshotFiles(scope, await directory(scope, parent, [parts[1]!]));
           if (materialSummary(saved).materialDigest !== summary.materialDigest) throw error;
         }

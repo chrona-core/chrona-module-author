@@ -5,7 +5,6 @@ export class AuthorError extends Error {
 export const fail = (message: string): never => { throw new AuthorError("invalid", message); };
 export type Intent = { changes: string[]; preserves: string[] };
 export type Target = { name: string; moduleId: string | null; expectedActiveHash: string | null };
-export type Prepare = { requestKey: string; submitter: { moduleId: string; hash: string }; target: Target; goal: string; intent: Intent };
 export type Submit = { admissionId: string; requestKey: string; item: { name: string; dir: string; intent: Intent; materialDigest?: string } };
 export type Source = { admissionId: string; moduleId: string; hash: string; to: string };
 export type Receipt = { receiptId: string } | { requestKey: string } | { admissionId: string; requestKey: string };
@@ -28,9 +27,10 @@ export function text(value: unknown, max = 200): string {
   return value;
 }
 export function name(value: unknown): string {
-  const result = text(value, 41);
-  if (!/^[a-z][a-z0-9-]{1,40}$/.test(result) || result === "agent") return fail("Expected an ordinary application name.");
-  return result;
+  if (typeof value !== "string" || !/^[a-z][a-z0-9-]{1,40}$/.test(value) || value === "agent") {
+    return fail("Use a lowercase application name like read-later (2–41 letters, digits or hyphens, starting with a letter). The name agent is reserved.");
+  }
+  return value;
 }
 export function hash(value: unknown): string {
   const result = text(value, 64);
@@ -67,25 +67,18 @@ export function parseTemplate(value: unknown): { name: string; description: stri
   if (variant !== undefined && variant !== "tool" && variant !== "page") return fail("Expected template variant tool or page.");
   return { name: name(row.name), description: text(row.description, 500), variant, ...(row.to === undefined ? {} : { to: text(row.to, 1000) }) };
 }
-export function parsePrepare(value: unknown): Prepare {
-  const row = object(value, ["requestKey", "submitter", "target", "goal", "intent"]);
-  const submitter = object(row.submitter, ["moduleId", "hash"]);
-  const target = object(row.target, ["name", "moduleId", "expectedActiveHash"]);
-  if (target.moduleId === null && target.expectedActiveHash !== null) return fail("A new application cannot have an active hash.");
-  return {
-    requestKey: text(row.requestKey), submitter: { moduleId: text(submitter.moduleId), hash: hash(submitter.hash) },
-    target: { name: name(target.name), moduleId: target.moduleId === null ? null : text(target.moduleId), expectedActiveHash: target.expectedActiveHash === null ? null : hash(target.expectedActiveHash) },
-    goal: text(row.goal, 8000), intent: intent(row.intent),
-  };
-}
 export function parseSubmit(value: unknown): Submit {
   const row = object(value, ["admissionId", "requestKey", "item"]);
   return { admissionId: text(row.admissionId), requestKey: text(row.requestKey), item: parseSubmitItem(row.item) };
 }
-export function parseSubmitItem(value: unknown): Submit["item"] {
+function parseSubmitItem(value: unknown): Submit["item"] {
   const item = object(value, ["name", "dir", "intent", "materialDigest"], ["name", "dir", "intent"]);
-  const materialDigest = item.materialDigest === undefined ? {} : { materialDigest: hash(item.materialDigest) };
-  return { name: name(item.name), dir: submitDir(item.dir), intent: intent(item.intent), ...materialDigest };
+  return { name: name(item.name), dir: submitDir(item.dir), intent: intent(item.intent),
+    ...(item.materialDigest === undefined ? {} : { materialDigest: hash(item.materialDigest) }) };
+}
+export function parseWorkspaceSubmitItem(value: unknown): Omit<Submit["item"], "materialDigest"> {
+  const item = object(value, ["name", "dir", "intent"]);
+  return { name: name(item.name), dir: sourceDir(item.dir), intent: intent(item.intent) };
 }
 export function parseCheckout(row: Record<string, unknown>): Omit<Source, "admissionId"> {
   return { moduleId: text(row.moduleId), hash: hash(row.hash), to: sourceDir(row.to) };
@@ -117,10 +110,13 @@ export function parseStage(value: unknown): Stage {
   }
   return { name: name(row.name), from: submitDir(row.from), to, provenance };
 }
+export function limitInputBytes(value: unknown, max: number): void {
+  if (Buffer.byteLength(JSON.stringify(value)) > max) fail("Input exceeds its byte budget.");
+}
 export function structuredInput(args: Record<string, unknown>, max = 24000): unknown {
   object(args, ["input"]);
   if (!args.input || typeof args.input !== "object" || Array.isArray(args.input)) return fail("Expected structured input.");
-  if (Buffer.byteLength(JSON.stringify(args.input)) > max) return fail("Input exceeds its byte budget.");
+  limitInputBytes(args.input, max);
   return args.input;
 }
 export function integer(value: unknown, fallback: number, max: number): number {

@@ -11,6 +11,20 @@ import { writeWorkspaceShims } from "./workspace-sdk";
 
 export type Check = { name: string; ok: boolean; detail?: string; guidance?: string };
 export function explainValidation(name: string, detail: string): string {
+  if (name === "module.json") {
+    if (detail.endsWith("additionalProperties is not supported here.")) {
+      return "Remove additionalProperties from the tool's parameters object. Use type: object, properties and required at its root.";
+    }
+    if (detail.includes(" parameter ") && detail.includes("uses unsupported keyword")) {
+      return "Remove the named keyword. String parameters allow enum and numeric parameters allow minimum, maximum, exclusiveMinimum and exclusiveMaximum. Enforce string length, patterns and defaults in the handler.";
+    }
+    if (detail.startsWith("Tool ") && detail.includes(" output")) {
+      return "Use an output schema object up to 8000 characters with type, title, description, properties, required, additionalProperties, items, enum, const, anyOf and allOf. Declare each required key in the same properties object. Enforce length and patterns in the handler.";
+    }
+  }
+  if (name === "typecheck" && /TS2558: Expected 0 type arguments/.test(detail)) {
+    return "Remove explicit type arguments from the calls flagged by TS2558. Check the workspace SDK declarations for their signatures, then run validate again.";
+  }
   const rules: Array<[string, string]> = [
     ["Missing module.json", "Add module.json to the material and select it as source."],
     ["Module entry must be a file", "Set entry to an existing source file inside the material."],
@@ -47,8 +61,107 @@ const defaultRuntimeImports = new Set([
 ]);
 const inlineReactPattern = /__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE|reconcilerVersion/;
 
-/** A deliberately small local contract, also used on the exact snapshot being staged.
- * Frozen install, recursive tool schemas and activation remain kernel checks. */
+const numericParameterFields = ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"];
+const parameterFields: Readonly<Record<string, readonly string[]>> = {
+  string: ["enum"],
+  number: numericParameterFields,
+  integer: numericParameterFields,
+  array: ["items"],
+  object: ["properties", "required", "additionalProperties"],
+};
+
+function checkParameterKeywords(tool: string, properties: unknown) {
+  // Check the keyword sets from the kernel's module-input schema before staging selected files.
+  const pending = isObject(properties) ? Object.entries(properties) : [];
+  while (pending.length) {
+    const [path, parameter] = pending.pop()!;
+    if (!isObject(parameter)) continue;
+    const allowed = ["description"];
+    if (Object.hasOwn(parameter, "anyOf")) allowed.push("anyOf");
+    else {
+      allowed.push("type");
+      if (typeof parameter.type === "string" && Object.hasOwn(parameterFields, parameter.type)) {
+        allowed.push(...parameterFields[parameter.type]!);
+      }
+    }
+    const unsupported = Object.keys(parameter).find(keyword => !allowed.includes(keyword));
+    if (unsupported !== undefined) throw new Error(`Tool ${tool} parameter ${path} uses unsupported keyword "${unsupported}".`);
+    if (isObject(parameter.properties)) {
+      for (const [key, child] of Object.entries(parameter.properties)) pending.push([`${path}.${key}`, child]);
+    }
+    if (parameter.items !== undefined) pending.push([`${path}.items`, parameter.items]);
+    if (Array.isArray(parameter.anyOf)) {
+      for (const [index, child] of parameter.anyOf.entries()) pending.push([`${path}.anyOf[${index}]`, child]);
+    }
+  }
+}
+
+const outputTypes = new Set(["object", "array", "string", "number", "integer", "boolean", "null"]);
+const isOutputType = (value: unknown) => typeof value === "string" && outputTypes.has(value);
+
+function checkOutputSchema(tool: string, output: unknown) {
+  function invalid(path: string, reason: string): never {
+    throw new Error(`Tool ${tool} ${path} ${reason}.`);
+  }
+  // Match the JSON record, size limit and recursive keyword subset of the kernel's module-output contract.
+  if (!isObject(output)) throw new Error(`Tool ${tool} needs an output schema object.`);
+  const encoded = JSON.stringify(output, (key, value: unknown) => {
+    if (key === "__proto__") return undefined; // The kernel's JSON record parser drops this key.
+    if (typeof value === "number" && !Number.isFinite(value)) invalid("output", "must contain only finite JSON numbers");
+    return value;
+  });
+  if (encoded.length > 8000) invalid("output", "schema exceeds 8000 characters");
+
+  function visit(schema: unknown, path: string) {
+    if (!isObject(schema)) invalid(path, "must be a schema object");
+    for (const [key, value] of Object.entries(schema)) {
+      const field = `${path}.${key}`;
+      switch (key) {
+        case "__proto__":
+        case "const":
+          break;
+        case "type":
+          if (!isOutputType(value) && !(Array.isArray(value) && value.length && value.every(isOutputType))) {
+            invalid(field, "must name a JSON type or a nonempty array of JSON types");
+          }
+          break;
+        case "title":
+        case "description":
+          if (typeof value !== "string") invalid(field, "must be a string");
+          break;
+        case "properties":
+          if (!isObject(value)) invalid(field, "must map names to output schemas");
+          for (const [name, child] of Object.entries(value)) if (name !== "__proto__") visit(child, `${field}.${name}`);
+          break;
+        case "required":
+          if (!Array.isArray(value) || !value.every(name => typeof name === "string" && name !== "__proto__"
+            && isObject(schema.properties) && Object.hasOwn(schema.properties, name))) {
+            invalid(field, "must list only keys declared in properties at the same level");
+          }
+          break;
+        case "additionalProperties":
+          if (typeof value !== "boolean") visit(value, field);
+          break;
+        case "items":
+          visit(value, field);
+          break;
+        case "anyOf":
+        case "allOf":
+          if (!Array.isArray(value) || !value.length) invalid(field, "must be a nonempty array of output schemas");
+          value.forEach((child, index) => visit(child, `${field}[${index}]`));
+          break;
+        case "enum":
+          if (!Array.isArray(value) || !value.length) invalid(field, "must be a nonempty array of JSON values");
+          break;
+        default:
+          invalid(path, `uses unsupported keyword "${key}"`);
+      }
+    }
+  }
+  visit(output, "output");
+}
+
+/** Local checks run on the exact staged bytes. The kernel checks the full manifest and activation. */
 const vendorJavascriptPath = /^dist\/vendor-(?:0|[1-9]\d*)\.js$/;
 export const hasPageDependencies = (material: MaterialFile[]) => material.some(file => file.path === 'dist/page.vendor.css' || vendorJavascriptPath.test(file.path));
 
@@ -70,6 +183,7 @@ export function checkMaterial(
     if (!isObject(value)) throw new Error(`${file} must be a JSON object.`);
     return value;
   }
+  // Without either file, this version declares zero observation points.
   if (indexed.has(OBSERVATION_DECLARATIONS) || indexed.has(OBSERVATION_INVENTORY)) check("observation-points", () => {
     const declaration = indexed.get(OBSERVATION_DECLARATIONS);
     const recordFile = indexed.get(MATERIAL_RECORD);
@@ -114,9 +228,13 @@ export function checkMaterial(
       if (!isObject(tool) || typeof tool.name !== "string" || !slug.test(tool.name) || seen.has(tool.name)) throw new Error("Tools require unique valid names.");
       seen.add(tool.name);
       if (typeof tool.description !== "string" || !tool.description.length || tool.description.length > 500) throw new Error(`Tool ${tool.name} needs a description (1..500 characters).`);
-      if (!isObject(tool.output)) throw new Error(`Tool ${tool.name} needs an output schema object.`);
       const params = tool.parameters;
-      if (!isObject(params) || params.type !== "object" || Object.keys(params).some(key => !["type", "properties", "required"].includes(key)) || (params.properties !== undefined && !isObject(params.properties)) || (params.required !== undefined && (!Array.isArray(params.required) || params.required.some(key => typeof key !== "string")))) throw new Error(`Tool ${tool.name} parameters need type: object, properties and required; additionalProperties is not supported here.`);
+      if (!isObject(params) || params.type !== "object" || (params.properties !== undefined && !isObject(params.properties)) || (params.required !== undefined && (!Array.isArray(params.required) || params.required.some(key => typeof key !== "string")))) throw new Error(`Tool ${tool.name} parameters must use type: object with optional properties and required.`);
+      if (Object.hasOwn(params, "additionalProperties")) throw new Error(`Tool ${tool.name} parameters root additionalProperties is not supported here.`);
+      const unsupported = Object.keys(params).find(key => !["type", "properties", "required"].includes(key));
+      if (unsupported !== undefined) throw new Error(`Tool ${tool.name} parameters root uses unsupported keyword "${unsupported}". Keep only type, properties and required.`);
+      checkParameterKeywords(tool.name, params.properties);
+      checkOutputSchema(tool.name, tool.output);
       if (tool.visibility !== undefined && (!Array.isArray(tool.visibility) || !tool.visibility.length || new Set(tool.visibility).size !== tool.visibility.length || tool.visibility.some(value => !["owner", "modules", "kernel"].includes(value)))) throw new Error(`Tool ${tool.name} has invalid visibility.`);
     }
     if (manifest.tests !== undefined) {
@@ -275,7 +393,7 @@ async function typecheckSnapshot(workspace: string, material: MaterialFile[], ts
 
 async function runSnapshotChecks(
   material: MaterialFile[],
-  options: { tsEntry?: string; commands: string[][]; runTests: boolean; call?: (target: string, args: Record<string, unknown>) => Promise<unknown> },
+  options: { tsEntry?: string; commands: string[][]; runTests: boolean; installTypecheckDependencies?: boolean; call?: (target: string, args: Record<string, unknown>) => Promise<unknown> },
 ): Promise<{ typecheck?: Check; tests: Tests }> {
   let output = Buffer.alloc(0), started = false;
   let workspace: string | undefined;
@@ -304,8 +422,9 @@ async function runSnapshotChecks(
     const vendor = material.find(file => file.path === 'dist/page.vendor.css');
     const vendorJavascript = material.filter(file => vendorJavascriptPath.test(file.path));
     const shouldPrepare = Boolean(vendor) || vendorJavascript.length > 0 || options.runTests && options.commands.length > 0;
+    const installNode = hasNode && (shouldPrepare || Boolean(options.tsEntry && options.installTypecheckDependencies));
     const preparation: string[][] = [];
-    if (shouldPrepare && hasNode) preparation.push([process.execPath, "install", "--frozen-lockfile", "--ignore-scripts", "--no-progress", "--backend=copyfile"]);
+    if (installNode) preparation.push([process.execPath, "install", "--frozen-lockfile", "--ignore-scripts", "--no-progress", "--backend=copyfile"]);
     if (shouldPrepare && hasPython) preparation.push(["uv", "sync", "--frozen", "--no-install-project", "--no-python-downloads"]);
 
     const runStep = async (command: string[], preparing: boolean, deadline: number): Promise<{ ok: true } | { ok: false; result: Tests }> => {
@@ -407,7 +526,7 @@ async function runSnapshotChecks(
       }
     }
     const typecheck = options.tsEntry
-      ? await typecheckSnapshot(workspace, hasNode && !shouldPrepare ? material.filter(file => file.path !== "package.json") : material, options.tsEntry, shims)
+      ? await typecheckSnapshot(workspace, hasNode && !installNode ? material.filter(file => file.path !== "package.json") : material, options.tsEntry, shims)
       : undefined;
     if (typecheck && !typecheck.ok) {
       return {
@@ -446,16 +565,25 @@ export async function validateWorkspace(
     const detail = message(error);
     return { ok: false, path, materialDigest: null, checks: [{ name: "workspace", ok: false, detail, guidance: explainValidation("workspace", detail) }], tests: skipped("checks_failed") };
   }
-  const { checks, declaredTests, tsEntry } = checkMaterial(material);
-  checks.unshift({ name: "workspace", ok: true });
+  const validation = await validateSnapshot(material, { ...input, path }, options);
+  validation.checks.unshift({ name: "workspace", ok: true });
+  return validation;
+}
+
+export async function validateSnapshot(
+  material: MaterialFile[],
+  { path, runTests: requested }: Validate,
+  options: { expectedName?: string; installTypecheckDependencies?: boolean; call?: (target: string, args: Record<string, unknown>) => Promise<unknown> } = {},
+): Promise<{ ok: boolean; path: string; materialDigest: string; checks: Check[]; tests: Tests }> {
+  const { checks, declaredTests, tsEntry } = checkMaterial(material, options.expectedName);
   if (checks.some(check => !check.ok)) {
-    return { ok: false, path, materialDigest: materialSummary(material).materialDigest, checks, tests: input.runTests === false ? skipped("not_requested") : skipped("checks_failed") };
+    return { ok: false, path, materialDigest: materialSummary(material).materialDigest, checks, tests: requested === false ? skipped("not_requested") : skipped("checks_failed") };
   }
   // Explicit Bun suite paths avoid discovery from unrelated or unselected workspace files.
   const suites = material.filter(file => suite.test(file.path) && !declaredTests.includes(file.path)).map(file => `./${file.path}`);
   const commands = declaredTests.map(path => path.endsWith(".ts") ? [process.execPath, "--no-install", "run", `./${path}`] : [path.endsWith(".py") ? "python3" : "sh", `./${path}`]);
   if (suites.length) commands.push([process.execPath, "--no-install", "test", ...suites]);
-  const runTests = input.runTests !== false;
+  const runTests = requested !== false;
   if (!tsEntry && (!runTests || !commands.length) && !hasPageDependencies(material)) {
     return {
       ok: true,
@@ -465,7 +593,7 @@ export async function validateWorkspace(
       tests: !runTests ? skipped("not_requested") : skipped("no_tests"),
     };
   }
-  const { typecheck, tests } = await runSnapshotChecks(material, { tsEntry, commands, runTests, call: options.call });
+  const { typecheck, tests } = await runSnapshotChecks(material, { tsEntry, commands, runTests, installTypecheckDependencies: options.installTypecheckDependencies, call: options.call });
   if (typecheck) checks.push(typecheck);
   if (tests.ok === false) {
     const preparationFailed = tests.reason === "dependency_install_failed";

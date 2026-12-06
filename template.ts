@@ -5,6 +5,12 @@ import { observationReviewStep } from "./observation";
 export type TemplateInput = { name: string; description: string; variant?: "tool" | "page" };
 export type TemplateFile = { path: string; content: string };
 
+const toolSchemaNote = "Tool schemas in module.json use parameters root type: object, properties and required. Strings allow enum and numbers/integers allow minimum/maximum. Omit root additionalProperties and minLength/maxLength/pattern/default. output is a schema object, allows additionalProperties, and requires each required key in properties.";
+
+function submitStep(name: string) {
+  return `Call author.submit. Set item to {name: "${name}", dir: "sources/${name}", intent: {changes: [...]}} and material to {from: <absolute workspace directory>, source: [<relative file paths>], artifacts: [], build: {commands, toolchain, target}}. Author derives the request key when omitted.`;
+}
+
 export function moduleTemplate(input: TemplateInput): { kind: "module-template"; name: string; files: TemplateFile[]; next: string[] } {
   if (input.variant === "page") return pageTemplate(input);
   const manifest = {
@@ -31,8 +37,8 @@ export function moduleTemplate(input: TemplateInput): { kind: "module-template";
       { path: "index.ts", content: `import { on } from "chrona";\n\non("tool", async event => {\n  if (event.id !== "execute") throw new Error("Unknown tool");\n  // Replace this example with the planned tool contract and complete archetype baseline.\n  return { result: { json: JSON.stringify({ input: event.args.input }) } };\n});\n` },
       { path: "test.ts", content: `import { strict as assert } from "node:assert";\nimport { startModule } from "chrona/testing";\n\nconst runtime = await startModule("index.ts", { stubs: {} });\ntry {\n  const reply = await runtime.send({ trigger: { kind: "tool", id: "execute", firedAt: new Date().toISOString(), args: { input: "fixture" }, caller: { kind: "owner", via: null } }, now: new Date().toISOString(), params: {} });\n  assert.equal(reply.error, undefined);\n} finally {\n  await runtime.stop();\n}\n` },
     ],
-    next: [planStep, "Replace the example tool contract with the planned tool set for your archetype (including inspection/correction or lifecycle controls where applicable, without adding an unnecessary Web page).", "Implement the module in index.ts and run bun test.ts (and author.validate for full typecheck + snapshot checks).",
-      `${reviewStep} ${observationReviewStep} Pin the selected workspace files with author.prepare-submission, then pass the result to author.submit.`],
+    next: ["Write the returned files to the application workspace. Replace the example tool and run bun test.ts.",
+      submitStep(input.name), toolSchemaNote, planStep, reviewStep, observationReviewStep],
   };
 }
 
@@ -70,10 +76,10 @@ function pageTemplate(input: TemplateInput) {
       ...pageFiles.map(path => ({ path, content: readFileSync(new URL(`./templates/page/${path}`, import.meta.url), "utf8") })),
     ],
     next: [
-      planStep,
-      "Write the returned files to the application workspace. Run bun install --frozen-lockfile, bun run build and bun test.ts. For local preview, point CHRONA_WEB_ASSETS to matching built Web assets and run bun run dev.",
-      "Read web.catalog. Compose @chrona/web-ui slot components (PageHeader, FilterBar, SectionPanel, StatusBanner, ItemRow, BoundedList, SettingsForm, SplitWorkspace) with zero custom CSS by default.",
-      `Verify the registered page and inspect screenshots at 1440×900, 1024×768 and 390×844. ${reviewStep} ${observationReviewStep} Use author.prepare-submission with the selected source files and dist/page.js as artifact, then pass the result to author.submit.`,
+      "Write the returned files to the application workspace. Use web.catalog and compose @chrona/web-ui components. Run bun install --frozen-lockfile, bun run build and bun test.ts.",
+      `${submitStep(input.name)} Include {path: "dist/page.js"} in input.material.artifacts.`,
+      "Optional local debugging with preview.ts or browser screenshots. For preview, point CHRONA_WEB_ASSETS to matching built Web assets and run bun run dev.",
+      toolSchemaNote, planStep, reviewStep, observationReviewStep,
     ],
   };
 }

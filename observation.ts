@@ -3,14 +3,14 @@ import { fail, object, text } from "./contracts";
 export const OBSERVATION_DECLARATIONS = "observation-declarations.json";
 export const OBSERVATION_INVENTORY = "observation-points.json";
 
-export const observationReviewStep = `After initial functional acceptance, review whether another application needs to verify the outcome of the changed user flows. First reuse a suitable read-only tool. If there is a gap, implement and test a narrow status tool with an explicit caller boundary and a response that distinguishes success, failure and unknown. Return only the data needed to verify the outcome. Record the tool and actual verification result in the delivery notes, or explain briefly why no cross-application check is needed. Review reporting for the user flows changed by this task. Implement and test points with a concrete user impact and a verifiable trigger. Keep reporting independent of the user flow and limit payloads to the structured fields. In ${OBSERVATION_DECLARATIONS}, set schema to 1 and list points with id, operation, trigger, source, symbol, fields, windowMs and maxCount. If no point fits, write {"schema":1,"points":[],"rationale":"Briefly explain which flows you reviewed and why no point fits."}. Select the declaration as source when submitting or staging. Author generates the version inventory from it.`;
+export const observationReviewStep = `If another application needs to verify an outcome, reuse a suitable read-only tool or test a narrow status tool with an explicit caller boundary. For implemented reporting points, select ${OBSERVATION_DECLARATIONS} as source. Use schema 1 and include id, operation, trigger, source, symbol, fields, windowMs and maxCount for each point. Author generates the version inventory. Omit the declaration when there are no points.`;
 
 // These fields are the shared structured report envelope accepted by Mind.
 const requiredFields = ["pointId", "eventId", "count", "firstAt"];
 const reportFields = new Set([...requiredFields, "lastAt"]);
 const integerBetween = (value: unknown, min: number, max: number) => typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 
-export function buildObservationInventory(bytes: Buffer, sources: ReadonlySet<string>, requireRationale = false): Buffer {
+export function buildObservationInventory(bytes: Buffer, sources: ReadonlySet<string>): Buffer {
   let value: unknown;
   try { value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
   catch (error) {
@@ -21,13 +21,9 @@ export function buildObservationInventory(bytes: Buffer, sources: ReadonlySet<st
   if (inventory.schema !== 1 || !Array.isArray(inventory.points) || inventory.points.length > 32) {
     return fail("Observation declarations require schema 1 and up to 32 points.");
   }
-  if (inventory.points.length === 0 && (requireRationale || rationale !== undefined)) {
-    if (typeof rationale !== "string" || !rationale.trim() || rationale.length > 500) {
-      return fail("An empty observation review requires a brief rationale covering the user flows reviewed.");
-    }
+  if (rationale !== undefined) {
+    if (inventory.points.length) return fail("Use rationale only when the observation review found no suitable point.");
     text(rationale, 500);
-  } else if (rationale !== undefined) {
-    return fail("Use rationale only when the observation review found no suitable point.");
   }
   const ids = new Set<string>();
   for (const declaration of inventory.points) {

@@ -301,6 +301,8 @@ test("material validation rebuilds the observation inventory and rejects duplica
   const source = [file("chrona-material.json", record), file("observation-declarations.json", declarations),
     { path: observation.source, bytes: Buffer.from("export function save() {}") }];
   const check = (materials: typeof source) => checkMaterial(materials).checks.find(row => row.name === "observation-points");
+  expect(check([source[2]!])).toBeUndefined();
+  expect(check([source[0]!, source[2]!, generated])).toMatchObject({ ok: false, detail: expect.stringContaining("Include observation-declarations.json") });
   expect(check([...source, generated])).toMatchObject({ ok: true });
   const firstOnly = { schema: 1, points: [{ ...observation, fields: observation.fields.filter(field => field !== 'lastAt') }] };
   const firstOnlyInventory = file(generated.path, firstOnly);
@@ -320,38 +322,30 @@ test("material validation rebuilds the observation inventory and rejects duplica
     .toMatchObject({ ok: true });
 });
 
-test("stage enforces the workspace observation review and preserves the generated inventory with the version", async () => fixture(async (root, files, input) => {
+test("[AUTHOR-010] stage accepts optional review files and preserves a declared observation inventory", async () => fixture(async (root, files, input) => {
   const stage = { name: "fixture", from: input.to, to: "packages/release", provenance: { kind: "local", label: "reporting review fixture" } };
   const owner = { kind: "owner" };
   const context = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files, async call() { throw new Error("unexpected kernel call"); } };
   const stageMaterial = ({ from, source, artifacts, build }: Pick<typeof input, "from" | "source" | "artifacts" | "build">, destination = stage) =>
     authorTool(context, "stage", { input: { ...destination, material: { from, source, artifacts, build } } }, owner);
-  await expect(stageMaterial(input)).rejects.toThrow("Select observation-declarations.json as source");
+  const noReview = { ...stage, from: "sources/no-review", to: "packages/no-review" };
+  const manifestPath = join(input.from, "module.json");
+  await writeFile(manifestPath, JSON.stringify({ ...JSON.parse(manifest), entry: "missing.ts" }));
+  await expect(stageMaterial(input, noReview)).rejects.toThrow("Module entry must be a file");
+  expect(await readdir(join(root, "content"))).toEqual([]);
+  await writeFile(manifestPath, manifest);
+  expect(await stageMaterial(input, noReview)).toMatchObject({ dir: "packages/no-review/source", files: 4 });
+  await expect(readFile(join(root, "content/packages/no-review/source/observation-points.json"))).rejects.toMatchObject({ code: "ENOENT" });
+
   const declaration = { schema: 1, points: [observation] };
   const declarationPath = join(input.from, "observation-declarations.json");
   await writeFile(declarationPath, JSON.stringify(declaration));
-  await writeFile(join(input.from, "PLAN.md"), [
-    "# Module Plan: fixture",
-    "- **Archetype**: `Background Watcher` (headless scheduled check; no Web page needed)",
-    "",
-    "## Architecture & Capability Map",
-    "```mermaid",
-    "flowchart LR",
-    "  Caller --> Tools[save / status / pause] --> Store[(private data)]",
-    "```",
-    "",
-    "## Self-Audit",
-    "- **Day-1**: Immediate status check confirms initial state.",
-    "- **Day-7**: Supports status inspection and pause/update without recreating.",
-    "- **Anti-Bloat**: No Web dashboard.",
-    "",
-    "## Outcomes Checklist",
-    "- [x] Save an item",
-    "",
-    "## Verification",
-    "Fixture verifies the save result.",
-  ].join("\n"));
+  const plan = "## Self-Audit (Day-1, Day-7, and Anti-Bloat)\nDay 1: Save a fixture.\n- [ ] Verify after activation.\n";
+  const planPath = join(input.from, "PLAN.md");
+  await writeFile(planPath, "  \n");
   const selection = { ...input, source: [...input.source, "observation-declarations.json", "PLAN.md"] };
+  await expect(stageMaterial(selection)).rejects.toThrow("PLAN.md must be non-empty UTF-8 text");
+  await writeFile(planPath, plan);
   await expect(stageMaterial(selection)).rejects.toThrow("selected source file and symbol");
   await writeFile(join(input.from, observation.source), "export function save() {}\n");
   selection.source.push(observation.source);
@@ -368,6 +362,7 @@ test("stage enforces the workspace observation review and preserves the generate
   expect(staged).toMatchObject({ dir: "packages/release/source", checks: expect.arrayContaining([{ name: "observation-points", ok: true }]) });
   const artifactPath = join(root, "content", staged.dir, "observation-points.json");
   expect(await readFile(artifactPath, "utf8")).toBe(inventory);
+  expect(await readFile(join(root, "content", staged.dir, "PLAN.md"), "utf8")).toBe(plan);
   expect(await validateWorkspace(files, { path: staged.dir, runTests: false })).toMatchObject({ ok: true, materialDigest: staged.materialDigest });
   expect(await readFile(join(input.from, "observation-points.json"), "utf8")).toBe('{"schema":1,"points":[]}\n');
   await writeFile(join(input.from, "observation-points.json"), inventory);
