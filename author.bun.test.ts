@@ -3,6 +3,8 @@ import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/pr
 import { join } from "node:path";
 import { compileModuleOutput, moduleManifestSchema } from "@chrona/contracts/steward";
 import { createScriptSandbox } from "../Chrona/packages/host/src/runtime/script-sandbox";
+import { normalizedToolInputSchema } from "../Chrona/packages/kernel/src/modules/module-tool-input";
+import { validateToolArgs } from "../Chrona/packages/kernel/src/modules/module-tool-contract";
 import { authorTool, type AuthorContext } from "./workflow";
 import { explainValidation } from "./validate";
 import { createSourceFiles } from "./files";
@@ -85,11 +87,13 @@ test("[AUTHOR-014] direct submit validates before publication and retries with t
     await mkdir(content);
     const calls: { target: string; args: unknown; key?: string }[] = [];
     const receipt = { receiptId: "fixed-receipt", state: "submitted" };
+    let lookup: (() => unknown) | undefined;
     const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files: createSourceFiles(content), async call(target, args, options) {
       if (target === "web.catalog") return { runtime: "react" };
       calls.push({ target, args, key: options?.key });
       if (target === "modules.list") return { items: [] };
       if (target === "modules.submit") return receipt;
+      if (target === "modules.receipt" && lookup) return lookup();
       throw new Error(`Unexpected call: ${target}`);
     } };
     const owner = { kind: "owner" };
@@ -105,6 +109,7 @@ test("[AUTHOR-014] direct submit validates before publication and retries with t
       [{ ...input, item: { ...item, dir: item.name } }, "Expected sources/<workspace>."],
       [{ ...input, material: { ...input.material, from: item.dir } }, "Expected an explicit normalized absolute workspace directory"],
       [{ ...input, item: { ...item, dir: workspace } }, "Expected a safe relative source path"],
+      ...[-1, 1.5, 61, "5"].map(wait => [{ ...input, wait }, "Expected a bounded nonnegative integer."] as const),
     ] as const) {
       await expect(run(selection)).rejects.toThrow(error);
     }
@@ -115,10 +120,16 @@ test("[AUTHOR-014] direct submit validates before publication and retries with t
     const invalid = JSON.parse(manifest);
     invalid.tools[0].parameters.additionalProperties = false;
     await writeFile(manifestPath, JSON.stringify(invalid));
-    await expect(run()).rejects.toThrow("Remove additionalProperties from the tool's parameters object");
+    expect(await run()).toMatchObject({ status: "validation_failed", path: item.dir,
+      checks: [{ name: "module.json", ok: false, guidance: expect.stringContaining("Remove additionalProperties from the tool's parameters object") }],
+      diagnostics: { total: 0, shown: 0, omitted: 0, nextOffset: null, items: [] } });
     await writeFile(manifestPath, manifest);
     await writeFile(entry, 'const count: number = "bad";');
-    await expect(run()).rejects.toThrow("TypeScript errors");
+    const rejected = await run({ ...input, wait: 60 });
+    expect(rejected).toMatchObject({ status: "validation_failed", path: item.dir, checks: [{ name: "typecheck", ok: false }],
+      diagnostics: { total: 1, shown: 1, omitted: 0, offset: 0, nextOffset: null,
+        items: [{ file: "index.ts", line: 1, column: 7, code: 2322, message: "Type 'string' is not assignable to type 'number'." }] } });
+    expect(rejected).not.toHaveProperty("receiptId");
     await writeFile(entry, originalEntry);
     await expect(run({ ...input, item: { ...item, materialDigest: "0".repeat(64) } }))
       .rejects.toMatchObject({ code: "invalid" });
@@ -139,6 +150,26 @@ test("[AUTHOR-014] direct submit validates before publication and retries with t
     const withKey = { ...input, requestKey: "explicit-key" };
     expect(await run(withKey)).toEqual(receipt);
     expect(calls.at(-1)).toEqual({ ...expectedCall, key: withKey.requestKey });
+    expect(await run({ ...input, wait: 0 })).toEqual(receipt);
+    expect(calls.at(-1)).toEqual(expectedCall);
+    const approved = { ...receipt, state: "approved", member: { selected: true } };
+    let reads = 0;
+    lookup = () => ++reads === 1 ? receipt : approved;
+    expect(await run({ ...input, wait: 3 })).toEqual(approved);
+    const receiptCall = { target: "modules.receipt", args: { receiptId: receipt.receiptId }, key: undefined };
+    expect(calls.slice(-3)).toEqual([expectedCall, receiptCall, receiptCall]);
+    for (const state of ["pending_approval", "rejected"]) {
+      const next = { ...receipt, state };
+      lookup = () => next;
+      expect(await run({ ...input, wait: 3 })).toEqual(next);
+      expect(calls.slice(-2)).toEqual([expectedCall, receiptCall]);
+    }
+    lookup = () => new Promise(() => {});
+    expect(await run({ ...input, wait: 1 })).toEqual(receipt);
+    expect(calls.slice(-2)).toEqual([expectedCall, receiptCall]);
+    const nearDeadline = new Date(Date.now() + 400).toISOString();
+    expect(await authorTool(context, "submit", { ...input, wait: 60 }, owner, nearDeadline)).toEqual(receipt);
+    expect(calls.at(-1)).toEqual(expectedCall);
     await expect(run({ ...withKey, admissionId: "admitted" })).rejects.toMatchObject({ code: "invalid" });
     expect(await authorTool(context, "submit-admitted", { ...withKey, admissionId: "admitted" }, owner)).toEqual(receipt);
     expect(calls.at(-1)).toEqual({ target: "modules.submit", args: { admissionId: "admitted", item: fixed.item }, key: withKey.requestKey });
@@ -219,8 +250,8 @@ test("[AUTHOR-014] submit-admitted rejects unsupported nested parameter keywords
       manifest.tools[0].parameters.properties.options = { type: "object", properties: { value: parameter } };
       expect(moduleManifestSchema.safeParse(manifest).success).toBe(false);
       await writeFile(manifestPath, JSON.stringify(manifest));
-      await expect(authorTool(context, "submit-admitted", input, owner))
-        .rejects.toThrow(`options.value uses unsupported keyword \\"${key}\\"`);
+      expect(await authorTool(context, "submit-admitted", input, owner)).toMatchObject({ status: "validation_failed",
+        checks: [{ name: "module.json", ok: false, detail: expect.stringContaining(`options.value uses unsupported keyword "${key}"`) }] });
       expect(submissions).toBe(0);
       expect(await readdir(content)).toEqual([]);
     }
@@ -274,7 +305,8 @@ test("[AUTHOR-014] submit-admitted rejects invalid output schemas before publica
       const manifest = manifestWithOutput(output);
       expect(moduleManifestSchema.safeParse(manifest).success).toBe(false);
       await writeFile(manifestPath, JSON.stringify(manifest));
-      await expect(submit()).rejects.toThrow(issue);
+      expect(await submit()).toMatchObject({ status: "validation_failed",
+        checks: [{ name: "module.json", ok: false, detail: expect.stringMatching(issue) }] });
       expect(calls).toEqual([]);
       expect(await readdir(content)).toEqual([]);
     }
@@ -325,6 +357,14 @@ test("ordinary author material workflow passes the offline SDK author harness", 
     expect(install.exitCode, install.stderr.toString()).toBe(0);
     const manifest = moduleManifestSchema.parse(JSON.parse(await readFile(join(code, "module.json"), "utf8")));
     expect(manifest.tools.every(tool => tool.output)).toBe(true);
+    const checkout = manifest.tools.find(tool => tool.name === "checkout")!;
+    const checkoutArgs = { moduleId: "fixture-id", hash: "a".repeat(64), to: "sources/mail-review" };
+    expect(validateToolArgs(checkout, checkoutArgs)).toEqual(checkoutArgs);
+    expect(() => validateToolArgs(checkout, { moduleId: checkoutArgs.moduleId, hash: checkoutArgs.hash })).toThrow("to");
+    expect(normalizedToolInputSchema(checkout)).toMatchObject({ required: ["moduleId", "hash", "to"], properties: {
+      to: { type: "string", description: expect.stringContaining("sources/mail-review") },
+      workspace: { type: "string", description: expect.stringContaining("Optional new absolute host workspace") },
+    } });
     expect(manifest.uses).toEqual(["modules.admit", "modules.list", "modules.describe", "modules.source", "modules.submit", "modules.receipt", "qq.observation-points", "web.catalog"]);
     for (const tool of manifest.tools) expect(tool.visibility).toEqual(["write", "read", "list", "submit-admitted"].includes(tool.name) ? ["modules", "owner"] : tool.name === 'observation-points' ? ['modules'] : ['owner']);
     const sandbox = createScriptSandbox({ dataDir, executionMode: "trusted-local" });

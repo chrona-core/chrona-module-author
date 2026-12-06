@@ -550,10 +550,10 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "moduleId": { "type": "string" },
-          "hash": { "type": "string" },
-          "to": { "type": "string" },
-          "workspace": { "type": "string" }
+          "moduleId": { "type": "string", "description": "Required application ID from modules.list, for example the id of the mail-review application." },
+          "hash": { "type": "string", "description": "Required full 64-character activeHash from modules.list for this application." },
+          "to": { "type": "string", "description": "Required new Chrona-internal relative source path, for example sources/mail-review." },
+          "workspace": { "type": "string", "description": "Optional new absolute host workspace directory, for example /home/dev/work/mail-review. Omit to export only to the Chrona-internal path in to." }
         },
         "required": ["moduleId", "hash", "to"]
       },
@@ -561,7 +561,7 @@
     },
     {
       "name": "submit",
-      "description": "Submit selected workspace files after building and testing. Author resolves the application and baseline, checks and fixes the material, and returns a durable receipt. Chrona checks and processes activation independently.",
+      "description": "Submit selected workspace files after building and testing. Returns a durable receipt or status validation_failed with failed local checks. For more diagnostics, call author.validate with path=item.dir, name=item.name, the same material, the returned materialDigest and diagnosticOffset=diagnostics.nextOffset. Set wait to follow the same receipt until a decision or the wait expires.",
       "visibility": [
         "owner"
       ],
@@ -681,6 +681,12 @@
           "requestKey": {
             "type": "string",
             "description": "Stable key for this exact submission. Omit to derive it from the target and material digest. If the outcome is uncertain, use the original key with author.receipt."
+          },
+          "wait": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60,
+            "description": "Maximum seconds to wait after submission for approval to be requested, activation or rejection. Omit or pass 0 to return immediately. A shorter call deadline can end the wait early."
           }
         },
         "required": [
@@ -689,14 +695,93 @@
         ]
       },
       "output": {
-        "type": "object",
-        "additionalProperties": true
+        "anyOf": [
+          {
+            "type": "object",
+            "description": "Raw kernel candidate receipt.",
+            "properties": {
+              "receiptId": { "type": "string" }
+            },
+            "required": ["receiptId"],
+            "additionalProperties": true
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "validation_failed"
+              },
+              "path": { "type": "string" },
+              "materialDigest": { "type": "string" },
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": { "type": "string" },
+                    "ok": {
+                      "const": false
+                    },
+                    "detail": { "type": "string" },
+                    "guidance": { "type": "string" }
+                  },
+                  "required": ["name", "ok"],
+                  "additionalProperties": false
+                }
+              },
+              "diagnostics": {
+                "type": "object",
+                "properties": {
+                  "total": { "type": "integer" },
+                  "shown": { "type": "integer" },
+                  "omitted": { "type": "integer" },
+                  "offset": { "type": "integer" },
+                  "nextOffset": { "type": ["integer", "null"] },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "file": { "type": ["string", "null"] },
+                        "line": { "type": ["integer", "null"] },
+                        "column": { "type": ["integer", "null"] },
+                        "code": { "type": "integer" },
+                        "message": { "type": "string" },
+                        "messageTruncated": {
+                          "const": true
+                        }
+                      },
+                      "required": ["file", "line", "column", "code", "message"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["total", "shown", "omitted", "offset", "nextOffset", "items"],
+                "additionalProperties": false
+              },
+              "tests": {
+                "type": "object",
+                "properties": {
+                  "ran": { "type": "boolean" },
+                  "ok": { "type": ["boolean", "null"] },
+                  "exitCode": { "type": ["integer", "null"] },
+                  "output": { "type": "string" },
+                  "reason": { "type": ["string", "null"] }
+                },
+                "required": ["ran", "ok", "exitCode", "output", "reason"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["status", "path", "materialDigest", "checks", "diagnostics", "tests"],
+            "additionalProperties": false
+          }
+        ]
       },
       "agentTool": true
     },
     {
       "name": "submit-admitted",
-      "description": "Submit material under an existing exact admission and return its durable receipt. Coordinators can submit a staged package or supply selected workspace files.",
+      "description": "Submit material under an existing exact admission. Returns a durable receipt, or status validation_failed with failed local checks when selected workspace files fail validation. For more diagnostics, call author.validate with path=item.dir, name=item.name, the same material, the returned materialDigest and diagnosticOffset=diagnostics.nextOffset.",
       "visibility": [
         "modules",
         "owner"
@@ -834,8 +919,87 @@
         ]
       },
       "output": {
-        "type": "object",
-        "additionalProperties": true
+        "anyOf": [
+          {
+            "type": "object",
+            "description": "Raw kernel candidate receipt.",
+            "properties": {
+              "receiptId": { "type": "string" }
+            },
+            "required": ["receiptId"],
+            "additionalProperties": true
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "validation_failed"
+              },
+              "path": { "type": "string" },
+              "materialDigest": { "type": "string" },
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": { "type": "string" },
+                    "ok": {
+                      "const": false
+                    },
+                    "detail": { "type": "string" },
+                    "guidance": { "type": "string" }
+                  },
+                  "required": ["name", "ok"],
+                  "additionalProperties": false
+                }
+              },
+              "diagnostics": {
+                "type": "object",
+                "properties": {
+                  "total": { "type": "integer" },
+                  "shown": { "type": "integer" },
+                  "omitted": { "type": "integer" },
+                  "offset": { "type": "integer" },
+                  "nextOffset": { "type": ["integer", "null"] },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "file": { "type": ["string", "null"] },
+                        "line": { "type": ["integer", "null"] },
+                        "column": { "type": ["integer", "null"] },
+                        "code": { "type": "integer" },
+                        "message": { "type": "string" },
+                        "messageTruncated": {
+                          "const": true
+                        }
+                      },
+                      "required": ["file", "line", "column", "code", "message"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["total", "shown", "omitted", "offset", "nextOffset", "items"],
+                "additionalProperties": false
+              },
+              "tests": {
+                "type": "object",
+                "properties": {
+                  "ran": { "type": "boolean" },
+                  "ok": { "type": ["boolean", "null"] },
+                  "exitCode": { "type": ["integer", "null"] },
+                  "output": { "type": "string" },
+                  "reason": { "type": ["string", "null"] }
+                },
+                "required": ["ran", "ok", "exitCode", "output", "reason"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["status", "path", "materialDigest", "checks", "diagnostics", "tests"],
+            "additionalProperties": false
+          }
+        ]
       },
       "agentTool": false
     },
@@ -1050,7 +1214,7 @@
     },
     {
       "name": "validate",
-      "description": "Check source or staged material locally: entry, manifest/tool fields, lockfile presence, bounded files, TypeScript contracts against chrona and @chrona/web-ui, and page bundle constraints. Runs frozen dependency install (120s) and declared scripts/Bun suites (30s) in a disposable snapshot with 8 KiB output.",
+      "description": "Check entry, manifest, lockfiles, TypeScript contracts and page bundles in a disposable snapshot. For diagnostics after a local submission rejection, supply path=item.dir, name=item.name, the same material, materialDigest from the rejection and diagnosticOffset from diagnostics.nextOffset. Validation does not publish material. Frozen dependency installs have a 120s limit and scripts and Bun suites have a 30s limit with 8 KiB output.",
       "visibility": [
         "owner"
       ],
@@ -1064,7 +1228,64 @@
           },
           "runTests": {
             "type": "boolean",
-            "description": "Run the application’s declared tests. Defaults to true."
+            "description": "Run the application's declared tests. Defaults to true for stored material and false for selected workspace files."
+          },
+          "diagnosticOffset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Zero-based TypeScript diagnostic offset. Omit for the first page. Use diagnostics.nextOffset for the next page."
+          },
+          "name": {
+            "type": "string",
+            "description": "Application name from item.name. Required with a local workspace material selection."
+          },
+          "materialDigest": {
+            "type": "string",
+            "description": "Optional digest from the submission rejection. Use with material to require the same selected bytes."
+          },
+          "material": {
+            "type": "object",
+            "description": "Same local workspace selection used for submit. Checks the exact selection without copying it into path.",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "Normalized absolute path to the local workspace build directory."
+              },
+              "source": {
+                "type": "array",
+                "description": "Select file paths relative to material.from without a leading ./, including module.json.",
+                "items": { "type": "string" }
+              },
+              "artifacts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": { "type": "string" },
+                    "executable": { "type": "boolean" }
+                  },
+                  "required": ["path"],
+                  "additionalProperties": false
+                },
+                "description": "Select generated files such as dist/page.js by relative path. Set executable for executable files."
+              },
+              "build": {
+                "type": "object",
+                "properties": {
+                  "commands": {
+                    "type": "array",
+                    "items": { "type": "string" }
+                  },
+                  "toolchain": { "type": "string" },
+                  "target": { "type": "string" }
+                },
+                "required": ["commands", "toolchain", "target"],
+                "additionalProperties": false,
+                "description": "Record the commands, toolchain and target used to build this material."
+              }
+            },
+            "required": ["from", "source", "build"],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -1147,6 +1368,36 @@
               "string",
               "null"
             ]
+          },
+          "diagnostics": {
+            "type": "object",
+            "properties": {
+              "total": { "type": "integer" },
+              "shown": { "type": "integer" },
+              "omitted": { "type": "integer" },
+              "offset": { "type": "integer" },
+              "nextOffset": { "type": ["integer", "null"] },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "file": { "type": ["string", "null"] },
+                    "line": { "type": ["integer", "null"] },
+                    "column": { "type": ["integer", "null"] },
+                    "code": { "type": "integer" },
+                    "message": { "type": "string" },
+                    "messageTruncated": {
+                      "const": true
+                    }
+                  },
+                  "required": ["file", "line", "column", "code", "message"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["total", "shown", "omitted", "offset", "nextOffset", "items"],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -1154,7 +1405,8 @@
           "path",
           "checks",
           "tests",
-          "materialDigest"
+          "materialDigest",
+          "diagnostics"
         ],
         "additionalProperties": false
       },

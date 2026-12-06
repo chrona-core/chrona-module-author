@@ -148,7 +148,7 @@ const runtime = await startModule("index.ts", { stubs: {
   "modules.describe": () => ({ id: source.moduleId, name: "fixture", activeHash: version }),
   "modules.admit": () => ({ admissionId: source.admissionId }),
   "modules.source": async (args: Record<string, unknown>) => {
-    const expected = { ...source, to: args.to === "sources/checkout" ? "sources/checkout" : source.to };
+    const expected = { ...source, to: args.to === "sources/mail-review" ? "sources/mail-review" : source.to };
     assert.deepEqual(args, expected);
     const files = createSourceFiles(paths.content);
     await files.write(`${expected.to}/module.json`, manifestText);
@@ -227,10 +227,41 @@ try {
     assert.equal(direct.receiptId, receipt.receiptId);
     assert.match(direct.requestKey, /^[0-9a-f]{64}$/);
     assert.equal(runtime.calls.at(-1)?.params.key, direct.requestKey);
+
+    const path = "sources/rejected";
+    const property = `required_${"long_".repeat(28)}field`;
+    const diagnosticsSource = Array.from({ length: 12 }, (_, i) => `const count${i}: { ${property}: number } = {};`).join("\n");
+    await writeFile(join(workspace, "index.ts"), diagnosticsSource);
+    const material = { from: workspace, source: ["module.json", "index.ts"], build: { commands: [], toolchain: "Bun", target: "fixture" } };
+    const selection = { item: { name: "fixture", dir: path, intent }, material };
+    const rejected = await result("submit", { ...selection, wait: 1 }, entry);
+    assert.equal(rejected.status, "validation_failed");
+    assert.ok(!Object.hasOwn(rejected, "receiptId"));
+    assert.ok(JSON.stringify(rejected).length > 2000, "structured diagnostics can exceed the SDK error message limit");
+    assert.deepEqual(rejected.checks.map(({ name, ok }: { name: string; ok: boolean }) => ({ name, ok })), [{ name: "typecheck", ok: false }]);
+    const { items: first, ...firstPage } = rejected.diagnostics;
+    assert.deepEqual(firstPage, { total: 12, shown: 8, omitted: 4, offset: 0, nextOffset: 8 });
+    const admitted = await result("submit-admitted", { ...selection, admissionId: submission.admissionId, requestKey: submission.requestKey }, entry);
+    assert.deepEqual(admitted, rejected);
+    const continuation = { path, name: selection.item.name, material, materialDigest: rejected.materialDigest, diagnosticOffset: firstPage.nextOffset };
+    const rest = await result("validate", continuation, entry);
+    assert.equal(rest.ok, false);
+    assert.equal(rest.materialDigest, rejected.materialDigest);
+    const { items: remaining, ...remainingPage } = rest.diagnostics;
+    assert.deepEqual(remainingPage, { total: 12, shown: 4, omitted: 8, offset: 8, nextOffset: null });
+    assert.deepEqual([...first, ...remaining], Array.from({ length: 12 }, (_, i) => ({
+      file: "index.ts", line: i + 1, column: 7, code: 2741,
+      message: `Property '${property}' is missing in type '{}' but required in type '{ ${property}: number; }'.`,
+    })));
+    await assert.rejects(createSourceFiles(paths.content).snapshot(path), { code: "not_found" });
+    await writeFile(join(workspace, "index.ts"), `${diagnosticsSource}\n// changed bytes`);
+    assert.equal((await tool("validate", continuation, entry)).errorCode, "conflict");
   } finally { await rm(workspace, { recursive: true, force: true }); }
   assert.deepEqual(await result("source", input(source), entry), sourceResult);
-  assert.deepEqual(await result("checkout", { moduleId: source.moduleId, hash: source.hash, to: "sources/checkout" }, entry), sourceResult);
-  assert.equal((await result("read", { path: "sources/imported/index.ts" }, owner) as { content: string }).content, "export const imported = true;\n");
+  assert.deepEqual(await result("checkout", { moduleId: source.moduleId, hash: source.hash, to: "sources/mail-review" }), sourceResult);
+  for (const path of ["sources/imported", "sources/mail-review"]) {
+    assert.equal((await result("read", { path: `${path}/index.ts` }, owner) as { content: string }).content, "export const imported = true;\n");
+  }
   await result("write", { path: "sources/work/module.json", content: manifestText }, owner);
   await result("write", { path: "sources/work/index.ts", content: "export const fixture = true;\n" }, owner);
   assert.ok((await tool("write", { path: "../escape", content: "no" }, owner)).error);
@@ -262,7 +293,7 @@ try {
   assert.deepEqual(await result('observation-points', inventory, mind), { json: '{"schema":1,"points":[]}' });
   assert.deepEqual(runtime.calls.at(-1)?.params.expectedTarget, { moduleId: 'qq', hash: version });
   const targets = runtime.calls.map((call: { params: { target?: string } }) => targetName(call.params.target));
-  assert.deepEqual(targets.filter(target => target !== "web.catalog"), ["modules.list", "modules.submit", "modules.source", "modules.describe", "modules.admit", "modules.source", "modules.submit", "modules.submit", "modules.receipt", "modules.receipt", "modules.receipt", "qq.observation-points"]);
+  assert.deepEqual(targets.filter(target => target !== "web.catalog"), ["modules.list", "modules.submit", "modules.list", "modules.source", "modules.describe", "modules.admit", "modules.source", "modules.submit", "modules.submit", "modules.receipt", "modules.receipt", "modules.receipt", "qq.observation-points"]);
   assert.ok(!targets.some((target: string) => target.startsWith("agent.") || target.startsWith("secrets.")));
   await writeFile(join(paths.data, "output-examples.json"), JSON.stringify(outputExamples));
   console.log("author: bounded files, distribution, exact forwarding, caller visibility and unknown receipts passed");

@@ -185,54 +185,66 @@ const overlaps = (a: string, b: string) => a === b || a.startsWith(`${b}${sep}`)
 
 type SourceScope = <T>(action: (scope: Scope, root: FileHandle) => Promise<T>) => Promise<T>;
 function materialTransfers(scope: SourceScope, external: (path: string) => void) {
-  return {
-    async import(input: ImportMaterial, checkAuthoringMaterial?: (files: MaterialFile[]) => void | Promise<void>) {
-      external(input.from);
-      const parts = sourceDir(input.to).split("/");
-      const sources = new Set(input.source);
-      const artifacts = [...input.artifacts];
-      const generateInventory = checkAuthoringMaterial && sources.has(OBSERVATION_DECLARATIONS)
-        && !sources.has(OBSERVATION_INVENTORY) && !artifacts.some(file => file.path === OBSERVATION_INVENTORY);
-      if (generateInventory && (artifacts.length >= MATERIAL_LIMITS.artifacts || sources.size + artifacts.length + 1 >= MATERIAL_LIMITS.files)) {
-        return fail(`Leave one material artifact slot for ${OBSERVATION_INVENTORY}.`);
+  function withSelection<T>(input: ImportMaterial, authoring: boolean,
+    action: (scope: Scope, root: FileHandle, destination: string, files: MaterialFile[]) => Promise<T>) {
+    external(input.from);
+    const parts = sourceDir(input.to).split("/");
+    const sources = new Set(input.source);
+    const artifacts = [...input.artifacts];
+    const generateInventory = authoring && sources.has(OBSERVATION_DECLARATIONS)
+      && !sources.has(OBSERVATION_INVENTORY) && !artifacts.some(file => file.path === OBSERVATION_INVENTORY);
+    if (generateInventory && (artifacts.length >= MATERIAL_LIMITS.artifacts || sources.size + artifacts.length + 1 >= MATERIAL_LIMITS.files)) {
+      return fail(`Leave one material artifact slot for ${OBSERVATION_INVENTORY}.`);
+    }
+    // Validate expanded paths before allocating or publishing anything.
+    for (const path of [...sources, ...artifacts.map(file => file.path), ...(generateInventory ? [OBSERVATION_INVENTORY] : []), MATERIAL_RECORD]) relative(`${input.to}/${path}`);
+    return scope(async (scope, root) => {
+      const from = await absoluteDirectory(scope, input.from);
+      const files: MaterialFile[] = [];
+      let total = 0, sourceBytes = 0;
+      for (const selected of [...input.source.map(path => ({ path, source: true })), ...input.artifacts.map(file => ({ ...file, source: false }))]) {
+        const path = relative(selected.path).split("/");
+        const parent = await directory(scope, from, path.slice(0, -1));
+        const max = selected.source ? MATERIAL_LIMITS.sourceBytes : MATERIAL_LIMITS.fileBytes;
+        const file = await readBytes(scope, parent, path.at(-1)!, Math.min(max, MATERIAL_LIMITS.totalBytes - total));
+        if (!selected.source && Boolean(file.executable) !== Boolean("executable" in selected && selected.executable)) throw new AuthorError("conflict", "Selected artifact executable flag must match the workspace mode.");
+        total += file.bytes.length;
+        if (selected.source) sourceBytes += file.bytes.length;
+        if (sourceBytes > MATERIAL_LIMITS.sourceBytes) throw new AuthorError("too_large", "Selected sources exceed 2 MiB.");
+        files.push({ ...file, path: selected.path });
       }
-      // Validate expanded paths before allocating or publishing anything.
-      for (const path of [...sources, ...artifacts.map(file => file.path), ...(generateInventory ? [OBSERVATION_INVENTORY] : []), MATERIAL_RECORD]) relative(`${input.to}/${path}`);
-      return scope(async (scope, root) => {
-        const from = await absoluteDirectory(scope, input.from);
-        const files: MaterialFile[] = [];
-        let total = 0, sourceBytes = 0;
-        for (const selected of [...input.source.map(path => ({ path, source: true })), ...input.artifacts.map(file => ({ ...file, source: false }))]) {
-          const path = relative(selected.path).split("/");
-          const parent = await directory(scope, from, path.slice(0, -1));
-          const max = selected.source ? MATERIAL_LIMITS.sourceBytes : MATERIAL_LIMITS.fileBytes;
-          const file = await readBytes(scope, parent, path.at(-1)!, Math.min(max, MATERIAL_LIMITS.totalBytes - total));
-          if (!selected.source && Boolean(file.executable) !== Boolean("executable" in selected && selected.executable)) throw new AuthorError("conflict", "Selected artifact executable flag must match the workspace mode.");
-          total += file.bytes.length;
-          if (selected.source) sourceBytes += file.bytes.length;
-          if (sourceBytes > MATERIAL_LIMITS.sourceBytes) throw new AuthorError("too_large", "Selected sources exceed 2 MiB.");
-          files.push({ ...file, path: selected.path });
-        }
-        if (sources.has(PLAN_FILE)) checkDeliveryPlan(files.find(file => file.path === PLAN_FILE)!.bytes);
-        if (generateInventory) {
-          const declaration = files.find(file => file.path === OBSERVATION_DECLARATIONS)!;
-          const bytes = buildObservationInventory(declaration.bytes, sources);
-          files.push({ path: OBSERVATION_INVENTORY, bytes });
-          artifacts.push({ path: OBSERVATION_INVENTORY });
-        }
-        const record: MaterialRecord = { schema: 1, source: input.source, artifacts: artifacts.map(artifact => ({ ...artifact, sha256: digest(files.find(file => file.path === artifact.path)!.bytes) })), build: input.build };
-        files.push({ path: MATERIAL_RECORD, bytes: Buffer.from(`${JSON.stringify(record, null, 2)}\n`) });
-        validateMaterial(files);
+      if (sources.has(PLAN_FILE)) checkDeliveryPlan(files.find(file => file.path === PLAN_FILE)!.bytes);
+      if (generateInventory) {
+        const declaration = files.find(file => file.path === OBSERVATION_DECLARATIONS)!;
+        const bytes = buildObservationInventory(declaration.bytes, sources);
+        files.push({ path: OBSERVATION_INVENTORY, bytes });
+        artifacts.push({ path: OBSERVATION_INVENTORY });
+      }
+      const record: MaterialRecord = { schema: 1, source: input.source, artifacts: artifacts.map(artifact => ({ ...artifact, sha256: digest(files.find(file => file.path === artifact.path)!.bytes) })), build: input.build };
+      files.push({ path: MATERIAL_RECORD, bytes: Buffer.from(`${JSON.stringify(record, null, 2)}\n`) });
+      validateMaterial(files);
+      return action(scope, root, parts[1]!, files);
+    });
+  }
+  return {
+    async snapshotSelection(input: ImportMaterial) {
+      return withSelection(input, true, async (scope, _root, _destination, files) => {
+        await unchanged(scope);
+        return files;
+      });
+    },
+    async import(input: ImportMaterial, checkAuthoringMaterial?: (files: MaterialFile[]) => void | Promise<void>) {
+      return withSelection(input, checkAuthoringMaterial !== undefined, async (scope, root, destination, files) => {
         // Validate the same captured bytes that publication will copy. Bundle checks
         // may materialize them separately in a disposable validation workspace.
         await checkAuthoringMaterial?.(files);
         const parent = await directory(scope, root, ["sources"], true);
         const summary = materialSummary(files);
         try {
-          await publish(scope, parent, parts[1], temporary => copyFiles(scope, temporary, files), input.overwrite ?? false);
+          await publish(scope, parent, destination, temporary => copyFiles(scope, temporary, files), input.overwrite ?? false);
         } catch (error) {
           if (!checkAuthoringMaterial || !(error instanceof AuthorError) || error.code !== "conflict") throw error;
-          const saved = await snapshotFiles(scope, await directory(scope, parent, [parts[1]!]));
+          const saved = await snapshotFiles(scope, await directory(scope, parent, [destination]));
           if (materialSummary(saved).materialDigest !== summary.materialDigest) throw error;
         }
         return { path: input.to, record: `${input.to}/${MATERIAL_RECORD}`, ...summary };

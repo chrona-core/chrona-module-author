@@ -1,7 +1,7 @@
 import { AuthorError, hash, name, integer, limitInputBytes, structuredInput, object, parseCheckout, parseReceipt, parseSource, parseStage, parseSubmit, parseWorkspaceSubmitItem, parseTemplate, parseValidate, text, type Submit, type Target } from "./contracts";
 import { stagePackage } from "./distribution";
-import type { MaterialFile, SourceFiles } from "./files";
-import { MATERIAL_LIMITS, SOURCE_LIMITS, digest, materialSummary, parseExport, parseImport } from "./material";
+import type { SourceFiles } from "./files";
+import { MATERIAL_LIMITS, SOURCE_LIMITS, digest, parseExport, parseImport } from "./material";
 import { checkMaterial, validateSnapshot, validateWorkspace, type Check } from "./validate";
 import { moduleTemplate } from "./template";
 import { writeWorkspaceShims } from "./workspace-sdk";
@@ -27,20 +27,29 @@ function parseAuthoringMaterial(value: unknown, to: string) {
   const selection = object(value, ["from", "source", "artifacts", "build"], ["from", "source", "build"]);
   return parseImport({ ...selection, to, artifacts: selection.artifacts ?? [] });
 }
-function requirePassingChecks(checks: Check[]) {
+function requirePassingStageChecks(checks: Check[]) {
   const failed = checks.filter(check => !check.ok);
-  if (failed.length) throw new AuthorError("invalid", JSON.stringify(failed));
+  if (failed.length) throw new AuthorError("invalid", failed.map(check => `${check.name}: ${check.detail} ${check.guidance}`).join("\n"));
+}
+class SubmissionValidationError extends AuthorError {
+  constructor(readonly validation: Awaited<ReturnType<typeof validateSnapshot>>) {
+    super("invalid", "Local material validation failed.");
+  }
 }
 async function importSubmission(context: AuthorContext, item: Submit["item"], material: unknown) {
-  return context.files.import(parseAuthoringMaterial(material, item.dir), async files => {
-    if (item.materialDigest && item.materialDigest !== materialSummary(files).materialDigest) {
-      throw new AuthorError("conflict", "Submission material changed during preparation.");
-    }
-    const validation = await validateSnapshot(files, { path: item.dir, runTests: false }, {
-      expectedName: item.name, installTypecheckDependencies: true, call: (tool, args) => context.call(tool, args),
+  try {
+    return await context.files.import(parseAuthoringMaterial(material, item.dir), async files => {
+      const validation = await validateSnapshot(files, { path: item.dir, runTests: false }, {
+        expectedName: item.name, expectedMaterialDigest: item.materialDigest,
+        installTypecheckDependencies: true, call: (tool, args) => context.call(tool, args),
+      });
+      if (!validation.ok) throw new SubmissionValidationError(validation);
     });
-    requirePassingChecks(validation.checks);
-  });
+  } catch (error) {
+    if (!(error instanceof SubmissionValidationError)) throw error;
+    const { path, materialDigest, checks, diagnostics, tests } = error.validation;
+    return { status: "validation_failed" as const, path, materialDigest, checks: checks.filter(check => !check.ok), diagnostics, tests };
+  }
 }
 async function submissionTarget(context: AuthorContext, name: string): Promise<Target> {
   const result = await context.call("modules.list", { name, limit: 1 });
@@ -52,7 +61,37 @@ async function submissionTarget(context: AuthorContext, name: string): Promise<T
   return { name, moduleId: current ? text(current.id) : null,
     expectedActiveHash: current && current.activeHash !== null ? hash(current.activeHash) : null };
 }
-export async function authorTool(context: AuthorContext, id: string, args: Record<string, unknown>, caller: AuthorCaller): Promise<unknown> {
+async function waitForReceipt(context: AuthorContext, receipt: unknown, seconds: number, deadlineAt?: string) {
+  const callBudget = deadlineAt ? Date.parse(deadlineAt) - Date.now() - 500 : Infinity;
+  const budget = Math.min(seconds * 1000, callBudget);
+  if (budget <= 0 || !receipt || typeof receipt !== "object" || !("receiptId" in receipt) || typeof receipt.receiptId !== "string") return receipt;
+  const receiptId = receipt.receiptId;
+  const until = performance.now() + budget;
+  let latest: unknown = receipt;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<void>(resolve => { timer = setTimeout(resolve, budget); });
+  try {
+    while (latest && typeof latest === "object" && "state" in latest && latest.state === "submitted" && performance.now() < until) {
+      const result = await Promise.race([
+        context.call("modules.receipt", { receiptId }).then(value => ({ value })),
+        expired,
+      ]);
+      if (!result) break;
+      latest = result.value;
+      if (latest && typeof latest === "object" && "state" in latest && latest.state === "submitted") {
+        await Promise.race([Bun.sleep(500), expired]);
+      }
+    }
+  } catch (error) {
+    // Submission succeeded even if a follow-up read fails. Return its last known receipt.
+    console.error(JSON.stringify({ component: "author", event: "receipt.lookup_failed", receiptId,
+      error: error instanceof Error ? error.message : String(error) }));
+  } finally {
+    clearTimeout(timer);
+  }
+  return latest;
+}
+export async function authorTool(context: AuthorContext, id: string, args: Record<string, unknown>, caller: AuthorCaller, deadlineAt?: string): Promise<unknown> {
   authorizeAuthorTool(caller);
   switch (id) {
     case "template": {
@@ -80,14 +119,29 @@ export async function authorTool(context: AuthorContext, id: string, args: Recor
       await writeWorkspaceShims(exported.to, { call: (target, callArgs) => context.call(target, callArgs) });
       return exported;
     }
-    case "validate": return validateWorkspace(context.files, parseValidate(args), { call: (target, callArgs) => context.call(target, callArgs) });
+    case "validate": {
+      const { material, name: targetName, materialDigest, ...fields } = args;
+      const input = parseValidate(fields);
+      const call = (target: string, callArgs: Record<string, unknown>) => context.call(target, callArgs);
+      if (material === undefined) {
+        if (targetName !== undefined || materialDigest !== undefined) throw new AuthorError("invalid", "Supply material with name or materialDigest.");
+        return validateWorkspace(context.files, input, { call });
+      }
+      limitInputBytes(args, MATERIAL_LIMITS.recordBytes);
+      const expectedName = name(targetName);
+      const expectedMaterialDigest = materialDigest === undefined ? undefined : hash(materialDigest);
+      const files = await context.files.snapshotSelection(parseAuthoringMaterial(material, input.path));
+      return validateSnapshot(files, { ...input, runTests: input.runTests ?? false }, {
+        expectedName, expectedMaterialDigest, installTypecheckDependencies: true, call,
+      });
+    }
     case "stage": {
       const { material, requestKey, ...fields } = object(structuredInput(args, MATERIAL_LIMITS.recordBytes), ["name", "from", "to", "provenance", "material", "requestKey"], ["name", "from", "to", "provenance"]);
       const input = parseStage(fields);
       const admission = requestKey === undefined || requestKey === "" ? undefined
         : await admit(context, text(requestKey), { name: input.name, moduleId: null, expectedActiveHash: null });
       const imported = material === undefined ? undefined : await context.files.import(parseAuthoringMaterial(material, input.from),
-        files => requirePassingChecks(checkMaterial(files, input.name).checks));
+        files => requirePassingStageChecks(checkMaterial(files, input.name).checks));
       const staged = await stagePackage(context.files, input, imported?.materialDigest);
       const proof = { name: staged.name, dir: staged.dir, materialDigest: staged.materialDigest, ...(admission ? { admission } : {}) };
       return { ...staged, ...(admission ? { admissionId: admission.admissionId, admission } : {}), receipt: proof };
@@ -127,21 +181,26 @@ export async function authorTool(context: AuthorContext, id: string, args: Recor
     }
     case "submit": {
       limitInputBytes(args, MATERIAL_LIMITS.recordBytes);
-      const { item: rawItem, material, requestKey } = object(args, ["item", "material", "requestKey"], ["item", "material"]);
+      const { item: rawItem, material, requestKey, wait } = object(args, ["item", "material", "requestKey", "wait"], ["item", "material"]);
+      const seconds = integer(wait, 0, 60);
       const item = parseWorkspaceSubmitItem(rawItem);
       const explicitKey = requestKey === undefined ? undefined : text(requestKey);
       const target = await submissionTarget(context, item.name);
-      const { materialDigest } = await importSubmission(context, item, material);
+      const imported = await importSubmission(context, item, material);
+      if ("status" in imported) return imported;
+      const { materialDigest } = imported;
       const key = explicitKey ?? digest(JSON.stringify([target, materialDigest]));
-      return context.call("modules.submit", { target, item: { ...item, materialDigest } }, { key });
+      const receipt = await context.call("modules.submit", { target, item: { ...item, materialDigest } }, { key });
+      return seconds ? waitForReceipt(context, receipt, seconds, deadlineAt) : receipt;
     }
     case "submit-admitted": {
       limitInputBytes(args, MATERIAL_LIMITS.recordBytes);
       const { material, ...fields } = object(args, ["admissionId", "requestKey", "item", "material"], ["admissionId", "requestKey", "item"]);
       const { requestKey, ...request } = parseSubmit(fields);
       if (material !== undefined) {
-        const { materialDigest } = await importSubmission(context, request.item, material);
-        request.item.materialDigest = materialDigest;
+        const imported = await importSubmission(context, request.item, material);
+        if ("status" in imported) return imported;
+        request.item.materialDigest = imported.materialDigest;
       }
       return context.call("modules.submit", request, { key: requestKey });
     }

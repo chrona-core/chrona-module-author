@@ -12,7 +12,7 @@ on("tool", async event => {
     const result = await chrona.call({ moduleId, tool: 'observation-points' }, {}, { expectedTarget: binding, timeoutMs: 3000 });
     return { result };
   }
-  try { return { result: await authorTool(context, event.id, event.args, event.caller) }; }
+  try { return { result: await authorTool(context, event.id, event.args, event.caller, event.call?.deadlineAt) }; }
   catch (error) {
     if (error instanceof AuthorError) {
       // Application-only codes are not SDK wire codes. An invalid error reply is

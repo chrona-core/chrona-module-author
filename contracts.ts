@@ -125,9 +125,10 @@ export function integer(value: unknown, fallback: number, max: number): number {
   return value as number;
 }
 
-export type Validate = { path: string; runTests?: boolean };
+export type Validate = { path: string; runTests?: boolean; diagnosticOffset?: number };
 export function parseValidate(value: unknown): Validate {
-  const row = object(value, ["path", "runTests"], ["path"]);
+  const row = object(value, ["path", "runTests", "diagnosticOffset"], ["path"]);
   const runTests = row.runTests === undefined ? undefined : typeof row.runTests === "boolean" ? row.runTests : fail("Expected a boolean runTests flag.");
-  return { path: submitDir(row.path), ...(runTests === undefined ? {} : { runTests }) };
+  return { path: submitDir(row.path), ...(runTests === undefined ? {} : { runTests }),
+    ...(row.diagnosticOffset === undefined ? {} : { diagnosticOffset: integer(row.diagnosticOffset, 0, Number.MAX_SAFE_INTEGER) }) };
 }

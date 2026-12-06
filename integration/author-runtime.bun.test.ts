@@ -237,6 +237,10 @@ test("Author stages exact Git workspace bytes, replays fixed receipts, and prese
     expect(await inspect()).toEqual(baseline);
     expect(await author("source", { input: { name: app, requestKey: "baseline-source", moduleId, hash, to: "sources/baseline" } }))
       .toMatchObject({ moduleId, hash, materialDigest: initial.materialDigest });
+    const checkout = await author("checkout", { moduleId, hash, to: "sources/mail-review" });
+    expect(checkout).toMatchObject({ moduleId, hash, materialDigest: initial.materialDigest });
+    expect(checkout).not.toHaveProperty("workspace");
+    expect(await readFile(join(f.content, "sources/mail-review/bin/payload"))).toEqual(v1Artifact);
     const restored = join(f.content, "sources/baseline");
     expect(await readFile(join(restored, "PLAN.md"))).toEqual(plan);
     expect(await readFile(join(restored, "bin/payload"))).toEqual(v1Artifact);

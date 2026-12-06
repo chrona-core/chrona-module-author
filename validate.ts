@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { dirname, join, relative as relativePath, sep } from "node:path";
-import { relative, submitDir, type Validate } from "./contracts";
+import { AuthorError, relative, submitDir, type Validate } from "./contracts";
 import type { MaterialFile, SourceFiles } from "./files";
 import { digest, MATERIAL_RECORD, materialSummary, parseMaterialRecord } from "./material";
 import { buildObservationInventory, OBSERVATION_DECLARATIONS, OBSERVATION_INVENTORY } from "./observation";
@@ -42,6 +42,28 @@ export function explainValidation(name: string, detail: string): string {
   return rules.find(([prefix]) => detail.startsWith(prefix))?.[1] ?? `Inspect the ${name} check, correct the material named in the error, then run validate again.`;
 }
 type Tests = { ran: boolean; ok: boolean | null; exitCode: number | null; output: string; reason: string | null };
+type TypeScriptDiagnostic = {
+  file: string | null; line: number | null; column: number | null; code: number; message: string; messageTruncated?: true;
+};
+type Typecheck = { check: Check; diagnostics: TypeScriptDiagnostic[] };
+
+function diagnosticPage(diagnostics: TypeScriptDiagnostic[], offset: number) {
+  const items: TypeScriptDiagnostic[] = [];
+  let bytes = 0;
+  // Keep each page below the provider's text limit even when messages contain escapes.
+  for (const diagnostic of diagnostics.slice(offset, offset + 8)) {
+    bytes += Buffer.byteLength(JSON.stringify(diagnostic)) + 1;
+    if (items.length && bytes > 12 * 1024) break;
+    items.push(diagnostic);
+  }
+  const next = offset + items.length;
+  return { total: diagnostics.length, shown: items.length, omitted: diagnostics.length - items.length,
+    offset, nextOffset: next < diagnostics.length ? next : null, items };
+}
+
+type ValidationResult<Digest extends string | null = string> = {
+  ok: boolean; path: string; materialDigest: Digest; checks: Check[]; tests: Tests; diagnostics: ReturnType<typeof diagnosticPage>;
+};
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const message = (error: unknown) => error instanceof AggregateError ? `${error.message}: ${error.errors.map(item => String(item)).join('; ')}` : error instanceof Error ? error.message : String(error);
 const script = /^[A-Za-z0-9_-]+\.(ts|py|sh)$/;
@@ -293,13 +315,13 @@ export function checkMaterial(
   return { checks, declaredTests, tsEntry };
 }
 
-async function typecheckSnapshot(workspace: string, material: MaterialFile[], tsEntry: string, shims: { hasChrona: boolean; hasWebUi: boolean }): Promise<Check> {
+async function typecheckSnapshot(workspace: string, material: MaterialFile[], tsEntry: string, shims: { hasChrona: boolean; hasWebUi: boolean }): Promise<Typecheck> {
   let tsModule: typeof import("typescript");
   try {
     const loaded = await import("typescript");
     tsModule = ((loaded as unknown as { default?: typeof import("typescript") }).default ?? loaded);
   } catch {
-    return { name: "typecheck", ok: true, detail: "TypeScript compiler unavailable in runtime; skipped." };
+    return { check: { name: "typecheck", ok: true, detail: "TypeScript compiler unavailable in runtime; skipped." }, diagnostics: [] };
   }
   const paths: Record<string, string[]> = {};
   if (shims.hasChrona) {
@@ -349,7 +371,14 @@ async function typecheckSnapshot(workspace: string, material: MaterialFile[], ts
     && !file.fileName.includes(`${sep}.chrona${sep}`);
   const hasNodeModules = material.some(file => file.path === "package.json");
   const ignored = new Set([7016, ...(hasNodeModules ? [] : [])]);
-  const diagnostics: string[] = [];
+  const diagnostics: TypeScriptDiagnostic[] = [];
+  function addDiagnostic(code: number, text: string, file?: import("typescript").SourceFile, start?: number) {
+    const pos = file && start !== undefined ? file.getLineAndCharacterOfPosition(start) : undefined;
+    const message = text.replaceAll(workspace + sep, "");
+    diagnostics.push({ file: file ? relativePath(workspace, file.fileName) : null,
+      line: pos ? pos.line + 1 : null, column: pos ? pos.character + 1 : null, code,
+      ...(message.length > 1024 ? { message: message.slice(0, 1024), messageTruncated: true } : { message }) });
+  }
   for (const diagnostic of tsModule.getPreEmitDiagnostics(program)) {
     if (ignored.has(diagnostic.code) || (diagnostic.file && !own(diagnostic.file))) continue;
     // When runTests:false skips installing third-party packages, ignore unresolved external package diagnostics except Chrona/@chrona/web-ui.
@@ -357,13 +386,7 @@ async function typecheckSnapshot(workspace: string, material: MaterialFile[], ts
     if (!hasNodeModules && diagnostic.code === 2307 && !flat.includes("'chrona") && !flat.includes('"@chrona/web-ui') && !flat.includes("'./") && !flat.includes("'../")) {
       continue;
     }
-    const loc = diagnostic.file && diagnostic.start !== undefined
-      ? (() => {
-          const pos = diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start);
-          return `${relativePath(workspace, diagnostic.file.fileName)}:${pos.line + 1}:${pos.character + 1}`;
-        })()
-      : "workspace";
-    diagnostics.push(`${loc} TS${diagnostic.code}: ${flat}`);
+    addDiagnostic(diagnostic.code, flat, diagnostic.file, diagnostic.start);
   }
   if (shims.hasChrona) {
     const callsFile = program.getSourceFile(join(workspace, ".chrona/chrona/calls.d.ts"));
@@ -378,23 +401,24 @@ async function typecheckSnapshot(workspace: string, material: MaterialFile[], ts
         && node.expression.name.text === "call" && tsModule.isIdentifier(node.expression.expression) && node.expression.expression.text === "chrona") {
         const [target] = node.arguments;
         if (target && tsModule.isStringLiteralLike(target) && contracts.has(target.text)) {
-          const pos = file.getLineAndCharacterOfPosition(node.getStart(file));
-          diagnostics.push(`${relativePath(workspace, file.fileName)}:${pos.line + 1}:${pos.character + 1} TS90001: ${target.text} has a declared contract; remove the explicit type argument.`);
+          addDiagnostic(90001, `${target.text} has a declared contract; remove the explicit type argument.`, file, node.getStart(file));
         }
       }
       tsModule.forEachChild(node, child => visit(child, file));
     };
     for (const file of program.getSourceFiles()) if (own(file)) visit(file, file);
   }
-  if (!diagnostics.length) return { name: "typecheck", ok: true };
-  const detail = `TypeScript errors (${diagnostics.length}): ${diagnostics.slice(0, 8).join(" | ")}`.slice(0, 4000);
-  return { name: "typecheck", ok: false, detail, guidance: explainValidation("typecheck", detail) };
+  if (!diagnostics.length) return { check: { name: "typecheck", ok: true }, diagnostics };
+  const detail = `TypeScript errors (${diagnostics.length}). See diagnostics.items for TS codes and locations.`;
+  const typeArguments = diagnostics.find(diagnostic => diagnostic.code === 2558);
+  const guidance = explainValidation("typecheck", typeArguments ? `TS2558: ${typeArguments.message}` : detail);
+  return { check: { name: "typecheck", ok: false, detail, guidance }, diagnostics };
 }
 
 async function runSnapshotChecks(
   material: MaterialFile[],
   options: { tsEntry?: string; commands: string[][]; runTests: boolean; installTypecheckDependencies?: boolean; call?: (target: string, args: Record<string, unknown>) => Promise<unknown> },
-): Promise<{ typecheck?: Check; tests: Tests }> {
+): Promise<{ typecheck?: Typecheck; tests: Tests }> {
   let output = Buffer.alloc(0), started = false;
   let workspace: string | undefined;
   const append = (value: Uint8Array) => { output = Buffer.concat([output, Buffer.from(value).subarray(0, Math.max(0, 8192 - output.length))]); };
@@ -528,7 +552,7 @@ async function runSnapshotChecks(
     const typecheck = options.tsEntry
       ? await typecheckSnapshot(workspace, hasNode && !installNode ? material.filter(file => file.path !== "package.json") : material, options.tsEntry, shims)
       : undefined;
-    if (typecheck && !typecheck.ok) {
+    if (typecheck && !typecheck.check.ok) {
       return {
         typecheck,
         tests: options.runTests === false ? skipped("not_requested") : skipped("checks_failed"),
@@ -556,14 +580,15 @@ export async function validateWorkspace(
   files: SourceFiles,
   input: Validate,
   options: { call?: (target: string, args: Record<string, unknown>) => Promise<unknown> } = {},
-): Promise<{ ok: boolean; path: string; materialDigest: string | null; checks: Check[]; tests: Tests }> {
+): Promise<ValidationResult<string | null>> {
   const path = submitDir(input.path);
   let material: MaterialFile[];
   try {
     material = await files.snapshot(path);
   } catch (error) {
     const detail = message(error);
-    return { ok: false, path, materialDigest: null, checks: [{ name: "workspace", ok: false, detail, guidance: explainValidation("workspace", detail) }], tests: skipped("checks_failed") };
+    return { ok: false, path, materialDigest: null, checks: [{ name: "workspace", ok: false, detail, guidance: explainValidation("workspace", detail) }],
+      tests: skipped("checks_failed"), diagnostics: diagnosticPage([], input.diagnosticOffset ?? 0) };
   }
   const validation = await validateSnapshot(material, { ...input, path }, options);
   validation.checks.unshift({ name: "workspace", ok: true });
@@ -572,12 +597,17 @@ export async function validateWorkspace(
 
 export async function validateSnapshot(
   material: MaterialFile[],
-  { path, runTests: requested }: Validate,
-  options: { expectedName?: string; installTypecheckDependencies?: boolean; call?: (target: string, args: Record<string, unknown>) => Promise<unknown> } = {},
-): Promise<{ ok: boolean; path: string; materialDigest: string; checks: Check[]; tests: Tests }> {
+  { path, runTests: requested, diagnosticOffset = 0 }: Validate,
+  options: { expectedName?: string; expectedMaterialDigest?: string; installTypecheckDependencies?: boolean; call?: (target: string, args: Record<string, unknown>) => Promise<unknown> } = {},
+): Promise<ValidationResult> {
+  const { materialDigest } = materialSummary(material);
+  if (options.expectedMaterialDigest !== undefined && options.expectedMaterialDigest !== materialDigest) {
+    throw new AuthorError("conflict", "Submission material changed during preparation.");
+  }
   const { checks, declaredTests, tsEntry } = checkMaterial(material, options.expectedName);
   if (checks.some(check => !check.ok)) {
-    return { ok: false, path, materialDigest: materialSummary(material).materialDigest, checks, tests: requested === false ? skipped("not_requested") : skipped("checks_failed") };
+    return { ok: false, path, materialDigest, checks, tests: requested === false ? skipped("not_requested") : skipped("checks_failed"),
+      diagnostics: diagnosticPage([], diagnosticOffset) };
   }
   // Explicit Bun suite paths avoid discovery from unrelated or unselected workspace files.
   const suites = material.filter(file => suite.test(file.path) && !declaredTests.includes(file.path)).map(file => `./${file.path}`);
@@ -588,17 +618,19 @@ export async function validateSnapshot(
     return {
       ok: true,
       path,
-      materialDigest: materialSummary(material).materialDigest,
+      materialDigest,
       checks,
       tests: !runTests ? skipped("not_requested") : skipped("no_tests"),
+      diagnostics: diagnosticPage([], diagnosticOffset),
     };
   }
   const { typecheck, tests } = await runSnapshotChecks(material, { tsEntry, commands, runTests, installTypecheckDependencies: options.installTypecheckDependencies, call: options.call });
-  if (typecheck) checks.push(typecheck);
+  if (typecheck) checks.push(typecheck.check);
   if (tests.ok === false) {
     const preparationFailed = tests.reason === "dependency_install_failed";
     checks.push({ name: preparationFailed ? "test-environment" : "tests", ok: false,
       detail: preparationFailed ? "Frozen dependency installation failed; see tests.output." : tests.reason === 'vendor_artifact_mismatch' ? tests.output : "Local snapshot tests failed; see tests.output." });
   }
-  return { ok: checks.every(check => !check || check.ok), path, materialDigest: materialSummary(material).materialDigest, checks, tests };
+  return { ok: checks.every(check => !check || check.ok), path, materialDigest, checks, tests,
+    diagnostics: diagnosticPage(typecheck?.diagnostics ?? [], diagnosticOffset) };
 }
