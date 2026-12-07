@@ -27,6 +27,8 @@ export function explainValidation(name: string, detail: string): string {
   }
   const rules: Array<[string, string]> = [
     ["Missing module.json", "Add module.json to the material and select it as source."],
+    ["Top-level scopes", 'Declare routed targets in uses and set admin: true only for required kernel governance. Keep OAuth scopes in the credential declaration.'],
+    ["uses must", 'List each target once using "<module>.<tool>", "<module>.*" or "*".'],
     ["Module entry must be a file", "Set entry to an existing source file inside the material."],
     ["String entry must be", "Use a root .ts, .py or .sh entry, or declare an object entry with a runtime."],
     ["Package manifest name does not match", "Make module.json.name equal the target name used for staging or submission."],
@@ -68,6 +70,7 @@ const isObject = (value: unknown): value is Record<string, unknown> => Boolean(v
 const message = (error: unknown) => error instanceof AggregateError ? `${error.message}: ${error.errors.map(item => String(item)).join('; ')}` : error instanceof Error ? error.message : String(error);
 const script = /^[A-Za-z0-9_-]+\.(ts|py|sh)$/;
 const slug = /^[a-z][a-z0-9-]{1,40}$/;
+const useTarget = /^(?:\*|[a-z][a-z0-9-]{1,40}\.(?:[a-z][a-z0-9-]{1,40}|\*))$/;
 const suite = /(?:^|\/)[^/]+(?:\.test|_test|\.spec|_spec)\.[jt]sx?$/;
 const skipped = (reason: string): Tests => ({ ran: false, ok: null, exitCode: null, output: "", reason });
 
@@ -226,6 +229,13 @@ export function checkMaterial(
     if (typeof manifest.name !== "string" || !slug.test(manifest.name) || ["agent", "approvals", "modules", "settings", "secrets", "activity", "timers"].includes(manifest.name)) throw new Error("Invalid or reserved module name.");
     if (expectedName !== undefined && manifest.name !== expectedName) throw new Error("Package manifest name does not match the selected target.");
     if ("run" in manifest || "pages" in manifest) throw new Error("Use entry instead of run; register pages through web.page-set in the activated handler.");
+    if ("scopes" in manifest) throw new Error("Top-level scopes is obsolete.");
+    if (manifest.admin !== undefined && typeof manifest.admin !== "boolean") throw new Error("admin must be a boolean.");
+    const { uses } = manifest;
+    if (uses !== undefined && (!Array.isArray(uses) ||
+      uses.some(target => typeof target !== "string" || !useTarget.test(target)) || new Set(uses).size !== uses.length)) {
+      throw new Error("uses must be an array of unique routed targets.");
+    }
     const declared = manifest.entry;
     const entry = relative(isObject(declared) ? declared.path : declared);
     const file = indexed.get(entry);
@@ -257,6 +267,7 @@ export function checkMaterial(
       if (unsupported !== undefined) throw new Error(`Tool ${tool.name} parameters root uses unsupported keyword "${unsupported}". Keep only type, properties and required.`);
       checkParameterKeywords(tool.name, params.properties);
       checkOutputSchema(tool.name, tool.output);
+      if (tool.agentCallable !== undefined && typeof tool.agentCallable !== "boolean") throw new Error(`agentCallable for ${tool.name} must be a boolean.`);
       if (tool.visibility !== undefined && (!Array.isArray(tool.visibility) || !tool.visibility.length || new Set(tool.visibility).size !== tool.visibility.length || tool.visibility.some(value => !["owner", "modules", "kernel"].includes(value)))) throw new Error(`Tool ${tool.name} has invalid visibility.`);
     }
     if (manifest.tests !== undefined) {

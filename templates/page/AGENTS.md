@@ -10,6 +10,8 @@
 2. **分栏工作台页（`layout: "workspace"`）**
    - `SplitWorkspace`（左侧 `ScrollArea` + `ActionOption compact` 列表；右侧 `WorkspaceHeader` + 可选 `ViewTabs` + `ScrollArea follow` + 底部固定 `Composer`）。
 
+`module.json` 的 `uses` 声明应用和系统工具调用，支持 `<module>.<tool>`、`<module>.*` 和 `*`。已知目标时优先精确声明。模板已声明 `web.page-set`。使用 `chrona.secret()` 或 `chrona.token()` 时，分别声明 `secrets.get` 或 `secrets.token`。调用内核治理工具还需 `admin: true`，首次启用需要审批。工具可用 `agentCallable: false` 禁止 Agent Run 调用与工具委托。OAuth 继续在凭据定义中声明 `scopes`。
+
 `web.page-set` 只登记用户可以启动的前台工作页。模块级基础设置通过模块清单中的 `settings` 工具声明，设置 `visibility: ["owner"]` 并返回标准声明式设置。前台业务配置仍可在工作页内组合 `SettingsForm` 和 `SettingRow`。
 
 模块设置可以在同一张表单声明普通字段和 `kind: "secret"` 字段。例如 `{"key":"apiKey","kind":"secret","label":"API key","secretName":"example_api","secretField":"apiKey","configured":false}`。将 `example_api` 列入 `module.json` 的 `secrets`。Web 先写凭据，再把普通字段提交给 `settings`，`configured` 从模块可读取的非敏感状态生成。

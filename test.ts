@@ -16,6 +16,10 @@ const submission = { admissionId: "admission-1", requestKey: "material-1", item:
 const source = { admissionId: "admission-1", moduleId: "fixture-id", hash: version, to: "sources/imported" };
 const stage = { name: "fixture", from: "sources/work", to: "packages/release", provenance: { kind: "local", label: "Offline fixture" } };
 const manifestText = JSON.stringify({ name: "fixture", entry: "index.ts", tools: [], keepAlive: true, effects: [] });
+const workspaceCalls = (args: Record<string, unknown>) => {
+  assert.deepEqual(args, { uses: [], admin: false });
+  return { declaration: "export interface ChronaCalls {}\n" };
+};
 const owner = { kind: "owner" as const, via: null }, provider = { kind: "provider" as const, runId: "r" };
 const input = (value: unknown) => ({ input: value });
 const root = await mkdtemp(join(tmpdir(), "author-source-"));
@@ -118,6 +122,7 @@ try {
   const upstreamError = Object.assign(new Error("lost receipt"), { code: "unknown" });
   const calls: { target: string; args: Record<string, unknown>; options?: { key?: string } }[] = [];
   const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files, async call(target, args, options) {
+    if (target === "workspace-local.calls") return workspaceCalls(args);
     if (target === "web.catalog") return { runtime: "react" };
     calls.push({ target, args, options });
     throw upstreamError;
@@ -127,7 +132,7 @@ try {
   assert.equal(validation.path, "sources/work");
   assert.ok(validation.checks.some(check => check.name === "module.json" && check.ok));
   assert.equal(validation.tests.ran, false);
-  assert.deepEqual(calls, [], "validation runs locally without kernel calls");
+  assert.deepEqual(calls, [], "validation makes no publication calls");
   await assert.rejects(authorTool(context, "validate", { path: "sources/work", runTests: "no" }, owner), AuthorError);
   await assert.rejects(authorTool(context, "submit-admitted", submission, owner), error => error === upstreamError);
   const { requestKey: _requestKey, ...submittedArgs } = submission;
@@ -141,6 +146,7 @@ try {
 const receipt = { receiptId: "receipt-1", admissionId: "admission-1", requestKey: "material-1", state: "unknown", member: { name: "fixture", moduleId: "fixture-id", hash: version }, approvalId: null, future: { retain: true }, error: { code: "unknown", message: "Delivery uncertain" } };
 const sourceResult = { moduleId: "fixture-id", hash: version, materialDigest };
 const runtime = await startModule("index.ts", { stubs: {
+  "workspace-local.calls": workspaceCalls,
   'qq.observation-points': (args: Record<string, unknown>) => {
     assert.deepEqual(args, {});
     return { json: '{"schema":1,"points":[]}' };
@@ -293,7 +299,8 @@ try {
   assert.deepEqual(await result('observation-points', inventory, mind), { json: '{"schema":1,"points":[]}' });
   assert.deepEqual(runtime.calls.at(-1)?.params.expectedTarget, { moduleId: 'qq', hash: version });
   const targets = runtime.calls.map((call: { params: { target?: string } }) => targetName(call.params.target));
-  assert.deepEqual(targets.filter(target => target !== "web.catalog"), ["modules.list", "modules.submit", "modules.list", "modules.source", "modules.describe", "modules.admit", "modules.source", "modules.submit", "modules.submit", "modules.receipt", "modules.receipt", "modules.receipt", "qq.observation-points"]);
+  assert.ok(targets.includes("workspace-local.calls"));
+  assert.deepEqual(targets.filter(target => target !== "web.catalog" && target !== "workspace-local.calls"), ["modules.list", "modules.submit", "modules.list", "modules.source", "modules.describe", "modules.admit", "modules.source", "modules.submit", "modules.submit", "modules.receipt", "modules.receipt", "modules.receipt", "qq.observation-points"]);
   assert.ok(!targets.some((target: string) => target.startsWith("agent.") || target.startsWith("secrets.")));
   await writeFile(join(paths.data, "output-examples.json"), JSON.stringify(outputExamples));
   console.log("author: bounded files, distribution, exact forwarding, caller visibility and unknown receipts passed");

@@ -550,6 +550,8 @@ test("local manifest checks catch common kernel entry/tool/lock mismatches", asy
     { entry: "lib/index.ts" }, { entry: { path: "index.ts" } }, { entry: { path: "index.ts", runtime: "bun --no-install" } },
     { entry: { path: "index.ts", runtime: "bun", args: [12] } },
     { effects: ["network", "network"] }, { effects: ["filesystem"] }, { name: "modules" }, { pages: [] },
+    { scopes: [] }, { admin: "true" }, { uses: null }, { uses: ["modules."] }, { uses: ["*.read"] }, { uses: ["files.*", "files.*"] },
+    { tools: [{ ...original.tools[0], agentCallable: "false" }] },
     { tools: [] }, { tools: [{ ...original.tools[0], output: undefined }] },
     { tools: [{ ...original.tools[0], parameters: { type: "object", additionalProperties: false } }] },
     { tools: [{ ...original.tools[0], visibility: ["provider", "provider"] }] },
@@ -558,7 +560,8 @@ test("local manifest checks catch common kernel entry/tool/lock mismatches", asy
     await files.write(`${path}/module.json`, JSON.stringify({ ...original, ...patch }));
     expect((await validateWorkspace(files, { path, runTests: false })).ok, JSON.stringify(patch)).toBe(false);
   }
-  await files.write(`${path}/module.json`, JSON.stringify({ ...original, entry: { path: "index.ts", runtime: "bun", args: ["--no-install"] }, tests: [] }));
+  await files.write(`${path}/module.json`, JSON.stringify({ ...original, entry: { path: "index.ts", runtime: "bun", args: ["--no-install"] }, tests: [],
+    admin: true, uses: ["modules.list", "files.*", "*"], tools: [{ ...original.tools[0], agentCallable: false }] }));
   expect((await validateWorkspace(files, { path })).ok).toBe(true);
   await files.write(`${path}/pyproject.toml`, "[project]\nname = 'fixture'\n");
   expect((await validateWorkspace(files, { path })).checks).toEqual(expect.arrayContaining([expect.objectContaining({ name: "dependencies", ok: false, detail: "pyproject.toml requires uv.lock in the workspace." })]));
@@ -618,6 +621,19 @@ test("validateWorkspace catches TypeScript contract errors and enforces zero-CSS
   const brokenTs = await validateWorkspace(files, { path, runTests: false });
   expect(brokenTs.ok).toBe(false);
   expect(brokenTs.checks.find(check => check.name === "typecheck")).toMatchObject({ ok: false, detail: expect.stringContaining("TS") });
+
+  const manifestPath = `${path}/module.json`;
+  const manifest = JSON.parse((await files.read(manifestPath)).content);
+  await files.write(manifestPath, JSON.stringify({ ...manifest, uses: ["modules.list"], admin: true }));
+  await files.write(`${path}/index.ts`, 'import { chrona } from "chrona"; export const result = chrona.call("modules.list", { fixture: true });');
+  const routed = await validateWorkspace(files, { path, runTests: false }, { async call(target, args) {
+    if (target === "workspace-local.calls") {
+      expect(args).toEqual({ uses: ["modules.list"], admin: true });
+      return { declaration: 'export interface ChronaCalls { "modules.list": { args: { fixture: true }; output: string } }\n' };
+    }
+    return undefined;
+  } });
+  expect(routed.checks.find(check => check.name === "typecheck")).toMatchObject({ ok: true });
 
   await files.write(`${path}/index.ts`, 'import { on } from "chrona"; on("tool", () => ({ result: {} }));\n');
   await files.write(`${path}/dist/page.js`, 'import { defineChronaPage } from "@chrona/web-ui"; export default defineChronaPage(() => null);\n');

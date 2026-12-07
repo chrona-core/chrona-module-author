@@ -4,17 +4,8 @@
   "entry": "index.ts",
   "content": true,
   "activated": true,
-  "scopes": ["modules:submit"],
-  "uses": [
-    "modules.admit",
-    "modules.list",
-    "modules.describe",
-    "modules.source",
-    "modules.submit",
-    "modules.receipt",
-    "qq.observation-points",
-    "web.catalog"
-  ],
+  "admin": true,
+  "uses": ["modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"],
   "effects": [],
   "data": {
     "schema": 1
@@ -781,6 +772,7 @@
     },
     {
       "name": "submit-admitted",
+      "agentCallable": false,
       "description": "Submit material under an existing exact admission. Returns a durable receipt, or status validation_failed with failed local checks when selected workspace files fail validation. For more diagnostics, call author.validate with path=item.dir, name=item.name, the same material, the returned materialDigest and diagnosticOffset=diagnostics.nextOffset.",
       "visibility": [
         "modules",

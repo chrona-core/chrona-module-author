@@ -7,12 +7,13 @@ import { authorTool, type AuthorContext } from "../workflow";
 
 test("Author publishes only foreground authoring tools for general agent discovery", async () => {
   const manifest = moduleManifestSchema.parse(JSON.parse(await readFile(join(import.meta.dirname, "../module.json"), "utf8")));
-  expect(manifest.uses).toEqual(["modules.admit", "modules.list", "modules.describe", "modules.source", "modules.submit", "modules.receipt", "qq.observation-points", "web.catalog"]);
+  expect(manifest.admin).toBe(true);
+  expect(manifest.uses).toEqual(["modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
   expect(manifest.tools.every(tool => tool.output)).toBe(true);
   expect(manifest.tools.filter(tool => tool.agentTool).map(tool => tool.name).sort())
     .toEqual(["checkout", "receipt", "submit", "template", "validate"]);
   const admitted = manifest.tools.find(tool => tool.name === "submit-admitted")!;
-  expect(admitted).toMatchObject({ visibility: ["modules", "owner"], agentTool: false,
+  expect(admitted).toMatchObject({ visibility: ["modules", "owner"], agentTool: false, agentCallable: false,
     parameters: { required: ["admissionId", "requestKey", "item"] } });
 });
 

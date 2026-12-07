@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { redactSensitiveText } from '../../Chrona/packages/logging/src/redaction-text';
 import type { Locator, Page } from '../../chrona-module-web/node_modules/playwright';
@@ -13,9 +13,10 @@ const root = join(workspace, 'chrona-module-mind/.local-acceptance/generalizatio
 const wire = join(root, 'wire');
 const bun = process.execPath;
 const pi = process.env.CHRONA_TEST_PI ?? 'pi';
-const chrome = process.env.CHRONA_TEST_CHROME ?? '/run/current-system/sw/bin/google-chrome';
-const helper = process.env.CHRONA_PROCESS_HELPER ?? join(workspace, 'Chrona/packages/process/bin/linux-x64/chrona-process-guardian');
-const model = 'krill-ai-codex/gpt-6.2-sol';
+const chrome = process.env.CHRONA_TEST_CHROME;
+const guardian = `chrona-process-guardian${process.platform === 'win32' ? '.exe' : ''}`;
+const helper = process.env.CHRONA_PROCESS_HELPER ?? join(workspace, 'Chrona', 'packages', 'process', 'bin', `${process.platform}-${process.arch}`, guardian);
+const model = process.env.CHRONA_TEST_MODEL ?? 'krill-ai-codex/gpt-6.2-sol';
 const modelToolName = (module: string, tool: string) => `m_${module.replaceAll('-', '_')}_${tool.replaceAll('-', '_')}`;
 const deadline = Date.now() + 27 * 60_000;
 const attempt = new Date().toISOString().replace(/[:.]/g, '-');
@@ -163,9 +164,12 @@ const money = (amount: number) => {
 };
 
 function addedCapabilities(before: Row, after: Row) {
-  return Object.fromEntries(['uses', 'effects', 'scopes', 'secrets'].map(key => [key,
-    (after[key] ?? []).filter((value: unknown) => !(before[key] ?? []).some((old: unknown) => JSON.stringify(old) === JSON.stringify(value))),
-  ]));
+  return {
+    ...Object.fromEntries(['uses', 'effects', 'secrets'].map(key => [key,
+      (after[key] ?? []).filter((value: unknown) => !(before[key] ?? []).some((old: unknown) => JSON.stringify(old) === JSON.stringify(value))),
+    ])),
+    admin: after.admin === true && before.admin !== true,
+  };
 }
 
 function csvExpenses(content: string) {
@@ -297,7 +301,9 @@ async function poll<T>(label: string, read: () => Promise<T>, ready: (value: T) 
 async function main() {
   assert.equal(process.env.CHRONA_LIVE_PI, '1', 'Set CHRONA_LIVE_PI=1 to run the real-Pi acceptance');
   assert.equal(Bun.version, '1.4.4');
-  assert(existsSync(chrome) && existsSync(helper));
+  assert(process.platform !== 'win32', 'This live acceptance test uses a POSIX shell wrapper.');
+  assert(!chrome || existsSync(chrome), 'CHRONA_TEST_CHROME must point to a Chrome executable.');
+  assert(Bun.which(helper), 'Build the Chrona process guardian or set CHRONA_PROCESS_HELPER.');
   mkdirSync(wire, { recursive: true, mode: 0o700 });
   mkdirSync(local, { recursive: true, mode: 0o700 });
   const startedAt = new Date().toISOString();
@@ -321,7 +327,7 @@ async function main() {
   let phase = 'setup';
   try {
     process.env.CHRONA_PROCESS_HELPER = helper;
-    process.env.PATH = `${dirname(bun)}:${process.env.PATH}`;
+    process.env.PATH = [dirname(bun), process.env.PATH].filter(Boolean).join(delimiter);
     process.env.CHRONA_CONFIG_FILE = join(local, 'absent-config.json');
     process.env.HOST = '127.0.0.1';
     delete process.env.CHRONA_PUBLIC_URL;
@@ -513,7 +519,7 @@ async function main() {
       assert(found);
       const { module, approval, version } = found;
       const added = addedCapabilities(previous?.manifest ?? {}, version.manifest as Row);
-      const newPermissions = Object.values(added).some(values => values.length > 0);
+      const newPermissions = added.admin || added.secrets.length > 0;
       const fresh = Boolean(approval && approval.id !== previous?.approval && module.activeHash !== version.hash &&
         (previous ? module.activeHash === previous.hash : module.activeHash === null));
       const evidence = { name, id: module.id, previous: previous?.hash ?? null, preApprovalActiveHash: module.activeHash, hash: version.hash,

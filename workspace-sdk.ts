@@ -323,6 +323,14 @@ export async function writeWorkspaceShims(workspace: string, options: { call?: (
   await writeFile(join(chronaRoot, "globals.d.ts"), WORKSPACE_GLOBALS_DTS, { mode: 0o600 });
   const sdkDir = resolveHostSdkDir();
   if (sdkDir) {
+    const manifestPath = join(workspace, "module.json");
+    let declaration: string | undefined;
+    if (options.call && existsSync(manifestPath)) {
+      const { uses = [], admin = false } = JSON.parse(await readFile(manifestPath, "utf8")) as { uses?: string[]; admin?: boolean };
+      const response = await options.call("workspace-local.calls", { uses, admin }) as { declaration?: unknown } | null;
+      if (typeof response?.declaration !== "string" || !response.declaration.trim()) throw new Error("Workspace call declarations are unavailable.");
+      declaration = response.declaration;
+    }
     const runtimeDir = join(chronaRoot, "chrona-runtime");
     const typesDir = join(chronaRoot, "chrona");
     await mkdir(typesDir, { recursive: true, mode: 0o700 });
@@ -332,8 +340,10 @@ export async function writeWorkspaceShims(workspace: string, options: { call?: (
     });
     await cp(sdkDir, typesDir, {
       recursive: true,
-      filter: src => src === sdkDir || src.endsWith(".d.ts") || src.endsWith("package.json"),
+      filter: src => (declaration === undefined || src !== join(sdkDir, "calls.d.ts")) &&
+        (src === sdkDir || src.endsWith(".d.ts") || src.endsWith("package.json")),
     });
+    if (declaration !== undefined) await writeFile(join(typesDir, "calls.d.ts"), declaration, { mode: 0o600 });
   }
   const webSdk = await resolveWebSdk(options.call);
   if (webSdk) {

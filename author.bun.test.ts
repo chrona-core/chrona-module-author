@@ -10,16 +10,20 @@ import { explainValidation } from "./validate";
 import { createSourceFiles } from "./files";
 import { digest, materialSummary } from "./material";
 
+const workspaceCalls = { declaration: "export interface ChronaCalls {}\n" };
+
 test("template returns a deterministic valid starter without touching files", async () => {
   const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, get files(): never { throw new Error("template must not access files"); }, async call() { throw new Error("template must not make routed calls"); } };
   const output = await authorTool(context, "template", { name: "expenses", description: "Track expenses" }, { kind: "owner" }) as { kind: string; files: { path: string; content: string }[]; next: string[] };
   expect(output.kind).toBe("module-template");
   expect(output.files.map(file => file.path)).toEqual([".gitignore", "module.json", "index.ts", "test.ts"]);
-  expect(JSON.parse(output.files[1]!.content)).toMatchObject({ name: "expenses", entry: "index.ts", tests: ["test.ts"] });
+  expect(JSON.parse(output.files[1]!.content)).toMatchObject({ name: "expenses", entry: "index.ts", uses: [], tests: ["test.ts"] });
   expect(output.next[0]).toContain("bun test.ts");
   expect(output.next[1]).toContain('dir: "sources/expenses"');
   expect(output.next[1]).toContain("from: <absolute workspace directory>");
   expect(output.next.join(" ")).toContain("Omit root additionalProperties and minLength/maxLength/pattern/default.");
+  expect(output.next.join(" ")).toContain('"<module>.<tool>", "<module>.*" or "*"');
+  expect(output.next.join(" ")).toContain("agentCallable: false");
   expect(output.next.join(" ")).toContain("Omit the declaration when there are no points.");
   await expect(authorTool(context, "template", { name: "read_later", description: "A reading list" }, { kind: "owner" }))
     .rejects.toThrow("Use a lowercase application name like read-later");
@@ -55,7 +59,11 @@ test("page template writes the same bytes to a new workspace and returns paths o
   try {
     const content = join(root, "private"), to = join(root, "application");
     await mkdir(content);
-    const context = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files: createSourceFiles(content), async call(target: string) {
+    const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files: createSourceFiles(content), async call(target, args) {
+      if (target === "workspace-local.calls") {
+        expect(args).toEqual({ uses: ["web.page-set"], admin: false });
+        return workspaceCalls;
+      }
       if (target === "web.catalog") return { runtime: "react" };
       throw new Error(`unexpected call: ${target}`);
     } };
@@ -68,6 +76,7 @@ test("page template writes the same bytes to a new workspace and returns paths o
     expect(await readFile(join(to, "bunfig.toml"), "utf8")).toContain(".chrona/preload.ts");
     expect(await readFile(join(to, "tsconfig.json"), "utf8")).toContain("@chrona/web-ui");
     expect(await readFile(join(to, ".chrona/web-ui/build-page.js"), "utf8")).toContain("buildChronaPage");
+    expect(await readFile(join(to, ".chrona/chrona/calls.d.ts"), "utf8")).toBe(workspaceCalls.declaration);
     await expect(authorTool(context, "template", { ...input, to }, { kind: "owner" })).rejects.toThrow();
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -89,6 +98,7 @@ test("[AUTHOR-014] direct submit validates before publication and retries with t
     const receipt = { receiptId: "fixed-receipt", state: "submitted" };
     let lookup: (() => unknown) | undefined;
     const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files: createSourceFiles(content), async call(target, args, options) {
+      if (target === "workspace-local.calls") return workspaceCalls;
       if (target === "web.catalog") return { runtime: "react" };
       calls.push({ target, args, key: options?.key });
       if (target === "modules.list") return { items: [] };
@@ -204,6 +214,7 @@ test("[AUTHOR-014] direct submit installs locked JSX types before checking a pag
     expect(locked.exitCode).toBe(0);
     const receipt = { receiptId: "page-receipt", state: "submitted" };
     const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files: createSourceFiles(content), async call(target) {
+      if (target === "workspace-local.calls") return workspaceCalls;
       if (target === "web.catalog") return { runtime: "react" };
       if (target === "modules.list") return { items: [] };
       if (target === "modules.submit") return receipt;
@@ -228,6 +239,7 @@ test("[AUTHOR-014] submit-admitted rejects unsupported nested parameter keywords
     const dir = "sources/folders";
     let submissions = 0;
     const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files, async call(target) {
+      if (target === "workspace-local.calls") return workspaceCalls;
       if (target === "web.catalog") return { runtime: "react" };
       if (target !== "modules.submit") throw new Error(`Unexpected call: ${target}`);
       submissions++;
@@ -279,6 +291,7 @@ test("[AUTHOR-014] submit-admitted rejects invalid output schemas before publica
     const calls: { tool: string; key?: string }[] = [];
     const files = createSourceFiles(content);
     const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files, async call(tool, _args, options) {
+      if (tool === "workspace-local.calls") return workspaceCalls;
       if (tool === "web.catalog") return { runtime: "react" };
       calls.push({ tool, key: options?.key });
       if (tool !== "modules.submit") throw new Error(`Unexpected call: ${tool}`);
@@ -334,6 +347,7 @@ test("[AUTHOR-014] direct submit pins new, active and registered targets", async
     for (const activeHash of [undefined, null, "a".repeat(64)]) {
       const calls: { target: string; args: unknown; options: unknown }[] = [];
       const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files, async call(target, args, options) {
+        if (target === "workspace-local.calls") return workspaceCalls;
         if (target === "web.catalog") return { runtime: "react" };
         calls.push({ target, args, options });
         return target === "modules.list" ? { items: activeHash === undefined ? [] : [{ name: "mail", id: "mail-id", activeHash }] } : { receiptId: "receipt" };
@@ -365,7 +379,7 @@ test("ordinary author material workflow passes the offline SDK author harness", 
       to: { type: "string", description: expect.stringContaining("sources/mail-review") },
       workspace: { type: "string", description: expect.stringContaining("Optional new absolute host workspace") },
     } });
-    expect(manifest.uses).toEqual(["modules.admit", "modules.list", "modules.describe", "modules.source", "modules.submit", "modules.receipt", "qq.observation-points", "web.catalog"]);
+    expect(manifest.uses).toEqual(["modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
     for (const tool of manifest.tools) expect(tool.visibility).toEqual(["write", "read", "list", "submit-admitted"].includes(tool.name) ? ["modules", "owner"] : tool.name === 'observation-points' ? ['modules'] : ['owner']);
     const sandbox = createScriptSandbox({ dataDir, executionMode: "trusted-local" });
     const contentDir = join(dataDir, "content"), moduleData = join(dataDir, "module-data");
