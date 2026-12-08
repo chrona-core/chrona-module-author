@@ -17,6 +17,7 @@
     "plan.ts",
     "publish.ts",
     "README.md",
+    "self-validation.d.ts",
     "template.ts",
     "templates/page/.gitignore",
     "templates/page/AGENTS.md",

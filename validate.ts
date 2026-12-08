@@ -253,7 +253,7 @@ export function checkMaterial(
       throw new Error("effects must be an array of unique supported effects (network), or [].");
     }
     const tools = manifest.tools ?? [];
-    if (!Array.isArray(tools) || tools.length > 30) throw new Error("tools must be an array of at most 30 tools.");
+    if (!Array.isArray(tools) || tools.length > 64) throw new Error("tools must be an array of at most 64 tools.");
     if (!tools.length && manifest.keepAlive !== true) throw new Error("A module needs a tool or keepAlive: true.");
     const seen = new Set<string>();
     for (const tool of tools) {
@@ -488,7 +488,7 @@ async function runSnapshotChecks(
       child.stdout.on("data", append); child.stderr.on("data", append);
       const exited = new Promise<number | null>((resolve, reject) => {
         child.once("error", reject);
-        child.once("exit", code => resolve(code));
+        child.once("exit", (code: number | null) => resolve(code));
       });
       const drained = Promise.all([child.stdout, child.stderr].map(stream => new Promise<void>(resolve => stream.once("close", resolve))));
       try {

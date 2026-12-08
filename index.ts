@@ -1,3 +1,4 @@
+/// <reference path="./self-validation.d.ts" />
 import { applicationCall, chrona, ModelError, on } from "chrona";
 import { AuthorError } from "./contracts";
 import { createSourceFiles } from "./files";

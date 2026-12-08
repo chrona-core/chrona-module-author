@@ -336,11 +336,11 @@ export async function writeWorkspaceShims(workspace: string, options: { call?: (
     await mkdir(typesDir, { recursive: true, mode: 0o700 });
     await cp(sdkDir, runtimeDir, {
       recursive: true,
-      filter: src => !src.includes(`${sep}typecheck`) && !src.endsWith(".bun.test.ts") && !src.endsWith(".d.ts"),
+      filter: (src: string) => !src.includes(`${sep}typecheck`) && !src.endsWith(".bun.test.ts") && !src.endsWith(".d.ts"),
     });
     await cp(sdkDir, typesDir, {
       recursive: true,
-      filter: src => (declaration === undefined || src !== join(sdkDir, "calls.d.ts")) &&
+      filter: (src: string) => (declaration === undefined || src !== join(sdkDir, "calls.d.ts")) &&
         (src === sdkDir || src.endsWith(".d.ts") || src.endsWith("package.json")),
     });
     if (declaration !== undefined) await writeFile(join(typesDir, "calls.d.ts"), declaration, { mode: 0o600 });
