@@ -5,8 +5,12 @@ export class AuthorError extends Error {
 export const fail = (message: string): never => { throw new AuthorError("invalid", message); };
 export type Intent = { changes: string[]; preserves: string[] };
 export type Target = { name: string; moduleId: string | null; expectedActiveHash: string | null };
-export type Submit = { admissionId: string; requestKey: string; item: { name: string; dir: string; intent: Intent; materialDigest?: string } };
+type SubmissionItem = { name: string; dir: string; intent: Intent };
+export type MaterialItem = SubmissionItem & { materialDigest?: string };
+export type GitItem = SubmissionItem & { commit: string };
+export type Submit = { admissionId: string; requestKey: string; item: MaterialItem | GitItem };
 export type Source = { admissionId: string; moduleId: string; hash: string; to: string };
+export type GitSourceSeed = { dir: string; commit: string };
 export type Receipt = { receiptId: string } | { requestKey: string } | { admissionId: string; requestKey: string };
 export type Provenance = { kind: "local"; label: string } | { kind: "kernel-source"; moduleId: string; hash: string; materialDigest: string };
 export type Stage = { name: string; from: string; to: string; provenance: Provenance };
@@ -36,6 +40,10 @@ export function hash(value: unknown): string {
   const result = text(value, 64);
   if (!/^[a-f0-9]{64}$/.test(result)) return fail("Expected an immutable version hash.");
   return result;
+}
+function gitCommit(value: unknown): string {
+  if (typeof value !== "string" || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value)) return fail("Expected a full lowercase Git commit ID.");
+  return value;
 }
 export function intent(value: unknown): Intent {
   const row = object(value, ["changes", "preserves"], ["changes"]);
@@ -71,21 +79,36 @@ export function parseSubmit(value: unknown): Submit {
   const row = object(value, ["admissionId", "requestKey", "item"]);
   return { admissionId: text(row.admissionId), requestKey: text(row.requestKey), item: parseSubmitItem(row.item) };
 }
-function parseSubmitItem(value: unknown): Submit["item"] {
-  const item = object(value, ["name", "dir", "intent", "materialDigest"], ["name", "dir", "intent"]);
-  return { name: name(item.name), dir: submitDir(item.dir), intent: intent(item.intent),
+function gitDirectory(value: unknown): string {
+  const dir = text(value, 4096);
+  return dir.startsWith("/") ? dir : submitDir(dir);
+}
+function parseSubmitItem(value: unknown, staged = true): Submit["item"] {
+  const item = object(value, ["name", "dir", "intent", "commit", ...(staged ? ["materialDigest"] : [])], ["name", "dir", "intent"]);
+  const common = { name: name(item.name), intent: intent(item.intent) };
+  if (item.commit !== undefined) {
+    if (item.materialDigest !== undefined) return fail("Use a Git commit or a material digest.");
+    return { ...common, dir: gitDirectory(item.dir), commit: gitCommit(item.commit) };
+  }
+  return { ...common, dir: staged ? submitDir(item.dir) : sourceDir(item.dir),
     ...(item.materialDigest === undefined ? {} : { materialDigest: hash(item.materialDigest) }) };
 }
-export function parseWorkspaceSubmitItem(value: unknown): Omit<Submit["item"], "materialDigest"> {
-  const item = object(value, ["name", "dir", "intent"]);
-  return { name: name(item.name), dir: sourceDir(item.dir), intent: intent(item.intent) };
+export function parseWorkspaceSubmitItem(value: unknown): Submit["item"] {
+  return parseSubmitItem(value, false);
 }
 export function parseCheckout(row: Record<string, unknown>): Omit<Source, "admissionId"> {
-  return { moduleId: text(row.moduleId), hash: hash(row.hash), to: sourceDir(row.to) };
+  return { moduleId: text(row.moduleId), hash: hash(row.hash), to: row.to === "git" ? "git" : sourceDir(row.to) };
 }
 export function parseSource(value: unknown): Source {
   const row = object(value, ["admissionId", "moduleId", "hash", "to"]);
-  return { admissionId: text(row.admissionId), ...parseCheckout(row) };
+  return { admissionId: text(row.admissionId), moduleId: text(row.moduleId), hash: hash(row.hash), to: sourceDir(row.to) };
+}
+export function parseGitSource(row: Record<string, unknown>): Omit<Source, "to"> & { format: "git"; seed?: GitSourceSeed } {
+  const input = object(row, ["admissionId", "moduleId", "hash", "format", "seed"], ["admissionId", "moduleId", "hash", "format"]);
+  const source = { admissionId: text(input.admissionId), moduleId: text(input.moduleId), hash: hash(input.hash), format: "git" as const };
+  if (input.seed === undefined) return source;
+  const seed = object(input.seed, ["dir", "commit"]);
+  return { ...source, seed: { dir: gitDirectory(seed.dir), commit: gitCommit(seed.commit) } };
 }
 export function parseReceipt(value: unknown): Receipt {
   if (value && typeof value === "object" && "receiptId" in value) {

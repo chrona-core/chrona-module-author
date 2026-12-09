@@ -1,6 +1,8 @@
 # Author 通用版本材料与运行产物
 
-> 当前状态：Coding 与 coding-web 已退役，包含旧 work-v2；当前 Chat 独立拥有会话与执行记录。本文的 Coding/Editor 接口、源码路径、验收和部署描述仅作历史记录，不是现行接入指引。详见[Coding 退役说明](coding-retirement.md)。
+现行 Git 安装以提交固定源码和构建输入，由内核保留历史。需要时可从该提交重新构建运行产物。现行 Git 和旧材料的工具操作见 [Author 开发流程](../README.md#current-conversation-git-workflow)。构建与回滚细节见 [SDK 构建合同](../../Chrona/packages/app-sdk/build-contract.md)。
+
+> 以下保留旧材料工作流、发布记录和验收背景。Coding 与 coding-web 已退役，包含旧 work-v2。当前 Chat 独立拥有会话与执行记录。详见 [Coding 退役说明](coding-retirement.md)。
 
 
 ## 开发与材料交接

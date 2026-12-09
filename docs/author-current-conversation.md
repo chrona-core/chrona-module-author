@@ -1,8 +1,10 @@
 # 当前对话 Agent 创作与固定材料提交
 
-当前 Agent 在已有 Run 的工作区实现、构建和测试。新建可用 `author.template`，升级用 `author.checkout` 指定应用 ID、活动版本、`to` 和可选的 `workspace`，检出精确基线。已登记但没有活动版本时，使用手头的工作区源码。
+当前 Agent 在已有 Run 中实现、构建和测试。新建可用 `author.template`。已有应用可用 `author.checkout({moduleId,hash,to:"git"})` 打开持久仓库，使用精确活动 hash 和返回的 `sourceCommit` 核对基线。已有材料也可用原 `to: "sources/<workspace>"` 和可选 `workspace` 导出。已登记但没有活动版本时，使用手头的工作区源码。
 
-运行对应的构建与 `bun test.ts`，然后调用 `author.submit`，传入 `{item,material,requestKey?}`。在 `item.intent` 写明本次改动和需要保留的行为。`PLAN.md` 可选，选入时只需非空 UTF-8 文本。有观察点时选入 `observation-declarations.json`，Author 生成或核对 `observation-points.json` 制品及摘要。没有点时可省略观察声明。页面的本地预览和截图可用于调试。
+使用 Git 交付时，选定完整的小写提交 ID，在 `author.submit` 的 `item.commit` 传入，省略 `material`。如果提交已在内核应用仓库，`item.dir` 可用 `sources/<app>`。从自选目录导入时，用 Git checkout 或 bare repo 的绝对路径作为 `item.dir`。保留原请求键、回执、`member.sourceCommit` 和 `member.hash`。后续核对活动版本使用 `activeHash`，按历史提交回滚使用内核 `modules.rollback`。 [Git 操作说明](../README.md#current-conversation-git-workflow)
+
+使用材料交付时，运行对应的构建与 `bun test.ts`，然后调用 `author.submit`，传入 `{item,material,requestKey?}`。在 `item.intent` 写明本次改动和需要保留的行为。`PLAN.md` 可选，选入时只需非空 UTF-8 文本。有观察点时选入 `observation-declarations.json`，Author 生成或核对 `observation-points.json` 制品及摘要。没有点时可省略观察声明。页面的本地预览和截图可用于调试。
 
 Author 在发布选定文件前核对材料，解析目标及活动基线，并向内核提交精确摘要。内核核对真实调用方、目标与材料摘要，写入并返回唯一回执。内核异步检查，首次启用、新增权限或凭据、升级数据 schema 时生成审批。符合条件的已有应用更新自动激活。Agent 可以在报告回执后结束本轮。Mind 可用 `author.stage` 冻结审查包，由协调器按原 Run 的暂存证明调用 `author.submit-admitted({admissionId,requestKey,item})`。遇到未知结果，用原 `requestKey` 查询 `author.receipt`。实际业务测试、审批和激活分别核对。
 

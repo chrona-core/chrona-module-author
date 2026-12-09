@@ -5,7 +5,7 @@
 - **模块 / 子系统**：`author`
 - **仓库位置**：`chrona-module-author`
 - **ID 前缀**：`AUTHOR`
-- **最近核对**：2026-12-06
+- **最近核对**：2026-12-09
 
 `tested` 表示已有对应自动化断言。`verified` 表示已按要求完成真实环境验证。测试路径相对本仓。
 
@@ -36,6 +36,8 @@
 | AUTHOR-018 | 已导入版本材料需要保存或传输 | 导入、暂存、导出并核对摘要 | 文件清单精确绑定内容、字节长度和可执行属性；同目标并发发布只有一个完整成功者；新材料记录包含构建输入 | 源码总预算含记录为 2 MiB，单制品 64 MiB、制品总 256 MiB；超限或名单/版本漂移不发布新快照 | `Unit` `material-summary.bun.test.ts` — `material hash uses the exact path, size, bytes and executable mode`；`material.bun.test.ts` — `concurrent publication has exactly one complete winner and cleans only its own temps`、`64 MiB binary limit is supported, larger sparse files fail without publication`、`source budget reserves the material record before any import is published` | `tested` |
 | AUTHOR-019 | 经宿主路由的调用方请求 Author 能力 | 调用公开工具 | manifest 中 `write/read/list` 对 owner、modules 可见，`observation-points` 对 modules 可见（限 Mind），其他工具对 owner 可见；普通应用错误映射为 SDK 支持的错误码 | 未授权调用拒绝；文件缺失 `not_found`、不安全材料 `invalid`、I/O 失败 `failed`、冲突 `conflict`、超限 `too_large`；通用 I/O 失败原因目前可能归并，详细结构化日志存在缺口 | `Integration` `integration/author-runtime.bun.test.ts` — `fresh Author returns bounded missing-source errors through the production native SDK route`；`author.bun.test.ts` — `ordinary author material workflow passes the offline SDK author harness` | `tested` |
 | AUTHOR-020 | 旧版要求交付计划包含架构章节及 Mermaid 图 | 核对计划 | 该格式门槛已废弃。可选计划的现行行为见 `AUTHOR-010` | 无 | 历史条目 | `deprecated` |
+| AUTHOR-021 | owner 持有应用 ID 和活动版本 hash，或协调器持有精确源码准入 | `author.checkout` 传入 `to: "git"`，或 `author.source` 传入 `input.format: "git"` | 返回内核持久工作区 `repository`、`sourceCommit`、`materialDigest` 和已核实的 `upstream`（如有）。Agent 可在仓库中使用普通 Git 命令。存量材料可由内核建立本地基线，或用 `source` 的 `seed: {dir,commit}` 接入经核实的历史。`seed.dir` 可指定本地 Git 目录 | 精确版本和准入由内核核对。工作区分支及未提交修改保留；缺失的旧源码或不匹配的历史报错。原材料导出方式继续可用 | `Manual` 隔离 SDK 验收覆盖持久工作区与 bare repo 历史接入。缺少自动化 Git 路由用例 | `implemented` |
+| AUTHOR-022 | 已选定完整的小写 Git 提交 ID，提交已在应用仓库内或在 Agent 自选的本地 Git checkout 或 bare repo 中 | `author.submit` 或 `author.submit-admitted` 带 `item.commit` | `item.dir` 使用相对内容目录，或使用自选 Git 目录的绝对路径来导入提交。内核保留提交并返回原回执，`member.sourceCommit` 标识 Git 提交，`member.hash` 固定应用版本。`submit` 可按已有 `wait` 选项查看同一回执 | 拒绝混用 `commit`、`material` 和 `materialDigest`，以及非法提交 ID 或工作区路径。未提交修改不进入候选。未知结果按原请求键查询。安装、权限和数据检查由内核执行；可通过内核的 `modules.rollback` 按历史提交回滚 | `Manual` 隔离 SDK 验收覆盖外部脏 checkout、持久仓库、审批、原回执和准入重放。缺少自动化 Git 路由用例 | `implemented` |
 
 `diagnostics.items` 包含 `file,line,column,code,message`。文件路径相对于材料根，行列从 1 开始，缺失位置用 `null`。每页最多 8 项，序列化条目预算为 12 KiB。消息超过 1024 个 UTF-16 单元时返回截取的文本和 `messageTruncated: true`。`total` 是总项数，`shown` 是本页项数，`omitted` 是本页未展示的项数（含先前页）。`nextOffset` 为 `null` 时已无后续页。
 
@@ -46,7 +48,7 @@
 - `AUTHOR-009`、`AUTHOR-018`：暂存和导出材料与精确摘要一致，已占用的包目标不会被替换。原目录的显式覆盖由独立导入或导出工具处理。
 - `AUTHOR-013` 至 `AUTHOR-015`：可从工作区一步提交，也可先准备固定请求再提交。回执由内核给出。未知时保留原请求并按原请求查询。
 - `AUTHOR-003`、`AUTHOR-019`：创作指导和本地材料不授予新调用身份或执行权限。
-- **关联全局不变量**：[系统不变量](../../Chrona/docs/specs/invariants.md)中的 `INV-002`、`INV-003`、`INV-010`、`INV-022`。
+- **关联全局不变量**：[系统不变量](../../Chrona/docs/specs/invariants.md)中的 `INV-002`、`INV-003`、`INV-010`、`INV-022`。Git 工作流关联 `KERNEL-194`–`KERNEL-198` 和 `JOURNEY-018`。
 - **验证缺口**。尚未重新运行 real-Pi 对话审计。读取和写入的 2 MiB 实现上限与 manifest 64 KiB 文案存在差异。`checkout` 版本变动和额外工作目录、`observation-points` 下游超时、回执未知或错误路径与隐藏 I/O 原因的结构化日志缺专项验证。
 
 ## 5. 变更记录（仅记录行为级变更）
@@ -55,3 +57,4 @@
 | :--- | :--- | :--- |
 | 2026-12-05 | AUTHOR-001 至 AUTHOR-020 | 初版建立，静态核对源码及现有测试 |
 | 2026-12-06 | AUTHOR-001、AUTHOR-003、AUTHOR-009、AUTHOR-010、AUTHOR-013、AUTHOR-014、AUTHOR-020 | 支持工作区一步提交与同目录修正重试，简化计划与观察声明，页面预览改为可选调试 |
+| 2026-12-09 | AUTHOR-021、AUTHOR-022 | 打开持久 Git 工作区，导入旧 Git 历史和提交选定的 Git commit，沿用精确回执 |

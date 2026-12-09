@@ -1,4 +1,4 @@
-import { AuthorError, hash, name, integer, limitInputBytes, structuredInput, object, parseCheckout, parseReceipt, parseSource, parseStage, parseSubmit, parseWorkspaceSubmitItem, parseTemplate, parseValidate, text, type Submit, type Target } from "./contracts";
+import { AuthorError, hash, name, integer, limitInputBytes, structuredInput, object, parseCheckout, parseGitSource, parseReceipt, parseSource, parseStage, parseSubmit, parseWorkspaceSubmitItem, parseTemplate, parseValidate, text, type MaterialItem, type Target } from "./contracts";
 import { stagePackage } from "./distribution";
 import type { SourceFiles } from "./files";
 import { MATERIAL_LIMITS, SOURCE_LIMITS, digest, parseExport, parseImport } from "./material";
@@ -36,7 +36,7 @@ class SubmissionValidationError extends AuthorError {
     super("invalid", "Local material validation failed.");
   }
 }
-async function importSubmission(context: AuthorContext, item: Submit["item"], material: unknown) {
+async function importSubmission(context: AuthorContext, item: MaterialItem, material: unknown) {
   try {
     return await context.files.import(parseAuthoringMaterial(material, item.dir), async files => {
       const validation = await validateSnapshot(files, { path: item.dir, runTests: false }, {
@@ -149,12 +149,14 @@ export async function authorTool(context: AuthorContext, id: string, args: Recor
     case "checkout": {
       const { workspace, ...fields } = object(args, ["moduleId", "hash", "to", "workspace"], ["moduleId", "hash", "to"]);
       const input = parseCheckout(fields);
+      if (input.to === "git" && workspace !== undefined) throw new AuthorError("invalid", "Omit workspace to open Git, or set to to sources/<workspace> for material export.");
       const destination = workspace === undefined ? undefined : parseExport({ path: input.to, to: workspace });
       const current = object(await context.call("modules.describe", { moduleId: input.moduleId }),
         ["id", "name", "description", "activeHash", "status"], ["id", "name", "activeHash"]);
       if (current.id !== input.moduleId || current.activeHash !== input.hash) throw new AuthorError("conflict", "The requested source version is no longer active.");
       const target = { name: name(current.name), moduleId: input.moduleId, expectedActiveHash: input.hash };
       const { admissionId } = await admit(context, digest(JSON.stringify(["checkout", target, input.to])), target);
+      if (input.to === "git") return context.call("modules.source", { format: "git", moduleId: input.moduleId, hash: input.hash, admissionId });
       const baseline = await context.call("modules.source", { ...input, admissionId });
       if (!destination) return baseline;
       if (!baseline || typeof baseline !== "object" || !("materialDigest" in baseline) || typeof baseline.materialDigest !== "string") {
@@ -165,10 +167,23 @@ export async function authorTool(context: AuthorContext, id: string, args: Recor
       return { ...baseline, workspace: exported.to };
     }
     case "source": {
-      const { workspace, requestKey, name: targetName, ...fields } = object(structuredInput(args), ["admissionId", "moduleId", "hash", "to", "workspace", "requestKey", "name"], ["moduleId", "hash", "to"]);
-      const input = parseSource({ ...fields, admissionId: fields.admissionId === "" ? "pending" : fields.admissionId ?? "pending" });
-      const admission = fields.admissionId === undefined || fields.admissionId === "" ? await admit(context, text(requestKey), { name: name(targetName), moduleId: input.moduleId, expectedActiveHash: hash(input.hash) }) : undefined;
+      const { workspace, requestKey, name: targetName, ...fields } = object(structuredInput(args), ["admissionId", "moduleId", "hash", "to", "workspace", "requestKey", "name", "format", "seed"], ["moduleId", "hash"]);
+      const hasAdmission = fields.admissionId !== undefined && fields.admissionId !== "";
+      const source = { ...fields, admissionId: hasAdmission ? fields.admissionId : "pending" };
+      const input = fields.format === "git" ? parseGitSource(source) : parseSource(source);
+      if ("format" in input && workspace !== undefined) throw new AuthorError("invalid", "Open the returned Git repository or use a material export to copy to a workspace.");
+      const admission = hasAdmission ? undefined : await admit(context, text(requestKey), { name: name(targetName), moduleId: input.moduleId, expectedActiveHash: input.hash });
       if (admission) input.admissionId = admission.admissionId;
+      if ("format" in input) {
+        const { seed, ...request } = input;
+        const baseline = seed ? await context.files.withGitImport(seed, request.admissionId, dir => context.call("modules.source", { ...request, seed: { ...seed, dir } }))
+          : await context.call("modules.source", request);
+        if (!admission) return baseline;
+        if (!baseline || typeof baseline !== "object" || !("repository" in baseline) || typeof baseline.repository !== "string") {
+          throw new AuthorError("failed", "Admitted source did not return a Git repository.");
+        }
+        return { ...baseline, admissionId: admission.admissionId, admission };
+      }
       const destination = workspace === undefined ? undefined : parseExport({ path: input.to, to: workspace });
       const baseline = await context.call("modules.source", input);
       if (!destination && !admission) return baseline;
@@ -181,11 +196,17 @@ export async function authorTool(context: AuthorContext, id: string, args: Recor
     }
     case "submit": {
       limitInputBytes(args, MATERIAL_LIMITS.recordBytes);
-      const { item: rawItem, material, requestKey, wait } = object(args, ["item", "material", "requestKey", "wait"], ["item", "material"]);
+      const { item: rawItem, material, requestKey, wait } = object(args, ["item", "material", "requestKey", "wait"], ["item"]);
       const seconds = integer(wait, 0, 60);
       const item = parseWorkspaceSubmitItem(rawItem);
       const explicitKey = requestKey === undefined ? undefined : text(requestKey);
+      if ("commit" in item ? material !== undefined : material === undefined) throw new AuthorError("invalid", "Supply item.commit for Git or material for selected workspace files.");
       const target = await submissionTarget(context, item.name);
+      if ("commit" in item) {
+        const key = explicitKey ?? digest(JSON.stringify([target, item.commit, item.dir]));
+        const receipt = await context.files.withGitImport(item, key, dir => context.call("modules.submit", { target, item: { ...item, dir } }, { key }));
+        return seconds ? waitForReceipt(context, receipt, seconds, deadlineAt) : receipt;
+      }
       const imported = await importSubmission(context, item, material);
       if ("status" in imported) return imported;
       const { materialDigest } = imported;
@@ -197,10 +218,15 @@ export async function authorTool(context: AuthorContext, id: string, args: Recor
       limitInputBytes(args, MATERIAL_LIMITS.recordBytes);
       const { material, ...fields } = object(args, ["admissionId", "requestKey", "item", "material"], ["admissionId", "requestKey", "item"]);
       const { requestKey, ...request } = parseSubmit(fields);
+      const { item } = request;
+      if ("commit" in item) {
+        if (material !== undefined) throw new AuthorError("invalid", "Omit material when submitting a Git commit.");
+        return context.files.withGitImport(item, requestKey, dir => context.call("modules.submit", { ...request, item: { ...item, dir } }, { key: requestKey }));
+      }
       if (material !== undefined) {
-        const imported = await importSubmission(context, request.item, material);
+        const imported = await importSubmission(context, item, material);
         if ("status" in imported) return imported;
-        request.item.materialDigest = imported.materialDigest;
+        item.materialDigest = imported.materialDigest;
       }
       return context.call("modules.submit", request, { key: requestKey });
     }

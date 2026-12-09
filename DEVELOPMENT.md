@@ -8,4 +8,4 @@
 
 当前材料接口使用单应用 `target`/`item`/`member`，没有成组提交。应用业务测试与上下游类型检查由当前 Agent/Author 在应用工作区组织，内核负责受控安装。`integration/module-policy-author.bun.test.ts` 只检查 Author 自己的合同，不再枚举其他应用或调用内核业务测试/typecheck。旧 `author-conversation-submission` 与 `author-material-roundtrip` 集成测试依赖已退役的成组发布、内核业务测试调度和 ExecutionAttempt，因此删除；文件/二进制往返、模式与摘要、未知回执、权限和原 key 重放仍在 Author 自有测试源码中覆盖。HTTP/SDK 权限及共享 digest 格式检查仍在 `integration/`。
 
-Git checkout/worktree 由当前 Agent 在自己的开发目录使用原生 Git 准备，复用 import/export 与验收工作表记录目录、真实检查和材料 digest；没有迁入 `packages/git-workspaces` 或重建项目数据库。主仓合同、SDK/工具目录及固定发行资源由各自流程管理。
+`author.checkout({moduleId,hash,to:"git"})` 打开内核的持久应用仓库。当前 Agent 可在该仓库用原生 Git 开发，也可在自选目录开发，并通过 `author.submit` 的 `item.dir` 绝对路径导入选定 `item.commit`。Author 只暂时转运提交及其可达对象，内核持久保存并安装指定提交。旧版材料继续通过 import/export 和固定摘要交付。Git 工作流记录实际检查、原请求键、回执、`sourceCommit` 和应用版本 hash。主仓合同、SDK/工具目录及固定发行资源由各自流程管理。

@@ -2,7 +2,8 @@ import { constants, type BigIntStats } from "node:fs";
 import { lstat, mkdir, open, realpath, rename, unlink, opendir, rm, type FileHandle } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, resolve, sep } from "node:path";
-import { AuthorError, fail, relative, sourceDir, submitDir } from "./contracts";
+import { AuthorError, fail, relative, sourceDir, submitDir, type GitSourceSeed } from "./contracts";
+import { importGitCommit } from "./git-import";
 import { digest, MATERIAL_LIMITS, MATERIAL_RECORD, parseMaterialRecord, SOURCE_LIMITS, validateMaterial, materialSummary, type ImportMaterial, type MaterialRecord, type MaterialFile, workspaceDirectory } from "./material";
 import { buildObservationInventory, OBSERVATION_DECLARATIONS, OBSERVATION_INVENTORY } from "./observation";
 import { checkDeliveryPlan, PLAN_FILE } from "./plan";
@@ -174,6 +175,7 @@ async function publish(scope: Scope, parent: FileHandle, target: string, write: 
     }
     publishDirectory(parent, temporary, target);
     published = true;
+    return own;
   } finally {
     if (!published) {
       const now = await lstat(path, { bigint: true }).catch(() => undefined);
@@ -275,7 +277,54 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
     if (privatePaths.some(privatePath => overlaps(path, privatePath))) return fail("Workspace must be separate from private application storage.");
   }
   const scope = <T>(action: (scope: Scope, root: FileHandle) => Promise<T>) => io(async scope => action(scope, await absoluteDirectory(scope, root)));
+  const activeGitImports = new Set<string>();
   return {
+    async withGitImport<T>(input: GitSourceSeed, key: string, consume: (dir: string) => Promise<T>): Promise<T> {
+      if (!input.dir.startsWith("/")) return consume(input.dir);
+      const from = workspaceDirectory(input.dir);
+      external(from);
+      // Keep the routed arguments stable and prevent another call from cleaning up a live transfer.
+      const target = digest(JSON.stringify([key, from, input.commit]));
+      if (activeGitImports.has(target)) throw new AuthorError("conflict", "This Git import is already in progress. Check the original receipt for a submission.");
+      activeGitImports.add(target);
+      let staged: BigIntStats | undefined;
+      try {
+        staged = await scope(async (scope, root) => {
+          const parent = await directory(scope, root, ["git-imports"], true);
+          const existing = await lstat(child(parent, target), { bigint: true }).catch(error => {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          });
+          // A completed transfer can survive an interrupted Author call. The kernel still verifies the commit.
+          if (existing) {
+            if (!existing.isDirectory()) throw new AuthorError("unsafe_source", "Invalid Git import directory.");
+            return existing;
+          }
+          await absoluteDirectory(scope, from);
+          return publish(scope, parent, target, async temporary => {
+            const repository = await realpath(`/proc/self/fd/${temporary.fd}`);
+            await importGitCommit(repository, from, input.commit);
+          });
+        });
+        return await consume(`git-imports/${target}`);
+      } finally {
+        if (staged) {
+          const { ino, dev } = staged;
+          await scope(async (scope, root) => {
+            const parent = await directory(scope, root, ["git-imports"]);
+            const path = child(parent, target);
+            const current = await lstat(path, { bigint: true });
+            if (current.isDirectory() && current.ino === ino && current.dev === dev) {
+              const discarded = child(parent, `.author-git-cleanup-${randomUUID()}`);
+              await rename(path, discarded);
+              await rm(discarded, { recursive: true });
+            }
+          }).catch(error => {
+            console.error(JSON.stringify({ component: "author", event: "git.import_cleanup_failed", error: String(error) }));
+          });
+        }
+        activeGitImports.delete(target);
+      }
+    },
     async workspacePath(path: string): Promise<string> {
       const parts = submitDir(path).split("/");
       return scope(async (scope, rootHandle) => {

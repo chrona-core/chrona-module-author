@@ -1,6 +1,6 @@
 {
   "name": "author",
-  "description": "Ordinary source and binary material transport. Guides the current Agent, imports explicit workspace files, exports complete versions, stages material and forwards stable kernel receipts.",
+  "description": "Guides the current Agent, opens app Git workspaces, imports exact commits or selected material, exports complete material versions, and forwards kernel receipts.",
   "entry": "index.ts",
   "content": true,
   "activated": true,
@@ -486,7 +486,7 @@
     {
       "name": "source",
       "agentTool": false,
-      "description": "Provide name, moduleId, hash and requestKey to admit and export an exact active version into an empty own sources/<workspace>. Set workspace to a new absolute build directory to copy that exact baseline there in the same call. When editing a Web page, follow the active Web catalog.",
+      "description": "Open the exact admitted baseline with format: git, or export its material to a new sources/<workspace>. Supply admissionId or provide name and requestKey to request admission. Use seed for verified legacy Git history. Material export optionally copies to a new absolute workspace.",
       "visibility": [
         "owner"
       ],
@@ -508,17 +508,29 @@
               "hash": {
                 "type": "string"
               },
+              "format": { "type": "string", "enum": ["git"] },
+              "seed": {
+                "type": "object",
+                "description": "Optional Git history matching retained legacy source. Requires format: git.",
+                "properties": {
+                  "dir": { "type": "string", "description": "Absolute local Git checkout or bare repo, or an Author content-relative source directory." },
+                  "commit": { "type": "string", "description": "Full lowercase SHA-1 or SHA-256 Git commit ID." }
+                },
+                "required": ["dir", "commit"],
+                "additionalProperties": false
+              },
               "workspace": {
-                "type": "string"
+                "type": "string",
+                "description": "Optional new absolute workspace for material export. Omit for Git."
               },
               "to": {
-                "type": "string"
+                "type": "string",
+                "description": "Required destination sources/<workspace> for material export. Omit for Git."
               }
             },
             "required": [
               "moduleId",
-              "hash",
-              "to"
+              "hash"
             ],
             "additionalProperties": false
           }
@@ -535,7 +547,7 @@
     {
       "name": "checkout",
       "agentTool": true,
-      "description": "Export the exact active version into a new sources/<workspace>. Optionally copy it into a new absolute workspace directory. Use modules.list to resolve the active version.",
+      "description": "Open the app's persistent Git workspace with to: git, or export the exact active version into a new sources/<workspace>. Use modules.list to resolve the activeHash.",
       "visibility": ["owner"],
       "idempotent": false,
       "parameters": {
@@ -543,8 +555,8 @@
         "properties": {
           "moduleId": { "type": "string", "description": "Required application ID from modules.list, for example the id of the mail-review application." },
           "hash": { "type": "string", "description": "Required full 64-character activeHash from modules.list for this application." },
-          "to": { "type": "string", "description": "Required new Chrona-internal relative source path, for example sources/mail-review." },
-          "workspace": { "type": "string", "description": "Optional new absolute host workspace directory, for example /home/dev/work/mail-review. Omit to export only to the Chrona-internal path in to." }
+          "to": { "type": "string", "description": "Set to git to open the app's Git repository, or supply a new Chrona-internal relative source path such as sources/mail-review for material export." },
+          "workspace": { "type": "string", "description": "Optional new absolute host workspace directory for material export, for example /home/dev/work/mail-review. Omit for Git." }
         },
         "required": ["moduleId", "hash", "to"]
       },
@@ -552,7 +564,7 @@
     },
     {
       "name": "submit",
-      "description": "Submit selected workspace files after building and testing. Returns a durable receipt or status validation_failed with failed local checks. For more diagnostics, call author.validate with path=item.dir, name=item.name, the same material, the returned materialDigest and diagnosticOffset=diagnostics.nextOffset. Set wait to follow the same receipt until a decision or the wait expires.",
+      "description": "Submit an exact Git commit with item.commit or selected workspace files with material. Returns a durable receipt. If selected material fails local checks, use author.validate with path=item.dir, name=item.name, the same material, the returned materialDigest and diagnosticOffset=diagnostics.nextOffset. Use wait to follow the same receipt.",
       "visibility": [
         "owner"
       ],
@@ -569,7 +581,11 @@
               },
               "dir": {
                 "type": "string",
-                "description": "Destination for the selected files, such as sources/expense-ledger. Use sources/<app-name>."
+                "description": "Use sources/<app-name> for selected files or a commit already in the app's Git repository. For a Git import, supply the absolute path to the local checkout or bare repository."
+              },
+              "commit": {
+                "type": "string",
+                "description": "Full lowercase SHA-1 or SHA-256 Git commit ID. Omit material when using it."
               },
               "intent": {
                 "type": "object",
@@ -605,7 +621,7 @@
           },
           "material": {
             "type": "object",
-            "description": "Select source files and generated artifacts from the local workspace.",
+            "description": "Select source files and generated artifacts from the local workspace. Required when item.commit is omitted.",
             "properties": {
               "from": {
                 "type": "string",
@@ -671,7 +687,7 @@
           },
           "requestKey": {
             "type": "string",
-            "description": "Stable key for this exact submission. Omit to derive it from the target and material digest. If the outcome is uncertain, use the original key with author.receipt."
+            "description": "Stable key for this exact submission. Omit to derive it from the target and selected material or Git commit and directory. If the outcome is uncertain, query author.receipt using the original key."
           },
           "wait": {
             "type": "integer",
@@ -680,10 +696,7 @@
             "description": "Maximum seconds to wait after submission for approval to be requested, activation or rejection. Omit or pass 0 to return immediately. A shorter call deadline can end the wait early."
           }
         },
-        "required": [
-          "item",
-          "material"
-        ]
+        "required": ["item"]
       },
       "output": {
         "anyOf": [
@@ -773,7 +786,7 @@
     {
       "name": "submit-admitted",
       "agentCallable": false,
-      "description": "Submit material under an existing exact admission. Returns a durable receipt, or status validation_failed with failed local checks when selected workspace files fail validation. For more diagnostics, call author.validate with path=item.dir, name=item.name, the same material, the returned materialDigest and diagnosticOffset=diagnostics.nextOffset.",
+      "description": "Submit an exact Git commit or material under an existing admission. Returns a durable receipt. If selected material fails local checks, use author.validate with path=item.dir, name=item.name, the same material, the returned materialDigest and diagnosticOffset=diagnostics.nextOffset.",
       "visibility": [
         "modules",
         "owner"
@@ -799,7 +812,11 @@
               },
               "dir": {
                 "type": "string",
-                "description": "Exact staged package source (packages/<stage>/source) or Author workspace destination (sources/<workspace>)."
+                "description": "Exact staged package source (packages/<stage>/source) or Author source directory (sources/<workspace>). For a Git import, use the absolute path to the local checkout or bare repository."
+              },
+              "commit": {
+                "type": "string",
+                "description": "Full lowercase SHA-1 or SHA-256 Git commit ID. Omit material and materialDigest when using it."
               },
               "materialDigest": {
                 "type": "string",
@@ -839,7 +856,7 @@
           },
           "material": {
             "type": "object",
-            "description": "Select local workspace material. Omit to submit existing staged material.",
+            "description": "Select local workspace material. Omit to submit an existing staged material or Git commit.",
             "properties": {
               "from": {
                 "type": "string",

@@ -7,6 +7,7 @@
     "DEVELOPMENT.md",
     "distribution.ts",
     "files.ts",
+    "git-import.ts",
     "index.ts",
     "LICENSE",
     "material.bun.test.ts",

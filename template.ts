@@ -12,6 +12,8 @@ function submitStep(name: string) {
   return `Call author.submit. Set item to {name: "${name}", dir: "sources/${name}", intent: {changes: [...]}} and material to {from: <absolute workspace directory>, source: [<relative file paths>], artifacts: [], build: {commands, toolchain, target}}. Author derives the request key when omitted.`;
 }
 
+const gitSubmitStep = "For Git delivery, select a full lowercase Git commit ID. Call author.submit with item.commit, use the absolute checkout directory as item.dir, and omit material. Keep the requestKey and receipt. For page bundles, commit a chrona-material.json with the source and artifact selections and build recipe required by the host SDK.";
+
 export function moduleTemplate(input: TemplateInput): { kind: "module-template"; name: string; files: TemplateFile[]; next: string[] } {
   if (input.variant === "page") return pageTemplate(input);
   const manifest = {
@@ -40,7 +42,7 @@ export function moduleTemplate(input: TemplateInput): { kind: "module-template";
       { path: "test.ts", content: `import { strict as assert } from "node:assert";\nimport { startModule } from "chrona/testing";\n\nconst runtime = await startModule("index.ts", { stubs: {} });\ntry {\n  const reply = await runtime.send({ trigger: { kind: "tool", id: "execute", firedAt: new Date().toISOString(), args: { input: "fixture" }, caller: { kind: "owner", via: null } }, now: new Date().toISOString(), params: {} });\n  assert.equal(reply.error, undefined);\n} finally {\n  await runtime.stop();\n}\n` },
     ],
     next: ["Write the returned files to the application workspace. Replace the example tool and run bun test.ts.",
-      submitStep(input.name), toolSchemaNote, permissionsNote, planStep, reviewStep, observationReviewStep],
+      submitStep(input.name), gitSubmitStep, toolSchemaNote, permissionsNote, planStep, reviewStep, observationReviewStep],
   };
 }
 
@@ -79,9 +81,9 @@ function pageTemplate(input: TemplateInput) {
     ],
     next: [
       "Write the returned files to the application workspace. Use web.catalog and compose @chrona/web-ui components. Run bun install --frozen-lockfile, bun run build and bun test.ts.",
-      `${submitStep(input.name)} Include {path: "dist/page.js"} in input.material.artifacts.`,
+      `${submitStep(input.name)} Include {path: "dist/page.js"} in material.artifacts.`,
       "Optional local debugging with preview.ts or browser screenshots. For preview, point CHRONA_WEB_ASSETS to matching built Web assets and run bun run dev.",
-      toolSchemaNote, permissionsNote, planStep, reviewStep, observationReviewStep,
+      toolSchemaNote, permissionsNote, planStep, reviewStep, observationReviewStep, gitSubmitStep,
     ],
   };
 }
