@@ -242,12 +242,16 @@ function materialTransfers(scope: SourceScope, external: (path: string) => void)
         await checkAuthoringMaterial?.(files);
         const parent = await directory(scope, root, ["sources"], true);
         const summary = materialSummary(files);
+        const beforeStaging = scope.checks.length;
         try {
           await publish(scope, parent, destination, temporary => copyFiles(scope, temporary, files), input.overwrite ?? false);
         } catch (error) {
           if (!checkAuthoringMaterial || !(error instanceof AuthorError) || error.code !== "conflict") throw error;
+          // publish removed its temporary tree. Retain the source and parent checks, not checks on deleted staging children.
+          scope.checks.length = beforeStaging;
           const saved = await snapshotFiles(scope, await directory(scope, parent, [destination]));
-          if (materialSummary(saved).materialDigest !== summary.materialDigest) throw error;
+          if (materialSummary(saved).materialDigest !== summary.materialDigest)
+            throw new AuthorError("conflict", "Different material already occupies this directory. Submit changed files to a fresh sources/<workspace> directory.");
         }
         return { path: input.to, record: `${input.to}/${MATERIAL_RECORD}`, ...summary };
       });

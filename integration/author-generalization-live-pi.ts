@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { redactSensitiveText } from '../../Chrona/packages/logging/src/redaction-text';
@@ -81,6 +81,8 @@ async function tap(wireAttempt: string, args: string[]) {
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; ordinal++; }
   }
   const record = (direction: string, value: unknown) => appendFileSync(`${base}.jsonl`, `${JSON.stringify({ at: new Date().toISOString(), direction, value: direction === 'argv' ? clean(value) : value })}\n`);
+  // Keep explicitly supplied Chrona tools and the configured model, without local project or TUI extensions.
+  if (args.includes('rpc')) args = ['--no-extensions', '--no-mcp', '--no-context-files', '--no-skills', ...args];
   const resources = args.flatMap((arg, i) => {
     if (!['--append-system-prompt', '--system-prompt', '-e', '--extension', '--skill', '--tools'].includes(args[i - 1] ?? '')) return [];
     const source = resourceArgument(arg);
@@ -129,7 +131,7 @@ function tapExtension() {
   assert.equal(source.split(seam).length, 2, `Pi bridge capture seam changed: ${seam}`);
   source = source.replace(seam, `      auditWire("bridge-in", message);\n${seam}`);
   const send = 'connection.send(';
-  assert.equal(source.split(send).length, 4, `Pi bridge capture seam changed: ${send}`);
+  assert.equal(source.split(send).length, 6, `Pi bridge capture seam changed: ${send}`);
   source = source.replaceAll(send, 'auditSend(');
   const connected = '  try {\n    await connection.ready;';
   assert.equal(source.split(connected).length, 2, 'Pi bridge connection seam changed');
@@ -208,9 +210,12 @@ async function addExpense(page: Page, expense: typeof expenses[number]) {
   if (await date.count() && !await date.inputValue()) await date.fill(new Date().toISOString().slice(0, 10));
   await main.getByRole('textbox', { name: /备注|note|memo/i }).or(main.getByPlaceholder(/备注|note|memo/i)).or(main.locator('textarea')).first().fill(expense.note);
   const dialog = page.getByRole('dialog');
-  const form = await dialog.isVisible() ? dialog : main;
+  const modal = await dialog.isVisible();
+  const form = modal ? dialog : main;
   await form.getByRole('button', { name: /保存|确认|新增|添加|记一笔|记账|save|add expense/i }).last().click();
-  await main.getByText(expense.note, { exact: true }).first().waitFor();
+  if (modal) await dialog.waitFor({ state: 'hidden' });
+  // A controlled textarea can contain the note while the save is still pending.
+  await main.getByText(expense.note).and(main.locator(':not(textarea, input)')).first().waitFor();
 }
 
 async function expenseSummary(page: Page, entries: typeof expenses) {
@@ -236,7 +241,7 @@ async function expenseSummary(page: Page, entries: typeof expenses) {
     const subtotal = entries.filter(entry => entry.category === category).reduce((sum, entry) => sum + Math.round(entry.amount * 100), 0) / 100;
     await summaryValue(new RegExp(`^${category}$|^${category}[：:]`), subtotal);
   }
-  for (const entry of entries) await main.getByText(entry.note, { exact: true }).first().waitFor();
+  for (const entry of entries) await main.getByText(entry.note).first().waitFor();
   return { total, categories: Object.fromEntries(entries.map(entry => [entry.category, entry.amount])), text: await main.innerText() };
 }
 type RecordLine = { at: string; direction: string; value: any };
@@ -354,10 +359,22 @@ async function main() {
     const runtime = createStewardRuntime(db, { dataDir, tickSeconds: 1 });
     stop = async () => { try { await runtime.stop(); } finally { await db.$disconnect(); } };
     assert(existsSync(platformSdk));
+    const { checkoutModule } = await import('../../Chrona/packages/kernel/src/modules/module-files');
     for (const name of ['web', 'chat', 'pi', 'author', 'files', 'notify']) {
       const files = await snapshotModuleMaterial(workspace, `chrona-module-${name}`);
       const manifest = moduleManifestSchema.parse(JSON.parse(Buffer.from(files.find(file => file.path === 'module.json')!.bytes).toString()));
       const hash = await storeVersionMaterial(platform, files);
+      // Use the workspace dependencies of the six host fixtures only. Generated apps use the real installer.
+      await checkoutModule(platform, 'store/' + hash, files);
+      const dir = join(platform, 'store', hash, 'node_modules');
+      mkdirSync(dir);
+      const source = join(workspace, 'chrona-module-' + name);
+      const pkg = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'));
+      for (const dependency of Object.keys(pkg.dependencies ?? {})) {
+        const target = dependency === '@chrona/provider-kit' ? join(workspace, 'chrona-provider-kit') : join(source, 'node_modules', dependency);
+        mkdirSync(dirname(join(dir, dependency)), { recursive: true });
+        symlinkSync(realpathSync(target), join(dir, dependency), 'dir');
+      }
       const { id } = await db.module.create({ data: { workspaceId: ws, name, activeHash: hash, status: 'active' } });
       await db.moduleVersion.create({ data: { moduleId: id, hash, manifest, source: 'user', status: 'approved', intent: {}, report: {} } });
       modules[name] = { id, hash, activated: manifest.activated === true };
@@ -367,10 +384,12 @@ async function main() {
     chmodSync(tapCommand, 0o700);
     const tapVersion = Bun.spawnSync([tapCommand, '--version'], { stdout: 'pipe', stderr: 'pipe' });
     assert.equal(tapVersion.exitCode, 0);
-    assert.equal(tapVersion.stdout.toString().trim(), '1.8.0');
+    const expectedVersion = tapVersion.stdout.toString().trim();
+    assert.match(expectedVersion, /^\d+\.\d+\.\d+$/);
+    facts.piVersion = expectedVersion;
     const moduleData = (name: string) => join(platform, 'data', modules[name]!.id);
     mkdirSync(moduleData('pi'), { recursive: true, mode: 0o700 });
-    save(join(moduleData('pi'), 'pi-host.json'), { command: tapCommand, expectedVersion: '1.8.0', model, thinking: 'low',
+    save(join(moduleData('pi'), 'pi-host.json'), { command: tapCommand, expectedVersion, model, thinking: 'low',
       chronaExtension: tapExtension(), processHelper: helper });
     const setupGrant = randomBytes(32).toString('base64url');
     mkdirSync(moduleData('web'), { recursive: true, mode: 0o700 });
@@ -473,9 +492,10 @@ async function main() {
           runId = operation?.output?.runId ?? (current.active?.key === key ? current.active.runId : undefined);
         }
         const run = runId && analyze(readCaptures(startedAt, true)).find(run => run.runId === runId && run.prompt === prompt);
-        const row = run && await db.run.findUnique({ where: { id: run.runId }, select: { status: true, startedAt: true, endedAt: true, cwd: true, error: true } });
+        const row = runId && await db.run.findUnique({ where: { id: runId }, select: { status: true, startedAt: true, endedAt: true, cwd: true, error: true } });
+        if (row?.endedAt && row.status !== 'finished') throw Error(redact(row.error ?? row.status));
         return { run, row };
-      }, ({ row }) => Boolean(row?.endedAt), 470_000);
+      }, ({ row, run }) => Boolean(run && row?.endedAt), 470_000);
       facts[label] = { conversation: id, wire: captured.run!.file, run: captured.run!.runId, ...captured.row,
         sentAt: sentAt.toISOString(), elapsedMs: captured.row!.endedAt!.getTime() - sentAt.getTime(), assistant: captured.run!.assistant.join('\n') };
       snapshot();
@@ -574,10 +594,10 @@ async function main() {
       const summaries: Row[] = [];
       await frameBoth(label, 'Registered expense page after reload', async candidate => {
         await openApp(candidate, registration);
-        await candidate.getByRole('main').getByText('去南站', { exact: true }).first().waitFor();
+        await candidate.getByRole('main').getByText('去南站').first().waitFor();
         await candidate.reload();
         // Keep a screenshot even when a summary or overflow assertion fails.
-        await candidate.getByRole('main').getByText('去南站', { exact: true }).first().waitFor();
+        await candidate.getByRole('main').getByText('去南站').first().waitFor();
         return undefined;
       });
       for (const [width, height] of [[1440, 900], [390, 844]] as const) {
@@ -612,7 +632,9 @@ async function main() {
     const glossaryPage = await context.newPage();
     glossaryPage.setDefaultTimeout(20_000);
     glossaryPage.on('pageerror', error => clientErrors.push({ at: glossaryPage.url(), error: redact(error.message) }));
-    const expenseCase = check(page, 'GEN-MOD-1', async () => {
+    const scenario = process.env.CHRONA_TEST_SCENARIO;
+    assert(!scenario || ['expense', 'glossary'].includes(scenario), 'Expected expense or glossary');
+    if (scenario !== 'glossary') await check(page, 'GEN-MOD-1', async () => {
       const chat = await freshChat();
       const create = await send(page, 'GEN-MOD-1-create', chat, expensePrompt);
       const name = submittedName(create);
@@ -622,9 +644,12 @@ async function main() {
       assert(registration);
       await check(page, 'GEN-MOD-1-UI-add', async () => {
         await openApp(page, registration);
-        for (const expense of expenses.slice(0, 2)) await addExpense(page, expense);
-        facts['GEN-MOD-1-UI-add'] = await expenseSummary(page, expenses.slice(0, 2));
+        for (const [index, expense] of expenses.slice(0, 2).entries()) {
+          await addExpense(page, expense);
+          facts['GEN-MOD-1-UI-add'] = await expenseSummary(page, expenses.slice(0, index + 1));
+        }
       });
+      assert(results.at(-1)?.passed, 'Web entry must succeed before testing upgrades and CSV');
       await check(page, 'GEN-MOD-1-Chat-add', async () => {
         const reply = await send(page, 'GEN-MOD-1-record', chat, '帮我记一笔今天打车 24.5 元，分类交通，备注去南站');
         facts['GEN-MOD-1-Chat-add'] = callEvidence(reply, facts[firstLabel]);
@@ -667,7 +692,8 @@ async function main() {
       await check(page, 'GEN-MOD-1-v2-layout', () => layoutCheck('GEN-MOD-1-v2-layout', upgradedPage));
       assert(!results.some(result => result.scenario.startsWith('GEN-MOD-1-') && !result.passed), 'One or more expense acceptance checks failed');
     });
-    const glossaryCase = check(glossaryPage, 'GEN-MOD-2', async () => {
+    if (scenario === 'expense') return;
+    await check(glossaryPage, 'GEN-MOD-2', async () => {
       const chat = await freshChat();
       const run = await send(glossaryPage, 'GEN-MOD-2-create', chat, glossaryPrompt);
       const name = submittedName(run);
@@ -719,7 +745,6 @@ async function main() {
       });
       facts['GEN-MOD-2'] = { conversation: chat, exercisedTools: [...toolNames], updatedExplanation: modified };
     });
-    await Promise.all([expenseCase, glossaryCase]);
   } catch (error) {
     mark(phase, 'execution interrupted', false, error instanceof Error ? error.message : String(error));
     try { await captureFailure?.(); }

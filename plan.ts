@@ -1,8 +1,8 @@
 import { fail } from "./contracts";
 
 export const PLAN_FILE = "PLAN.md";
-export const planStep = "Choose the tools, state and capabilities needed for the requested outcome. A headless tool needs no Web page. For ambiguous or consequential changes, review the scope with the user before building. A short PLAN.md is optional.";
-export const reviewStep = "Test the changed user and Agent flows. Summarize changes and preserved behavior in item.intent and report any verification still pending after activation.";
+export const planStep = "Start from the user's latest request and corrections, not the sample. Map each required action to an example input and observable result. Note explicit exclusions and what must stay unchanged. Ask only if an unresolved choice materially changes the outcome, data or external effects. Otherwise proceed. A short PLAN.md is optional.";
+export const reviewStep = "Before submitting, compare actual results with those examples. Test the main flow and a relevant edge case; assert returned values or saved state, not just absence of errors. Check exclusions and preserve prior data on upgrades. Fix discrepancies. Report what passed and what still needs activation or user verification.";
 
 export function checkDeliveryPlan(bytes: Uint8Array) {
   let plan: string;

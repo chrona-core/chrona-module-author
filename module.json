@@ -29,7 +29,7 @@
     },
     {
       "name": "template",
-      "description": "Start a tool or Web page. Set to to a new absolute workspace directory, or omit it for inline files. Tool schemas in module.json use parameters root type: object, properties and required. Strings allow enum and numbers/integers allow minimum/maximum. Omit root additionalProperties and minLength/maxLength/pattern/default. output is a schema object, allows additionalProperties, and requires each required key in properties.",
+      "description": "Create a new app. For changes to an existing app use checkout. Identify outcomes and exclusions from the conversation; clarify only material ambiguity. Use variant: page for a Web UI, tool for headless use. Set to to a new absolute workspace directory or omit for inline files. Follow next in order; the sample is not the deliverable.",
       "visibility": [
         "owner"
       ],
@@ -547,7 +547,7 @@
     {
       "name": "checkout",
       "agentTool": true,
-      "description": "Open the app's persistent Git workspace with to: git, or export the exact active version into a new sources/<workspace>. Use modules.list to resolve the activeHash.",
+      "description": "Modify the existing app in place. Resolve activeHash with modules.list. Open its persistent workspace with to: git, or export the exact active version into a new sources/<workspace>. Compare the latest request with existing flows, tests and stored data. Clarify consequential ambiguity. Test changes with prior data and preserve unrelated behavior.",
       "visibility": ["owner"],
       "idempotent": false,
       "parameters": {
@@ -564,7 +564,7 @@
     },
     {
       "name": "submit",
-      "description": "Submit an exact Git commit with item.commit or selected workspace files with material. For selected files, use the absolute build directory on the Chrona host as material.from. Returns a durable receipt. If selected material fails local checks, use author.validate with path=item.dir, name=item.name, the same material, the returned materialDigest and diagnosticOffset=diagnostics.nextOffset. Use wait to follow the same receipt.",
+      "description": "Compare actual results with the latest user request and exclusions. Record delivered behavior in item.intent.changes and retained behavior in preserves. Submit an exact Git commit via item.commit or selected files via material.from (absolute host build directory). On local failure use author.validate with the same material, name, path=item.dir, materialDigest and diagnostics.nextOffset as diagnosticOffset. Use wait to follow the receipt; submission is not activation.",
       "visibility": [
         "owner"
       ],
@@ -581,7 +581,7 @@
               },
               "dir": {
                 "type": "string",
-                "description": "Use sources/<app-name> for selected files or a commit already in the app's Git repository. For a Git import, supply the absolute path to the local checkout or bare repository."
+                "description": "For selected files use a fresh sources/<workspace> per revision, distinct from checkout.to. Reuse it only to retry identical material. For a commit already in the app's Git repository use sources/<app-name>. For a Git import, supply the absolute path to the local checkout or bare repository."
               },
               "commit": {
                 "type": "string",
@@ -1223,7 +1223,7 @@
     },
     {
       "name": "validate",
-      "description": "Check entry, manifest, lockfiles, TypeScript contracts and page bundles in a disposable snapshot. For diagnostics after a local submission rejection, supply path=item.dir, name=item.name, the same material, materialDigest from the rejection and diagnosticOffset from diagnostics.nextOffset. Validation does not publish material. Frozen dependency installs have a 120s limit and scripts and Bun suites have a 30s limit with 8 KiB output.",
+      "description": "Check entry, manifest, lockfiles, TypeScript and page bundles in a disposable snapshot. Passing does not prove user requirements: test actual outputs and state through the requested interfaces. Does not publish. For rejected submissions supply path=item.dir, name=item.name, the same material, returned materialDigest and diagnosticOffset=diagnostics.nextOffset. Frozen installs: 120s; tests: 30s and 8 KiB output.",
       "visibility": [
         "owner"
       ],

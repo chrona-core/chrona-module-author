@@ -12,15 +12,28 @@ import { digest, materialSummary } from "./material";
 
 const workspaceCalls = { declaration: "export interface ChronaCalls {}\n" };
 
+function checkGuidance(steps: string[]) {
+  expect(steps[0]).toContain("latest request and corrections");
+  expect(steps[0]).toContain("explicit exclusions");
+  const test = steps.findIndex(step => step.includes("bun test.ts"));
+  const review = steps.findIndex(step => step.includes("returned values or saved state"));
+  const submit = steps.findIndex(step => step.includes("Call author.submit"));
+  expect(test).toBeGreaterThan(0);
+  expect(review).toBeGreaterThan(test);
+  expect(submit).toBeGreaterThan(review);
+  return steps[submit]!;
+}
+
 test("template returns a deterministic valid starter without touching files", async () => {
   const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, get files(): never { throw new Error("template must not access files"); }, async call() { throw new Error("template must not make routed calls"); } };
   const output = await authorTool(context, "template", { name: "expenses", description: "Track expenses" }, { kind: "owner" }) as { kind: string; files: { path: string; content: string }[]; next: string[] };
   expect(output.kind).toBe("module-template");
   expect(output.files.map(file => file.path)).toEqual([".gitignore", "module.json", "index.ts", "test.ts"]);
   expect(JSON.parse(output.files[1]!.content)).toMatchObject({ name: "expenses", entry: "index.ts", uses: [], tests: ["test.ts"] });
-  expect(output.next[0]).toContain("bun test.ts");
-  expect(output.next[1]).toContain('dir: "sources/expenses"');
-  expect(output.next[1]).toContain("from: <absolute workspace directory>");
+  const submit = checkGuidance(output.next);
+  expect(output.next.join(' ')).toContain('Do not register a page');
+  expect(submit).toContain('dir: "sources/expenses"');
+  expect(submit).toContain("from: <absolute workspace directory>");
   expect(output.next.join(" ")).toContain("Omit root additionalProperties and minLength/maxLength/pattern/default.");
   expect(output.next.join(" ")).toContain('"<module>.<tool>", "<module>.*" or "*"');
   expect(output.next.join(" ")).toContain("agentCallable: false");
@@ -45,10 +58,10 @@ test("page template ships the actual locked source and an activatable Web manife
   expect(files.has("vite.config.ts")).toBe(false);
   expect(files.has("PLAN.md")).toBe(false);
   expect(files.has("observation-declarations.json")).toBe(false);
-  expect(output.next[0]).toContain("bun run build and bun test.ts");
-  expect(output.next[1]).toContain("Call author.submit");
-  expect(output.next[1]).toContain("dist/page.js");
-  expect(output.next[2]).toContain("Optional local debugging");
+  expect(checkGuidance(output.next)).toContain("dist/page.js");
+  expect(output.next.join(' ')).toContain('both Chat and Web');
+  expect(output.next.join(' ')).toContain('bun run build and bun test.ts');
+  expect(output.next.join(' ')).toContain('Optional local debugging');
   expect(output.next.join(" ")).toContain("requires each required key in properties.");
   expect(files.get("AGENTS.md")).toContain("截图可用于本地布局调试");
   await expect(authorTool(context, "template", { ...request, variant: "invalid" }, { kind: "owner" })).rejects.toThrow("Expected template variant");
@@ -64,13 +77,17 @@ test("page template writes the same bytes to a new workspace and returns paths o
         expect(args).toEqual({ uses: ["web.page-set"], admin: false });
         return workspaceCalls;
       }
-      if (target === "web.catalog") return { runtime: "react" };
+      if (target === "web.catalog") {
+        expect(args).toEqual({ sdk: true });
+        return { sdk: { buildPageJs: "export function buildChronaPage() {}", webUiDts: "export {};" } };
+      }
       throw new Error(`unexpected call: ${target}`);
     } };
     const input = { name: "expenses", description: "Track expenses", variant: "page" };
     const inline = await authorTool(context, "template", input, { kind: "owner" }) as { files: { path: string; content: string }[] };
     const saved = await authorTool(context, "template", { ...input, to }, { kind: "owner" });
     expect(saved).toMatchObject({ path: to, files: inline.files.map(({ path }) => ({ path })) });
+    checkGuidance(saved.next);
     expect(saved.files.every(file => Object.keys(file).length === 1 && "path" in file)).toBe(true);
     for (const file of inline.files) expect(await readFile(join(to, file.path), "utf8")).toEqual(file.content);
     expect(await readFile(join(to, "bunfig.toml"), "utf8")).toContain(".chrona/preload.ts");
@@ -157,6 +174,14 @@ test("[AUTHOR-014] direct submit validates before publication and retries with t
     expect(calls.at(-1)).toEqual(expectedCall);
     expect(await run()).toEqual(receipt);
     expect(calls.at(-1)).toEqual(expectedCall);
+    await mkdir(join(workspace, 'src'));
+    await writeFile(join(workspace, 'src/extra.ts'), 'export const version = 2;');
+    const changed = { ...input, material: { ...input.material, source: [...input.material.source, 'src/extra.ts'] } };
+    await expect(run(changed)).rejects.toMatchObject({ code: 'conflict' });
+    const upgrade = { ...changed, item: { ...item, dir: 'sources/expenses-v2' } };
+    expect(await run(upgrade)).toEqual(receipt);
+    expect(await run(upgrade)).toEqual(receipt);
+    expect(await context.files.snapshot(item.dir)).toEqual(snapshot);
     const withKey = { ...input, requestKey: "explicit-key" };
     expect(await run(withKey)).toEqual(receipt);
     expect(calls.at(-1)).toEqual({ ...expectedCall, key: withKey.requestKey });
@@ -186,7 +211,7 @@ test("[AUTHOR-014] direct submit validates before publication and retries with t
     await writeFile(entry, `${originalEntry}\n// different source bytes`);
     await expect(run()).rejects.toMatchObject({ code: "conflict" });
     expect(await readFile(join(content, item.dir, "index.ts"), "utf8")).toBe(originalEntry);
-    expect(await readdir(join(content, "sources"))).toEqual(["expenses"]);
+    expect((await readdir(join(content, "sources"))).sort()).toEqual(["expenses", "expenses-v2"]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

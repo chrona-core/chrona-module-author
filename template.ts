@@ -9,7 +9,7 @@ const toolSchemaNote = "Tool schemas in module.json use parameters root type: ob
 const permissionsNote = 'Declare routed application and system calls in uses as "<module>.<tool>", "<module>.*" or "*". Use exact targets when known. chrona.secret() needs secrets.get and chrona.token() needs secrets.token. Add admin: true only for kernel governance tools, which still need matching uses and require approval when enabled. Set agentCallable: false on tools that must stay out of Agent Runs and tool delegation. Omit top-level scopes and keep OAuth scopes in their credential declarations.';
 
 function submitStep(name: string) {
-  return `Call author.submit. Set item to {name: "${name}", dir: "sources/${name}", intent: {changes: [...]}} and material to {from: <absolute workspace directory>, source: [<relative file paths>], artifacts: [], build: {commands, toolchain, target}}. Author derives the request key when omitted.`;
+  return `Call author.submit. Set item to {name: "${name}", dir: "sources/${name}", intent: {changes: [...], preserves: [...]}} and material to {from: <absolute workspace directory>, source: [<relative file paths>], artifacts: [], build: {commands, toolchain, target}}. Author derives the request key when omitted.`;
 }
 
 const gitSubmitStep = "For Git delivery, select a full lowercase Git commit ID. Call author.submit with item.commit, use the absolute checkout directory as item.dir, and omit material. Keep the requestKey and receipt. For page bundles, commit a chrona-material.json with the source and artifact selections and build recipe required by the host SDK.";
@@ -39,10 +39,13 @@ export function moduleTemplate(input: TemplateInput): { kind: "module-template";
       { path: ".gitignore", content: "node_modules/\ndist/\n.chrona/\nbunfig.toml\ntsconfig.json\n" },
       { path: "module.json", content: `${JSON.stringify(manifest, null, 2)}\n` },
       { path: "index.ts", content: `import { on } from "chrona";\n\non("tool", async event => {\n  if (event.id !== "execute") throw new Error("Unknown tool");\n  // Replace this example with the planned tool contract and complete archetype baseline.\n  return { result: { json: JSON.stringify({ input: event.args.input }) } };\n});\n` },
-      { path: "test.ts", content: `import { strict as assert } from "node:assert";\nimport { startModule } from "chrona/testing";\n\nconst runtime = await startModule("index.ts", { stubs: {} });\ntry {\n  const reply = await runtime.send({ trigger: { kind: "tool", id: "execute", firedAt: new Date().toISOString(), args: { input: "fixture" }, caller: { kind: "owner", via: null } }, now: new Date().toISOString(), params: {} });\n  assert.equal(reply.error, undefined);\n} finally {\n  await runtime.stop();\n}\n` },
+      { path: "test.ts", content: `import { strict as assert } from "node:assert";\nimport { startModule } from "chrona/testing";\n\nconst runtime = await startModule("index.ts", { stubs: {} });\ntry {\n  const reply = await runtime.send({ trigger: { kind: "tool", id: "execute", firedAt: new Date().toISOString(), args: { input: "fixture" }, caller: { kind: "owner", via: null } }, now: new Date().toISOString(), params: {} });\n  assert.equal(reply.error, undefined);
+  assert.deepEqual(reply.result?.result, { json: JSON.stringify({ input: "fixture" }) });\n} finally {\n  await runtime.stop();\n}\n` },
     ],
-    next: ["Write the returned files to the application workspace. Replace the example tool and run bun test.ts.",
-      submitStep(input.name), gitSubmitStep, toolSchemaNote, permissionsNote, planStep, reviewStep, observationReviewStep],
+    next: [planStep,
+      "Write the returned files to the application workspace. Replace the echo, example schema and fixture assertions with the requested actions and expected results. Do not register a page for a headless tool.",
+      toolSchemaNote, permissionsNote, observationReviewStep,
+      "Run bun test.ts.", reviewStep, submitStep(input.name), gitSubmitStep],
   };
 }
 
@@ -80,10 +83,14 @@ function pageTemplate(input: TemplateInput) {
       ...pageFiles.map(path => ({ path, content: readFileSync(new URL(`./templates/page/${path}`, import.meta.url), "utf8") })),
     ],
     next: [
-      "Write the returned files to the application workspace. Use web.catalog and compose @chrona/web-ui components. Run bun install --frozen-lockfile, bun run build and bun test.ts.",
-      `${submitStep(input.name)} Include {path: "dist/page.js"} in material.artifacts.`,
+      planStep,
+      "Write the returned files to the application workspace. Use web.catalog and compose @chrona/web-ui components. Replace checklist examples in the UI, tools, storage and tests with the requested domain. When both Chat and Web are requested, use the same data and verify a change through one is visible through the other.",
+      toolSchemaNote, permissionsNote, observationReviewStep,
+      "Run bun install --frozen-lockfile, bun run build and bun test.ts.",
       "Optional local debugging with preview.ts or browser screenshots. For preview, point CHRONA_WEB_ASSETS to matching built Web assets and run bun run dev.",
-      toolSchemaNote, permissionsNote, planStep, reviewStep, observationReviewStep, gitSubmitStep,
+      reviewStep,
+      `${submitStep(input.name)} Include {path: "dist/page.js"} in material.artifacts.`,
+      gitSubmitStep,
     ],
   };
 }

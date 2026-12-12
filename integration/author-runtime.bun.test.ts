@@ -47,7 +47,7 @@ async function fixture() {
       const session = await db.agentContext.create({ data: { workspaceId, ownerId: "owner", moduleId: entry.id, hash: "v1" } });
       const token = "author-offline-run", expires = new Date(Date.now() + 120_000);
       const run = await db.run.create({ data: { workspaceId, sessionId: session.id, lane: "foreground", trigger: "message", status: "running", provider: "offline-fixture", tokenHash: createHash("sha256").update(token).digest("hex"), cwd: root, prompt: "No model execution", deadlineAt: expires, leaseUntil: expires } });
-      await db.agentRunAdmission.create({ data: { runId: run.id, moduleId: entry.id, hash: session.hash, targets: targets.map(target => ({ target, moduleId: author.id })), content: [] } });
+      await db.agentRunAdmission.create({ data: { runId: run.id, moduleId: entry.id, hash: session.hash, targets: targets.map(target => ({ target, moduleId: author.id })), attachments: [] } });
       const tools = createTools(runtime.ports);
       const request = (tool: string, args: unknown, capability = token) =>
         tools.call(capability, `m_author_${tool}`, args, { timeoutSeconds: 10 });
