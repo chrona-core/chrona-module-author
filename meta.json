@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "title": "Author",
+  "titleZh": "应用开发",
+  "description": "创建、检查和提交 Chrona 应用材料。",
+  "descriptionEn": "Create, inspect, and submit Chrona application materials.",
+  "category": "Developer tools",
+  "categoryZh": "开发工具",
+  "icon": "hammer"
+}

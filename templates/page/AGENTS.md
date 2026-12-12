@@ -1,6 +1,6 @@
 # Chrona 应用页面开发规范（Agent 必读）
 
-应用页面默认**零私有 CSS**，直接组合 `@chrona/web-ui` 的高阶槽位组件；`buildChronaPage` 只产出 `dist/page.js`（特殊图表或复杂多栏工作区如确需 CSS 须 `<= 64 KiB`，主题色优先使用语义变量）。
+应用页面优先组合 `@chrona/web-ui` 的高阶槽位组件。模块可用 `buildChronaPage({ entry, module, css })` 构建自身作用域内的布局 CSS，使用语义主题变量。构建生成 `dist/page.js` 和可选的 `dist/page.css`，自写 CSS 上限为 64 KiB。共享浮层继承模块容器。
 
 ## 两套前台页面骨架
 
@@ -22,5 +22,5 @@
 
 ## 构建与提交
 
-- 运行 `bun run build` 和 `bun test.ts`，然后用 `author.submit` 提交选定源码和制品 `dist/page.js`。
+- 运行 `bun run build` 和 `bun test.ts`，然后用 `author.submit` 提交选定源码和制品 `dist/page.js` 及生成的 `dist/page.css`。
 - `preview.ts` 和浏览器截图可用于本地布局调试，例如检查手机视口的主操作和横向溢出。

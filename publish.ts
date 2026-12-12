@@ -1,4 +1,4 @@
-import { dlopen, FFIType, ptr, read } from "bun:ffi";
+import { dlopen, FFIType, ptr, read, type Pointer } from "bun:ffi";
 import type { FileHandle } from "node:fs/promises";
 import { AuthorError } from "./contracts";
 
@@ -22,7 +22,7 @@ export function publishDirectory(parent: FileHandle, temporary: string, destinat
   try {
     const from = Buffer.from(`${temporary}\0`), to = Buffer.from(`${destination}\0`);
     if (library.symbols.renameat2(parent.fd, ptr(from), parent.fd, ptr(to), 1) !== 0) {
-      const errno = read.i32(library.symbols.__errno_location()!);
+      const errno = read.i32(library.symbols.__errno_location() as Pointer);
       throw new AuthorError(errno === 17 ? "conflict" : "source_io", "Material destination is occupied or atomic publication failed.");
     }
   } finally { library.close(); }

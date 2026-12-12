@@ -187,6 +187,12 @@ function checkOutputSchema(tool: string, output: unknown) {
 }
 
 /** Local checks run on the exact staged bytes. The kernel checks the full manifest and activation. */
+const pageArtifacts = [
+  ["dist/page.js", "dist/page.css"],
+  ["dist/ui.js", "dist/ui.css"],
+  ["dist/workspace.js", "dist/workspace.css"],
+  ["page-bundle.js", null],
+] as const;
 const vendorJavascriptPath = /^dist\/vendor-(?:0|[1-9]\d*)\.js$/;
 export const hasPageDependencies = (material: MaterialFile[]) => material.some(file => file.path === 'dist/page.vendor.css' || vendorJavascriptPath.test(file.path));
 
@@ -276,13 +282,23 @@ export function checkMaterial(
     }
   });
   const vendorJavascript = material.filter(file => vendorJavascriptPath.test(file.path));
-  if (vendorJavascript.length || ["dist/page.js", "dist/page.css", "dist/page.vendor.css"].some(path => indexed.has(path))) check("page-artifacts", () => {
-    const javascript = indexed.get("dist/page.js");
-    const css = indexed.get("dist/page.css");
-    const vendor = indexed.get("dist/page.vendor.css");
-    if (!javascript) throw new Error("Build and include dist/page.js when registering a Web page.");
-    const jsBytes = javascript.bytes.length;
-    if (jsBytes > 256 * 1024) throw new Error("Page JavaScript exceeds the Web 256 KiB limit.");
+  const pages = pageArtifacts.filter(([javascript, css]) => indexed.has(javascript) || (css && indexed.has(css)));
+  const vendor = indexed.get("dist/page.vendor.css");
+  if (vendorJavascript.length || pages.length || vendor) check("page-artifacts", () => {
+    if ((vendorJavascript.length || vendor) && !indexed.has("dist/page.js")) throw new Error("Build and include dist/page.js when registering a Web page.");
+    const pageSources = pages.map(([path, cssPath]) => {
+      const file = indexed.get(path);
+      if (!file) throw new Error(`Build and include ${path} when registering a Web page.`);
+      const javascript = file.bytes.toString("utf8");
+      if (path !== "page-bundle.js") return { javascript, css: cssPath ? indexed.get(cssPath)?.bytes.toString("utf8") ?? "" : "" };
+      // Files and Remind store their browser sources as two literal exports for the Bun entry.
+      const literals = /^export const javascript = (.*?);\nexport const css = (.*?);\n$/s.exec(javascript);
+      if (!literals) throw new Error("Build page-bundle.js with literal javascript and css exports.");
+      const page: unknown = JSON.parse(literals[1]!);
+      const css: unknown = JSON.parse(literals[2]!);
+      if (typeof page !== "string" || typeof css !== "string") throw new Error("Build page-bundle.js with literal javascript and css exports.");
+      return { javascript: page, css };
+    });
     if (vendor) {
       if (/@(?:import|scope)\b/i.test(vendor.bytes.toString("utf8"))) throw new Error("Bundle vendor CSS before Web applies its scope.");
       if (!indexed.has("package.json") || !indexed.has("bun.lock")) throw new Error("Vendor CSS requires package.json and bun.lock.");
@@ -301,19 +317,20 @@ export function checkMaterial(
     }
     const allowedImports = new Set([...allowedRuntimeImports, ...vendorJavascript.map(file => `./${file.path.slice('dist/'.length)}`)]);
     const transpiler = new Bun.Transpiler({ loader: "js" });
-    for (const file of [javascript, ...vendorJavascript]) {
-      const text = file.bytes.toString("utf8");
-      if (inlineReactPattern.test(text)) throw new Error("Page must not inline React or ReactDOM; use the shared Web runtime.");
-      const source = transpiler.scan(text);
-      if ((file === javascript && !source.exports.includes("default")) || source.imports.some(item => !allowedImports.has(item.path))) {
+    const checkJavascript = (javascript: string, page: boolean) => {
+      if (inlineReactPattern.test(javascript)) throw new Error("Page must not inline React or ReactDOM; use the shared Web runtime.");
+      const source = transpiler.scan(javascript);
+      if ((page && !source.exports.includes("default")) || source.imports.some(item => !allowedImports.has(item.path))) {
         throw new Error("Build a default React page against the shared Web import map and its declared dependency files.");
       }
+    };
+    for (const { javascript, css } of pageSources) {
+      if (Buffer.byteLength(javascript) > 256 * 1024) throw new Error("Page JavaScript exceeds the Web 256 KiB limit.");
+      checkJavascript(javascript, true);
+      if (Buffer.byteLength(css) > 64 * 1024) throw new Error("Custom page CSS exceeds 64 KiB; compose @chrona/web-ui slot components instead.");
+      if (/@(?:import|scope)\b/i.test(css)) throw new Error("Bundle page CSS before Web applies its scope.");
     }
-    if (css) {
-      const stylesheet = css.bytes.toString("utf8");
-      if (css.bytes.length > 64 * 1024) throw new Error("Custom page CSS exceeds 64 KiB; compose @chrona/web-ui slot components instead.");
-      if (/@(?:import|scope)\b/i.test(stylesheet)) throw new Error("Bundle page CSS before Web applies its scope.");
-    }
+    for (const { bytes } of vendorJavascript) checkJavascript(bytes.toString("utf8"), false);
   });
   check("dependencies", () => {
     if (indexed.has("package.json")) {

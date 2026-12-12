@@ -564,7 +564,7 @@
     },
     {
       "name": "submit",
-      "description": "Submit an exact Git commit with item.commit or selected workspace files with material. Returns a durable receipt. If selected material fails local checks, use author.validate with path=item.dir, name=item.name, the same material, the returned materialDigest and diagnosticOffset=diagnostics.nextOffset. Use wait to follow the same receipt.",
+      "description": "Submit an exact Git commit with item.commit or selected workspace files with material. For selected files, use the absolute build directory on the Chrona host as material.from. Returns a durable receipt. If selected material fails local checks, use author.validate with path=item.dir, name=item.name, the same material, the returned materialDigest and diagnosticOffset=diagnostics.nextOffset. Use wait to follow the same receipt.",
       "visibility": [
         "owner"
       ],

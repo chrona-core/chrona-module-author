@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 
 export type WebSdkBundle = {
   buildPageJs: string;
@@ -200,9 +199,8 @@ type BufferEncoding = "ascii" | "utf8" | "utf-8" | "utf16le" | "ucs2" | "ucs-2" 
 `;
 
 export function resolveHostSdkDir(): string | undefined {
-  if (process.env.CHRONA_SDK && existsSync(join(process.env.CHRONA_SDK, "sdk.ts"))) return resolve(process.env.CHRONA_SDK);
-  const sibling = fileURLToPath(new URL("../Chrona/packages/app-sdk", import.meta.url));
-  return existsSync(join(sibling, "sdk.ts")) ? sibling : undefined;
+  const dir = process.env.CHRONA_SDK;
+  return dir && existsSync(join(dir, "sdk.ts")) ? resolve(dir) : undefined;
 }
 
 export async function resolveWebSdk(call?: (target: string, args: Record<string, unknown>) => Promise<unknown>): Promise<WebSdkBundle | undefined> {
@@ -218,17 +216,10 @@ export async function resolveWebSdk(call?: (target: string, args: Record<string,
         };
       }
     } catch {
-      // Fall back to local sibling checkout in offline/dev harnesses when Web is not active.
+      return undefined;
     }
   }
-  const sibling = fileURLToPath(new URL("../chrona-module-web/sdk", import.meta.url));
-  if (!existsSync(join(sibling, "build-page.js")) || !existsSync(join(sibling, "web-ui.d.ts"))) return undefined;
-  const [buildPageJs, buildPageDts, webUiDts] = await Promise.all([
-    readFile(join(sibling, "build-page.js"), "utf8"),
-    readFile(join(sibling, "build-page.d.ts"), "utf8").catch(() => 'export declare function buildChronaPage(options: { entry: string; module: string; css?: string }): Promise<{ javascript: string; css?: string }>;\n'),
-    readFile(join(sibling, "web-ui.d.ts"), "utf8"),
-  ]);
-  return { buildPageJs, buildPageDts, webUiDts, runtimeImports: defaultRuntimeImports };
+  return undefined;
 }
 
 export function renderWorkspacePreload(options: { processHelper?: string; hasWebUi: boolean }): string {

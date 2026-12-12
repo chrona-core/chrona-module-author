@@ -646,3 +646,18 @@ test("validateWorkspace catches TypeScript contract errors and enforces zero-CSS
   expect(hardcodedColor.ok).toBe(true);
   expect(hardcodedColor.checks.find(check => check.name === "page-artifacts")).toMatchObject({ ok: true });
 }));
+
+for (const artifact of ["dist/ui.js", "dist/workspace.js", "page-bundle.js"]) {
+  test(`validateWorkspace checks the Web import map for ${artifact}`, async () => validationFixture(async (files, path) => {
+    const writePage = (javascript: string) => files.write(`${path}/${artifact}`, artifact === "page-bundle.js"
+      ? `export const javascript = ${JSON.stringify(javascript)};\nexport const css = "";\n`
+      : javascript);
+    await writePage('import browser from "undeclared-browser-package"; export default browser;\n');
+    const invalid = await validateWorkspace(files, { path, runTests: false });
+    expect(invalid.checks.find(check => check.name === "page-artifacts")).toMatchObject({ ok: false, detail: expect.stringContaining("shared Web import map") });
+
+    await writePage('import { defineChronaPage } from "@chrona/web-ui"; export default defineChronaPage(() => null);\n');
+    const valid = await validateWorkspace(files, { path, runTests: false });
+    expect(valid.checks.find(check => check.name === "page-artifacts")).toMatchObject({ ok: true });
+  }));
+}

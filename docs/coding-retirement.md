@@ -10,4 +10,4 @@ Coding 与 coding-web 已退役，删除范围包含整个 `external/coding`、`
 
 原实施记录中的身份修正继续有效：当时的 `agent-projects.ts` 已清理；它传给宿主的 `{ workspaceId, ownerId: "owner", caller: { kind: "module", moduleId, hash } }` 仍是真实模块主体，`ownerId` 不把调用者提升为 owner。当前授权以实际 caller 和批准版本的显式权限为准。
 
-本次源码与文档清理不证明已有实例已部署更新，也不删除、迁移或导入真实 Coding/Chat 数据。旧部署与验收事实须按其具体版本阅读；[Editor 退役记录](editor-retirement.md)同样属于历史背景。
+本次源码与文档清理不证明已有实例已部署更新，也不删除、迁移或导入真实 Coding/Chat 数据。旧部署与验收事实须按其具体版本阅读。Editor 退役记录可从 Git 历史查阅。

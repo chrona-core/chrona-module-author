@@ -47,6 +47,7 @@
 
 - `AUTHOR-009`、`AUTHOR-018`：暂存和导出材料与精确摘要一致，已占用的包目标不会被替换。原目录的显式覆盖由独立导入或导出工具处理。
 - `AUTHOR-013` 至 `AUTHOR-015`：可从工作区一步提交，也可先准备固定请求再提交。回执由内核给出。未知时保留原请求并按原请求查询。
+- 阶段 5 的 Author 用例验证 page 模板附带锁定源码、`buildChronaPage` 构建入口及可激活的 Web 清单。E03 在 1440×900、1024×768、390×844 经实际 Web/Author 入口检查材料、迁移失败、升级、回滚及活动页面版本。[模板用例](../author.bun.test.ts) · [E03](../../chrona-module-web/integration/author-upgrade.browser-test.ts)
 - `AUTHOR-003`、`AUTHOR-019`：创作指导和本地材料不授予新调用身份或执行权限。
 - **关联全局不变量**：[系统不变量](../../Chrona/docs/specs/invariants.md)中的 `INV-002`、`INV-003`、`INV-010`、`INV-022`。Git 工作流关联 `KERNEL-194`–`KERNEL-198` 和 `JOURNEY-018`。
 - **验证缺口**。尚未重新运行 real-Pi 对话审计。读取和写入的 2 MiB 实现上限与 manifest 64 KiB 文案存在差异。`checkout` 版本变动和额外工作目录、`observation-points` 下游超时、回执未知或错误路径与隐藏 I/O 原因的结构化日志缺专项验证。
