@@ -1,5 +1,18 @@
 # author 源码与检查
 
+## 紧凑页面与工作台（AUTHOR-001 / WEB-073）
+
+使用 `author.template({ variant: 'page', name, description })` 后，先查活动 Web 的 `web.catalog` 和生成的 `AGENTS.md`。生成材料中的 `src/pages.ts` 同时供激活和本地预览使用。
+
+| 场景 | 入口与布局 | 验收重点 |
+| --- | --- | --- |
+| 紧凑列表 | 默认 `document`。参考 `src/App.tsx` 的标题、筛选、行操作和编辑弹窗 | 无结果、重试、删除确认、未保存修改 |
+| 列表与详情 | 将 `layout` 改为 `'workspace'`。参考 `src/Workspace.tsx` | 保留 Web 导航，应用列表独立滚动，手机能返回列表 |
+| 使用扩展 | 工作台按需调用 `renderSidebar` | 无扩展时隐藏入口，宽屏并排，窄屏抽屉，关闭保留选择 |
+| 提供摘要 | 独立选择 `provideSidebar = true`，按 `workspace.sidebar` 登记 | 在其他工作台验证只读工具范围，自己的摘要不会重复展示 |
+
+复用共享控件与语义色，保留触控尺寸。中英文、明暗主题各验证 1440×900、1024×768 和 390×844。构建仍用 `buildChronaPage`，提交时包含实际导入的源码和生成制品。
+
 ## 应用展示元数据
 
 模块可在仓库根目录提供 `meta.json`。`schema` 固定为 `1`。`title`、`descriptionEn`、`category` 为英文，`titleZh`、`description`、`categoryZh` 为简体中文。六个文案字段均必填且不能为空，标题最多 80 字符，简介最多 160 字符，分类最多 60 字符。`icon` 可省略，填写时使用匹配 `/^[a-z][a-z0-9-]{1,40}$/` 的 Lucide kebab-case 名称，例如 `folder-open`。官方模块使用 Store 与 Web 均支持的名称。Web 遇到未知名称时显示 `LayoutGrid`。

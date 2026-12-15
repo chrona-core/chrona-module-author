@@ -42,7 +42,7 @@ test("template returns a deterministic valid starter without touching files", as
     .rejects.toThrow("Use a lowercase application name like read-later");
 });
 
-test("page template ships the actual locked source and an activatable Web manifest", async () => {
+test("[AUTHOR-001] [WEB-073] page template ships the actual locked source and an activatable Web manifest", async () => {
   const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, get files(): never { throw new Error("template must not access workspace files"); }, async call() { throw new Error("template must not make routed calls"); } };
   const request = { name: "expenses", description: "Track expenses", variant: "page" };
   const output = await authorTool(context, "template", request, { kind: "owner" }) as { files: { path: string; content: string }[]; next: string[] };
@@ -53,6 +53,8 @@ test("page template ships the actual locked source and an activatable Web manife
   const { source } = await Bun.file(join(import.meta.dir, "chrona-material.json")).json() as { source: string[] };
   expect(source.filter(path => path.startsWith("templates/page/")).map(path => path.slice("templates/page/".length)).sort()).toEqual([...files.keys()].filter(path => path !== "module.json").sort());
   expect(files.get("src/App.tsx")).toContain("@chrona/web-ui");
+  expect(files.get("src/pages.ts")).toContain("provideSidebar = false");
+  expect(files.get("src/Workspace.tsx")).toContain("SplitWorkspace");
   expect(files.get("build.ts")).toContain("buildChronaPage");
   expect(files.get("bun.lock")).toContain("@types/react");
   expect(files.has("vite.config.ts")).toBe(false);

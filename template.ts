@@ -51,7 +51,7 @@ export function moduleTemplate(input: TemplateInput): { kind: "module-template";
 
 const pageFiles = [
   ".gitignore", "AGENTS.md", "README.md", "build.ts", "bun.lock", "index.ts", "package.json", "preview.ts",
-  "src/App.tsx", "src/checklist.ts", "test.ts",
+  "src/App.tsx", "src/checklist.ts", "src/pages.ts", "src/Workspace.tsx", "test.ts",
 ];
 
 function pageTemplate(input: TemplateInput) {
@@ -84,7 +84,7 @@ function pageTemplate(input: TemplateInput) {
     ],
     next: [
       planStep,
-      "Write the returned files to the application workspace. Use web.catalog and compose @chrona/web-ui components. Replace checklist examples in the UI, tools, storage and tests with the requested domain. When both Chat and Web are requested, use the same data and verify a change through one is visible through the other.",
+      "Write the returned files to the application workspace. Choose document or workspace in src/pages.ts. Enable the read-only workspace.sidebar only when requested. Use web.catalog and compose @chrona/web-ui components. Replace checklist examples in the UI, tools, storage and tests with the requested domain. When both Chat and Web are requested, use the same data and verify a change through one is visible through the other.",
       toolSchemaNote, permissionsNote, observationReviewStep,
       "Run bun install --frozen-lockfile, bun run build and bun test.ts.",
       "Optional local debugging with preview.ts or browser screenshots. For preview, point CHRONA_WEB_ASSETS to matching built Web assets and run bun run dev.",

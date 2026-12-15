@@ -31,6 +31,8 @@
     "templates/page/preview.ts",
     "templates/page/src/App.tsx",
     "templates/page/src/checklist.ts",
+    "templates/page/src/pages.ts",
+    "templates/page/src/Workspace.tsx",
     "templates/page/test.ts",
     "test.ts",
     "tsconfig.json",

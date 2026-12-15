@@ -8,11 +8,18 @@
    - `PageShell` → `PageHeader`（默认 sticky 吸顶，右侧放唯一主操作，底部挂 `FilterBar`）→ `SectionPanel flush` → `ItemRow`（右侧最多 1 个主按钮，删除/重命名等收进 `menuItems` `⋯` 菜单并配 `useConfirmation`）。
    - 动态通知/日志等长列表必须使用 `BoundedList`（默认展示前 5 条，点按展开或抽屉看全部），空状态/正常状态用单行 `StatusBanner`，严禁空洞大卡片。
 2. **分栏工作台页（`layout: "workspace"`）**
-   - `SplitWorkspace`（左侧 `ScrollArea` + `ActionOption compact` 列表；右侧 `WorkspaceHeader` + 可选 `ViewTabs` + `ScrollArea follow` + 底部固定 `Composer`）。
+   - 在 `src/pages.ts` 将 `layout` 改为 `'workspace'`。参考 `src/Workspace.tsx`，Web 保留全局导航，应用通过 `SplitWorkspace` 提供第二层导航。左侧用 `ScrollArea` 和 `ActionOption compact`，右侧用 `WorkspaceHeader` 和独立滚动的详情。选择用稳定 ID，筛选或删除后只展示当前列表中的记录。手机点选后进入详情，返回时保留筛选和选择。只有持续追加的消息流才需要 `follow` 和 `Composer`。
+
+## 紧凑布局与扩展
+
+- 沿用共享控件的字号、行高和触控范围，优先减少重复标题、层层卡片和留白。让长名称可换行，主操作保持可达。多栏按可用容器宽度收合。业务详情留在本应用，避免与扩展同时挤压正文。
+- 宿主只在 `useModuleHost().renderSidebar` 可用时展示入口。示例在工作台宽度不足 1024px 时使用抽屉，桌面并排时为 Web 顶栏留出空间。关闭要恢复焦点并保留选择。无执行上下文时省略 `contextId`，不能用条目 ID 代替。
+- 仅当其他工作台需要摘要时才启用 `provideSidebar`。示例独立登记 `surface: 'inline'`、`match: { slot: 'workspace.sidebar' }` 和 `tools: ['list']`。用 `host.id` 分流，摘要只读，按需加载。替换业务时检查列表结果是否适合共享，必要时改用只返回摘要字段的工具。
+- 中英文、深浅主题分别检查 1440×900、1024×768、390×844。验证加载、失败重试、空列表、筛选无结果、未保存编辑、手机返回，以及无扩展、打开、关闭和撤销登记。
 
 `module.json` 的 `uses` 声明应用和系统工具调用，支持 `<module>.<tool>`、`<module>.*` 和 `*`。已知目标时优先精确声明。模板已声明 `web.page-set`。使用 `chrona.secret()` 或 `chrona.token()` 时，分别声明 `secrets.get` 或 `secrets.token`。调用内核治理工具还需 `admin: true`，首次启用需要审批。工具可用 `agentCallable: false` 禁止 Agent Run 调用与工具委托。OAuth 继续在凭据定义中声明 `scopes`。
 
-`web.page-set` 只登记用户可以启动的前台工作页。模块级基础设置通过模块清单中的 `settings` 工具声明，设置 `visibility: ["owner"]` 并返回标准声明式设置。前台业务配置仍可在工作页内组合 `SettingsForm` 和 `SettingRow`。
+`web.page-set` 分别登记独立工作页和扩展页，扩展页不作为启动入口。模块级基础设置通过模块清单中的 `settings` 工具声明，设置 `visibility: ["owner"]` 并返回标准声明式设置。前台业务配置仍可在工作页内组合 `SettingsForm` 和 `SettingRow`。
 
 模块设置可以在同一张表单声明普通字段和 `kind: "secret"` 字段。例如 `{"key":"apiKey","kind":"secret","label":"API key","secretName":"example_api","secretField":"apiKey","configured":false}`。将 `example_api` 列入 `module.json` 的 `secrets`。Web 先写凭据，再把普通字段提交给 `settings`，`configured` 从模块可读取的非敏感状态生成。
 

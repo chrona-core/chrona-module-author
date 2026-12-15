@@ -1,11 +1,29 @@
 import { useRef, useState } from 'react';
 import {
-  Alert, Button, Dialog, FilterBar, Input, ItemRow, PageHeader, PageShell, SectionPanel,
-  Stack, StatusBanner, defineChronaPage, useConfirmation, useLocale, useModuleMutation, useModuleQuery, useUnsavedChanges,
+  Alert, BoundedList, Button, Dialog, FilterBar, Input, ItemRow, PageHeader, PageShell, SectionPanel,
+  Stack, StatusBanner, defineChronaPage, useConfirmation, useLocale, useModuleHost, useModuleMutation, useModuleQuery, useUnsavedChanges,
 } from '@chrona/web-ui';
 import type { RecordItem } from './checklist';
+import { ChecklistWorkspace } from './Workspace';
 
 export default defineChronaPage(function ChecklistPage() {
+  const host = useModuleHost();
+  return host.id === 'sidebar' ? <Summary /> : <Checklist workspace={host.props.layout === 'workspace'} />;
+});
+
+function Summary() {
+  const zh = useLocale() === 'zh-CN';
+  const list = useModuleQuery<{ items: RecordItem[] }>('list');
+  return <SectionPanel title={zh ? '待办清单' : 'Checklist'} count={list.data?.items.length}
+    action={<Button size="xs" disabled={list.isFetching} onClick={() => void list.refetch()}>{zh ? '刷新' : 'Refresh'}</Button>}>
+    {list.isPending && <StatusBanner title={zh ? '正在加载事项…' : 'Loading items…'} />}
+    {list.isError && <Alert>{zh ? '无法读取事项。' : 'Could not load items.'}</Alert>}
+    {list.data && <BoundedList items={list.data.items} getKey={item => item.id}
+      emptyTitle={zh ? '暂无事项' : 'No items yet'} renderItem={item => <ItemRow title={item.title} />} />}
+  </SectionPanel>;
+}
+
+function Checklist({ workspace }: { workspace: boolean }) {
   const zh = useLocale() === 'zh-CN';
   const t = (cn: string, en: string) => zh ? cn : en;
   const [search, setSearch] = useState('');
@@ -48,35 +66,39 @@ export default defineChronaPage(function ChecklistPage() {
   const term = search.trim().toLocaleLowerCase();
   const filtered = allItems.filter(item => item.title.toLocaleLowerCase().includes(term));
 
-  return <PageShell width="standard">
-    <PageHeader
-      level={1}
-      title={t('待办清单', 'Checklist')}
-      actions={<Button size="sm" variant="primary" disabled={pending} onClick={() => setCreating(true)}>{t('添加事项', 'Add item')}</Button>}
-      filters={<FilterBar
-        searchValue={search}
-        onSearchChange={setSearch}
-        searchPlaceholder={t('搜索事项…', 'Search items…')}
-        onReset={term ? () => setSearch('') : undefined}
-        meta={list.data ? t(`共 ${filtered.length} / ${allItems.length} 项`, `${filtered.length} of ${allItems.length}`) : undefined}
-      />}
-    />
+  const addButton = <Button size="sm" variant="primary" disabled={pending} onClick={() => setCreating(true)}>{t('添加事项', 'Add item')}</Button>;
+  const filters = <FilterBar
+    searchValue={search}
+    onSearchChange={setSearch}
+    searchPlaceholder={t('搜索事项…', 'Search items…')}
+    onReset={term ? () => setSearch('') : undefined}
+    meta={list.data ? t(`共 ${filtered.length} / ${allItems.length} 项`, `${filtered.length} of ${allItems.length}`) : undefined}
+  />;
+  const row = (record: RecordItem) => <ItemRow
+    title={record.title}
+    primaryAction={<Button size="xs" variant="outline" disabled={pending} aria-label={t(`编辑「${record.title}」`, `Edit “${record.title}”`)}
+      onClick={() => setEditing({ record, draft: record.title })}>{t('编辑', 'Edit')}</Button>}
+    menuLabel={t(`更多操作：${record.title}`, `More actions for ${record.title}`)}
+    menuItems={[
+      { label: t('删除', 'Delete'), danger: true, disabled: pending, onClick: () => void deleteItem(record) },
+    ]}
+  />;
+  const status = <>
     {remove.isError && <Alert>{t('无法确认是否已删除，请刷新列表核对。', 'Could not confirm the deletion. Refresh the list to check.')}</Alert>}
     {list.isError && <Alert>{t('无法读取事项。', 'Could not load items.')} <Button size="xs" onClick={() => void list.refetch()}>{t('重试', 'Retry')}</Button></Alert>}
     {list.isPending && <StatusBanner title={t('正在加载事项…', 'Loading items…')} />}
-    {list.data && <SectionPanel title={t('事项列表', 'Items')} count={filtered.length} flush>
-      {filtered.length ? <ul className="ui-item-list">{filtered.map(record => <li key={record.id}>
-        <ItemRow
-          title={record.title}
-          primaryAction={<Button size="xs" variant="outline" disabled={pending} aria-label={t(`编辑「${record.title}」`, `Edit “${record.title}”`)}
-            onClick={() => setEditing({ record, draft: record.title })}>{t('编辑', 'Edit')}</Button>}
-          menuLabel={t(`更多操作：${record.title}`, `More actions for ${record.title}`)}
-          menuItems={[
-            { label: t('删除', 'Delete'), danger: true, disabled: pending, onClick: () => void deleteItem(record) },
-          ]}
-        />
-      </li>)}</ul> : <div className="ui-bounded-footer"><span>{term ? t('没有匹配的事项。', 'No matching items.') : t('暂无事项。点击右上角「添加事项」新建。', 'No items yet. Use Add item to create one.')}</span></div>}
-    </SectionPanel>}
+    {list.data && !filtered.length && <StatusBanner title={term ? t('没有匹配的事项。', 'No matching items.') : t('暂无事项。可使用「添加事项」新建。', 'No items yet. Use Add item to create one.')} />}
+  </>;
+
+  return <>
+    {workspace ? <ChecklistWorkspace items={filtered} filters={filters} add={addButton} status={status} row={row} /> :
+      <PageShell width="standard">
+        <PageHeader level={1} title={t('待办清单', 'Checklist')} actions={addButton} filters={filters} />
+        {status}
+        {filtered.length > 0 && <SectionPanel title={t('事项列表', 'Items')} count={filtered.length} flush>
+          <ul className="ui-item-list">{filtered.map(record => <li key={record.id}>{row(record)}</li>)}</ul>
+        </SectionPanel>}
+      </PageShell>}
 
     <Dialog open={creating} title={t('添加事项', 'Add item')} closeLabel={t('关闭', 'Close')} onClose={() => void closeCreate()}>
       <form className="ui-stack" onSubmit={event => {
@@ -113,5 +135,5 @@ export default defineChronaPage(function ChecklistPage() {
         </Stack>
       </form>}
     </Dialog>
-  </PageShell>;
-});
+  </>;
+}

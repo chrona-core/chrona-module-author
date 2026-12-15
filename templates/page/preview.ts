@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import manifest from './module.json';
-import { change, tools, type RecordItem } from './src/checklist';
+import { change, type RecordItem } from './src/checklist';
+import { pages } from './src/pages';
 
 const assets = process.env.CHRONA_WEB_ASSETS;
 if (!assets || !await Bun.file(join(assets, 'web-runtime.js')).exists()) {
@@ -24,22 +25,30 @@ await mkdir(data);
 await Bun.write(join(data, 'web-host.json'), JSON.stringify({ apiKey: setupKey }));
 const ownerTools = manifest.tools.map(tool => ({
   target: { moduleId: app.id, tool: tool.name }, label: `${app.name}.${tool.name}`, moduleId: app.id,
-  inputSchema: { ...tool.parameters, additionalProperties: false }, outputSchema: tool.output,
+  visibility: tool.visibility, inputSchema: { ...tool.parameters, additionalProperties: false }, outputSchema: tool.output,
 }));
+const disconnect: (() => void | Promise<void>)[] = [];
 Reflect.set(globalThis, 'chronaPreview', {
+  onDisconnect: (callback: () => void | Promise<void>) => disconnect.push(callback),
+  readItems: async (call: (target: string, args: object) => Promise<{ items: unknown[] }>, target: string, args = {}) => (await call(target, args)).items,
   ModelError,
   on: (kind: string, cb: typeof register) => { if (kind === 'tool') register = cb; },
   chrona: {
     paths: { module: root, data, content: join(scratch, 'content') }, dependencies: {},
     serve: (server: typeof handle) => { handle = server; },
     async call(target: string | { moduleId: string; tool: string }, args: Record<string, unknown> = {}) {
-      if (typeof target !== 'string' && target.moduleId === app.id) {
-        records = change(records, target.tool, args);
+      const tool = typeof target === 'string'
+        ? target.startsWith(app.name + '.') && target.slice(app.name.length + 1)
+        : target.moduleId === app.id && target.tool;
+      if (tool) {
+        records = change(records, tool, args);
         return { items: records };
       }
       switch (target) {
         case 'modules.list': return { items: [app] };
-        case 'modules.tools': return { items: ownerTools };
+        case 'modules.tools':
+          if (args.target) throw new ModelError('not_found', 'No settings tool');
+          return { items: ownerTools };
         case 'settings.get': return { timezone: 'UTC', runTimeoutMinutes: 45, wake: { minIntervalMs: 180000 } };
         default: return { items: [] };
       }
@@ -51,21 +60,19 @@ try {
   const bundle = await Bun.build({ entrypoints: [join(root, 'web-runtime.js')], target: 'bun', plugins: [{
     name: 'preview-sdk', setup(build) {
       build.onResolve({ filter: /^chrona$/ }, () => ({ path: 'sdk', namespace: 'preview' }));
-      build.onLoad({ filter: /^sdk$/, namespace: 'preview' }, () => ({ loader: 'js', contents: 'export const { ModelError, on, chrona } = globalThis.chronaPreview;' }));
+      build.onLoad({ filter: /^sdk$/, namespace: 'preview' }, () => ({ loader: 'js', contents: 'export const { ModelError, on, onDisconnect, readItems, chrona } = globalThis.chronaPreview; export const applicationCall = chrona.call;' }));
     },
   }] });
   if (!bundle.success) throw new AggregateError(bundle.logs, 'Could not load Chrona Web');
   const runtime = join(scratch, 'web.mjs');
   await Bun.write(runtime, await bundle.outputs[0]!.text());
   await import(pathToFileURL(runtime).href);
-  await register!({
-    id: 'page-set',
-    caller: { kind: 'module', moduleId: app.id, module: app.name, hash: app.activeHash },
-    args: {
-      id: 'main', title: app.name, description: app.description.slice(0, 160), icon: 'folder', layout: 'document', tools,
-      javascript: await Bun.file('dist/page.js').text(),
-    },
-  });
+  for (const args of pages(manifest, await Bun.file('dist/page.js').text())) {
+    await register!({
+      id: 'page-set', args,
+      caller: { kind: 'module', moduleId: app.id, module: app.name, hash: app.activeHash },
+    });
+  }
   const server = Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.PORT ?? 0), fetch: request => handle!(request) });
   const password = crypto.randomUUID();
   const setup = await handle!(new Request(new URL('/api/web/auth/setup', server.url), {
@@ -74,6 +81,7 @@ try {
   if (!setup.ok) { server.stop(true); throw Error(`Preview login setup failed (${setup.status})`); }
   for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, async () => {
     server.stop(true);
+    for (const close of disconnect) await close();
     await rm(scratch, { recursive: true, force: true });
     process.exit();
   });
