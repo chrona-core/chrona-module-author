@@ -63,7 +63,7 @@ function pageTemplate(input: TemplateInput) {
     } } },
   };
   const manifest = {
-    name: input.name, description: input.description, entry: "index.ts", activated: true,
+    name: input.name, description: input.description, entry: "index.ts", register: true, registrationKeys: { "web.page-set": ["main"] },
     uses: ["web.page-set"], effects: [], data: { schema: 1 }, tests: ["test.ts"],
     tools: [
       { name: "list", description: "List checklist items.", fields: [] },

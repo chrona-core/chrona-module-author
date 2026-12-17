@@ -49,7 +49,7 @@ test("[AUTHOR-001] [WEB-073] page template ships the actual locked source and an
   expect(await authorTool(context, "template", request, { kind: "owner" })).toEqual(output);
   const files = new Map(output.files.map(file => [file.path, file.content]));
   const manifest = moduleManifestSchema.parse(JSON.parse(files.get("module.json")!));
-  expect(manifest).toMatchObject({ name: "expenses", activated: true, uses: ["web.page-set"] });
+  expect(manifest).toMatchObject({ name: "expenses", register: true, registrationKeys: { "web.page-set": ["main"] }, uses: ["web.page-set"] });
   const { source } = await Bun.file(join(import.meta.dir, "chrona-material.json")).json() as { source: string[] };
   expect(source.filter(path => path.startsWith("templates/page/")).map(path => path.slice("templates/page/".length)).sort()).toEqual([...files.keys()].filter(path => path !== "module.json").sort());
   expect(files.get("src/App.tsx")).toContain("@chrona/web-ui");

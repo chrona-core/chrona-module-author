@@ -234,7 +234,7 @@ export function checkMaterial(
     const manifest = json("module.json");
     if (typeof manifest.name !== "string" || !slug.test(manifest.name) || ["agent", "approvals", "modules", "settings", "secrets", "activity", "timers"].includes(manifest.name)) throw new Error("Invalid or reserved module name.");
     if (expectedName !== undefined && manifest.name !== expectedName) throw new Error("Package manifest name does not match the selected target.");
-    if ("run" in manifest || "pages" in manifest) throw new Error("Use entry instead of run; register pages through web.page-set in the activated handler.");
+    if ("run" in manifest || "pages" in manifest) throw new Error("Use entry instead of run; register pages through web.page-set in the register handler.");
     if ("scopes" in manifest) throw new Error("Top-level scopes is obsolete.");
     if (manifest.admin !== undefined && typeof manifest.admin !== "boolean") throw new Error("admin must be a boolean.");
     const { uses } = manifest;

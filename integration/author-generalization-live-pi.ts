@@ -354,7 +354,7 @@ async function main() {
     const db = new PrismaClient({ adapter: new PrismaBunSqlite({ url: databaseUrl }) });
     stop = () => db.$disconnect();
     const { id: ws } = await db.workspace.create({ data: { id: 'ws_default', name: 'Real Pi acceptance' } });
-    const modules: Record<string, { id: string; hash: string; activated: boolean }> = {};
+    const modules: Record<string, { id: string; hash: string; register: boolean }> = {};
     const platformSdk = join(platform, 'node_modules/chrona');
     const runtime = createStewardRuntime(db, { dataDir, tickSeconds: 1 });
     stop = async () => { try { await runtime.stop(); } finally { await db.$disconnect(); } };
@@ -377,7 +377,7 @@ async function main() {
       }
       const { id } = await db.module.create({ data: { workspaceId: ws, name, activeHash: hash, status: 'active' } });
       await db.moduleVersion.create({ data: { moduleId: id, hash, manifest, source: 'user', status: 'approved', intent: {}, report: {} } });
-      modules[name] = { id, hash, activated: manifest.activated === true };
+      modules[name] = { id, hash, register: manifest.register === true };
     }
     const tapCommand = join(local, 'pi-tap.sh');
     writeFileSync(tapCommand, `#!/bin/sh\nexec ${quote(bun)} ${quote(import.meta.filename)} --tap ${quote(attempt)} "$@"\n`, { mode: 0o700 });
@@ -408,11 +408,12 @@ async function main() {
     stop = async () => { server.stop(true); try { await runtime.stop(); } finally { await db.$disconnect(); } };
     status(`Preparing six approved modules at ${base} (${attempt})`);
     runtime.start();
-    for (const [name, { id, hash, activated }] of Object.entries(modules)) {
-      if (!activated) continue;
-      const now = new Date().toISOString();
-      const reply = await moduleSupervisor(runtime.ports).deliver(id, hash, { trigger: { kind: 'activated', id: 'activated', firedAt: now }, now, params: {} });
-      assert.equal(reply.error, undefined, `${name} activation failed`);
+    const supervisor = moduleSupervisor(runtime.ports);
+    for (const [name, { id, hash, register }] of Object.entries(modules)) {
+      if (!register) continue;
+      const deadline = Date.now() + 60_000;
+      while (Date.now() < deadline && !['ready', 'failed'].includes(supervisor.registration(id, hash).state)) await Bun.sleep(100);
+      assert.equal(supervisor.registration(id, hash).state, 'ready', `${name} registration failed`);
     }
     status(`Chrona listening at ${base} (${attempt})`);
     const browser = await chromium.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });

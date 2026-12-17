@@ -17,7 +17,7 @@
 - 仅当其他工作台需要摘要时才启用 `provideSidebar`。示例独立登记 `surface: 'inline'`、`match: { slot: 'workspace.sidebar' }` 和 `tools: ['list']`。用 `host.id` 分流，摘要只读，按需加载。替换业务时检查列表结果是否适合共享，必要时改用只返回摘要字段的工具。
 - 中英文、深浅主题分别检查 1440×900、1024×768、390×844。验证加载、失败重试、空列表、筛选无结果、未保存编辑、手机返回，以及无扩展、打开、关闭和撤销登记。
 
-`module.json` 的 `uses` 声明应用和系统工具调用，支持 `<module>.<tool>`、`<module>.*` 和 `*`。已知目标时优先精确声明。模板已声明 `web.page-set`。使用 `chrona.secret()` 或 `chrona.token()` 时，分别声明 `secrets.get` 或 `secrets.token`。调用内核治理工具还需 `admin: true`，首次启用需要审批。工具可用 `agentCallable: false` 禁止 Agent Run 调用与工具委托。OAuth 继续在凭据定义中声明 `scopes`。
+`module.json` 的 `uses` 声明应用和系统工具调用，支持 `<module>.<tool>`、`<module>.*` 和 `*`。已知目标时优先精确声明。模板已声明 `web.page-set` 和 `register: true`。在 `registrationKeys["web.page-set"]` 列出所有必需页面 ID，随页面增删一起更新。`on('register')` 只执行可重复的登记，未完成时抛出错误。使用 `chrona.secret()` 或 `chrona.token()` 时，分别声明 `secrets.get` 或 `secrets.token`。调用内核治理工具还需 `admin: true`，首次启用需要审批。工具可用 `agentCallable: false` 禁止 Agent Run 调用与工具委托。OAuth 继续在凭据定义中声明 `scopes`。
 
 `web.page-set` 分别登记独立工作页和扩展页，扩展页不作为启动入口。模块级基础设置通过模块清单中的 `settings` 工具声明，设置 `visibility: ["owner"]` 并返回标准声明式设置。前台业务配置仍可在工作页内组合 `SettingsForm` 和 `SettingRow`。
 
