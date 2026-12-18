@@ -1,4 +1,16 @@
 {
+  "manifestVersion": 1,
+  "version": "0.1.0",
+  "provides": {
+    "workspace": "1.0.0"
+  },
+  "requires": {
+    "kernel.modules": "^1.0.0"
+  },
+  "optional": {
+    "qq.channels": "^1.0.0",
+    "web.pages": "^1.0.0"
+  },
   "name": "author",
   "description": "Guides the current Agent, opens app Git workspaces, imports exact commits or selected material, exports complete material versions, and forwards kernel receipts.",
   "entry": "index.ts",
@@ -16,6 +28,7 @@
   "tools": [
     {
       "name": "observation-points",
+      "contract": "workspace",
       "agentTool": false,
       "description": "Read the approved QQ pilot observation inventory for the supplied exact active version.",
       "visibility": ["modules"],
@@ -111,6 +124,7 @@
     },
     {
       "name": "write",
+      "contract": "workspace",
       "agentTool": false,
       "description": "Write UTF-8 source text under sources/<workspace>/file. Maximum 64 KiB per file. Rejects symlinks, hard links and special files.",
       "visibility": [
@@ -152,6 +166,7 @@
     },
     {
       "name": "read",
+      "contract": "workspace",
       "agentTool": false,
       "description": "Read a UTF-8 source or staged file in a bounded range. Offsets and limit count UTF-16 code units; limit is 1–2000. Rejects files over 64 KiB.",
       "visibility": [
@@ -211,6 +226,7 @@
     },
     {
       "name": "list",
+      "contract": "workspace",
       "agentTool": false,
       "description": "List a source or package directory (maximum 200 entries, 16 KiB output). Use path '' or '.' for the public root; missing paths return not_found. Unsafe entries fail the operation.",
       "visibility": [
@@ -785,6 +801,7 @@
     },
     {
       "name": "submit-admitted",
+      "contract": "workspace",
       "agentCallable": false,
       "description": "Submit an exact Git commit or material under an existing admission. Returns a durable receipt. If selected material fails local checks, use author.validate with path=item.dir, name=item.name, the same material, the returned materialDigest and diagnosticOffset=diagnostics.nextOffset.",
       "visibility": [

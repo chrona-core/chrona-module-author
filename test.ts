@@ -15,7 +15,7 @@ const intent = { changes: ["Create a fixture"], preserves: ["No network"] };
 const submission = { admissionId: "admission-1", requestKey: "material-1", item: { name: "fixture", dir: "packages/release/source", intent } };
 const source = { admissionId: "admission-1", moduleId: "fixture-id", hash: version, to: "sources/imported" };
 const stage = { name: "fixture", from: "sources/work", to: "packages/release", provenance: { kind: "local", label: "Offline fixture" } };
-const manifestText = JSON.stringify({ name: "fixture", entry: "index.ts", tools: [], keepAlive: true, effects: [] });
+const manifestText = JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "fixture", entry: "index.ts", tools: [], keepAlive: true, effects: [] });
 const workspaceCalls = (args: Record<string, unknown>) => {
   assert.deepEqual(args, { uses: [], admin: false });
   return { declaration: "export interface ChronaCalls {}\n" };
@@ -112,7 +112,7 @@ try {
   await assert.rejects(files.snapshot("sources/many"), { code: "too_large" });
 
   const deepEntry = `${Array.from({ length: 13 }, (_, i) => `d${i}`).join("/")}/index.ts`;
-  await files.write("sources/deep/module.json", JSON.stringify({ name: "fixture", entry: { path: deepEntry, runtime: "bun" }, keepAlive: true, effects: [] }));
+  await files.write("sources/deep/module.json", JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "fixture", entry: { path: deepEntry, runtime: "bun" }, keepAlive: true, effects: [] }));
   await files.write(`sources/deep/${deepEntry}`, "export const deep = true;");
   await files.write("sources/deep/chrona-material.json", JSON.stringify({ schema: 1, source: ["module.json", deepEntry], artifacts: [], build: { commands: [], toolchain: "bun", target: "host" } }));
   const deep = await stagePackage(files, parseStage({ ...stage, from: "sources/deep", to: "packages/deep" }));
@@ -122,6 +122,7 @@ try {
   const upstreamError = Object.assign(new Error("lost receipt"), { code: "unknown" });
   const calls: { target: string; args: Record<string, unknown>; options?: { key?: string } }[] = [];
   const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files, async call(target, args, options) {
+    if (target === "modules.compatibility") return { blockers: [], warnings: [] };
     if (target === "workspace-local.calls") return workspaceCalls(args);
     if (target === "web.catalog") return { runtime: "react" };
     calls.push({ target, args, options });
@@ -147,6 +148,7 @@ const receipt = { receiptId: "receipt-1", admissionId: "admission-1", requestKey
 const sourceResult = { moduleId: "fixture-id", hash: version, materialDigest };
 const runtime = await startModule("index.ts", { stubs: {
   "workspace-local.calls": workspaceCalls,
+  "modules.compatibility": () => ({ blockers: [], warnings: [] }),
   'qq.observation-points': (args: Record<string, unknown>) => {
     assert.deepEqual(args, {});
     return { json: '{"schema":1,"points":[]}' };
@@ -300,7 +302,7 @@ try {
   assert.deepEqual(runtime.calls.at(-1)?.params.expectedTarget, { moduleId: 'qq', hash: version });
   const targets = runtime.calls.map((call: { params: { target?: string } }) => targetName(call.params.target));
   assert.ok(targets.includes("workspace-local.calls"));
-  assert.deepEqual(targets.filter(target => target !== "web.catalog" && target !== "workspace-local.calls"), ["modules.list", "modules.submit", "modules.list", "modules.source", "modules.describe", "modules.admit", "modules.source", "modules.submit", "modules.submit", "modules.receipt", "modules.receipt", "modules.receipt", "qq.observation-points"]);
+  assert.deepEqual(targets.filter(target => target !== "modules.compatibility" && target !== "web.catalog" && target !== "workspace-local.calls"), ["modules.list", "modules.submit", "modules.list", "modules.source", "modules.describe", "modules.admit", "modules.source", "modules.submit", "modules.submit", "modules.receipt", "modules.receipt", "modules.receipt", "qq.observation-points"]);
   assert.ok(!targets.some((target: string) => target.startsWith("agent.") || target.startsWith("secrets.")));
   await writeFile(join(paths.data, "output-examples.json"), JSON.stringify(outputExamples));
   console.log("author: bounded files, distribution, exact forwarding, caller visibility and unknown receipts passed");

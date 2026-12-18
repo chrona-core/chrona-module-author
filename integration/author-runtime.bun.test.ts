@@ -43,7 +43,7 @@ async function fixture() {
       // An ordinary caller has only the selected file tools.
       const targets = ["author.list", "author.read", "author.write"];
       const entry = await db.module.create({ data: { workspaceId, name: "author-file-client", activeHash: "v1", status: "active" } });
-      await db.moduleVersion.create({ data: { moduleId: entry.id, hash: "v1", manifest: moduleManifestSchema.parse({ name: entry.name, entry: "index.ts", tests: ["test.ts"], effects: [], keepAlive: true, uses: targets }), source: "user", status: "approved", intent: {}, report: {} } });
+      await db.moduleVersion.create({ data: { moduleId: entry.id, hash: "v1", manifest: moduleManifestSchema.parse({ manifestVersion: 1, version: "0.1.0", name: entry.name, entry: "index.ts", tests: ["test.ts"], effects: [], keepAlive: true, uses: targets }), source: "user", status: "approved", intent: {}, report: {} } });
       const session = await db.agentContext.create({ data: { workspaceId, ownerId: "owner", moduleId: entry.id, hash: "v1" } });
       const token = "author-offline-run", expires = new Date(Date.now() + 120_000);
       const run = await db.run.create({ data: { workspaceId, sessionId: session.id, lane: "foreground", trigger: "message", status: "running", provider: "offline-fixture", tokenHash: createHash("sha256").update(token).digest("hex"), cwd: root, prompt: "No model execution", deadlineAt: expires, leaseUntil: expires } });
@@ -132,7 +132,7 @@ async function releaseWorkspace(root: string, revision: "initial" | "missing" | 
   await mkdir(join(from, "bin"), { recursive: true });
   const migrates = revision === "interrupted" || revision === "upgraded";
   const assets = revision === "initial" ? v1Artifact : v2Artifact;
-  const manifest = { name: app, entry: "index.ts", effects: [],
+  const manifest = { manifestVersion: 1, version: "0.1.0", name: app, entry: "index.ts", effects: [],
     ...(revision === "missing" ? { packages: [missingProgram] } : {}),
     data: migrates ? { schema: 2, migrate: "migrate.ts" } : { schema: 1 },
     tools: [{ name: "inspect", description: "Read current fixture state and exact artifact", visibility: ["owner"],

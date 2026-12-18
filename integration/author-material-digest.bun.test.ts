@@ -5,7 +5,7 @@ import { packageMaterial } from '../distribution';
 import { materialSummary, type MaterialFile } from '../material';
 
 for (const compiled of [false, true]) test(`Author stage digest above 1 MiB matches kernel receipt (${compiled ? 'artifacts' : 'interpreted'})`, () => {
-  const files: MaterialFile[] = [{ path: 'module.json', bytes: Buffer.from(JSON.stringify({ name: 'fixture', entry: 'z.ts', effects: [], keepAlive: true, tools: [] })) }, { path: 'z.ts', bytes: Buffer.alloc(1024 * 1024 + 1, 97) }, { path: 'a.ts', bytes: Buffer.from('source') }];
+  const files: MaterialFile[] = [{ path: 'module.json', bytes: Buffer.from(JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: 'fixture', entry: 'z.ts', effects: [], keepAlive: true, tools: [] })) }, { path: 'z.ts', bytes: Buffer.alloc(1024 * 1024 + 1, 97) }, { path: 'a.ts', bytes: Buffer.from('source') }];
   const artifacts: { path: string; sha256: string; executable: boolean }[] = [];
   if (compiled) {
     const bytes = Buffer.from([0, 255, 1]);

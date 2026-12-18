@@ -260,7 +260,7 @@ export function checkMaterial(
     }
     const tools = manifest.tools ?? [];
     if (!Array.isArray(tools) || tools.length > 64) throw new Error("tools must be an array of at most 64 tools.");
-    if (!tools.length && manifest.keepAlive !== true) throw new Error("A module needs a tool or keepAlive: true.");
+    if (!tools.length && !manifest.keepAlive && !manifest.activated && !manifest.register) throw new Error("A module needs a tool or lifecycle handler.");
     const seen = new Set<string>();
     for (const tool of tools) {
       if (!isObject(tool) || typeof tool.name !== "string" || !slug.test(tool.name) || seen.has(tool.name)) throw new Error("Tools require unique valid names.");
@@ -633,6 +633,11 @@ export async function validateSnapshot(
     throw new AuthorError("conflict", "Submission material changed during preparation.");
   }
   const { checks, declaredTests, tsEntry } = checkMaterial(material, options.expectedName);
+  if (options.call && checks.every(check => check.ok)) {
+    const manifest = JSON.parse(material.find(file => file.path === "module.json")!.bytes.toString("utf8"));
+    const result = await options.call("modules.compatibility", { manifest, offline: true }) as { blockers: string[] };
+    for (const detail of result.blockers) checks.push({ name: "module.json", ok: false, detail, guidance: explainValidation("module.json", detail) });
+  }
   if (checks.some(check => !check.ok)) {
     return { ok: false, path, materialDigest, checks, tests: requested === false ? skipped("not_requested") : skipped("checks_failed"),
       diagnostics: diagnosticPage([], diagnosticOffset) };

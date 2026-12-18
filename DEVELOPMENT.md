@@ -17,7 +17,7 @@
 
 模块可在仓库根目录提供 `meta.json`。`schema` 固定为 `1`。`title`、`descriptionEn`、`category` 为英文，`titleZh`、`description`、`categoryZh` 为简体中文。六个文案字段均必填且不能为空，标题最多 80 字符，简介最多 160 字符，分类最多 60 字符。`icon` 可省略，填写时使用匹配 `/^[a-z][a-z0-9-]{1,40}$/` 的 Lucide kebab-case 名称，例如 `folder-open`。官方模块使用 Store 与 Web 均支持的名称。Web 遇到未知名称时显示 `LayoutGrid`。
 
-把 `meta.json` 纳入 `chrona-material.json` 的 `source`。生成发行目录的构建脚本须把它一同打包。应用清单 `module.json` 继续使用内核既有的严格契约。
+把 `meta.json` 纳入 `chrona-material.json` 的 `source`。生成发行目录的构建脚本须把它一同打包。应用清单 `module.json` 必须声明 `manifestVersion: 1` 和精确 SemVer `version`。`provides` 以本地名声明契约版本，稳定工具的 `contract` 引用该名；`requires`、`optional` 以 `应用名.契约名` 声明 npm SemVer 范围，不能重叠，也不替代 `uses`。声明 `register: true` 时要求 `kernel.lifecycle` 至少为 `1.1.0`，例如 `^1.1.0`。用 `modules.compatibility({manifest, offline: true})` 校验结构与语义，提交前省略 `offline` 复核当前依赖。
 
 主页面注册时，从本模块的 `meta.json` 取 `icon`，以 `title` 和 `descriptionEn` 作为默认文案，以 `titleZh` 和 `description` 填写 `localizations["zh-CN"]`。同模块的其他页面可声明各自的页面文案。
 

@@ -17,6 +17,7 @@ const gitSubmitStep = "For Git delivery, select a full lowercase Git commit ID. 
 export function moduleTemplate(input: TemplateInput): { kind: "module-template"; name: string; files: TemplateFile[]; next: string[] } {
   if (input.variant === "page") return pageTemplate(input);
   const manifest = {
+    manifestVersion: 1, version: "0.1.0",
     name: input.name,
     description: input.description,
     entry: "index.ts",
@@ -63,6 +64,7 @@ function pageTemplate(input: TemplateInput) {
     } } },
   };
   const manifest = {
+    manifestVersion: 1, version: "0.1.0", requires: { "kernel.lifecycle": "^1.1.0", "web.pages": "^1.0.0" },
     name: input.name, description: input.description, entry: "index.ts", register: true, registrationKeys: { "web.page-set": ["main"] },
     uses: ["web.page-set"], effects: [], data: { schema: 1 }, tests: ["test.ts"],
     tools: [

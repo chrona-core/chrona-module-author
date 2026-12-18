@@ -10,7 +10,7 @@ import { authorTool } from "./workflow";
 import { checkMaterial, validateWorkspace } from "./validate";
 
 const build = { commands: ["existing compiler --offline", "existing test command"], toolchain: "host tools already installed", target: "host fixture" };
-const manifest = JSON.stringify({ name: "fixture", entry: { path: "bin/runtime", args: [] }, tools: [], keepAlive: true, effects: [] });
+const manifest = JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "fixture", entry: { path: "bin/runtime", args: [] }, tools: [], keepAlive: true, effects: [] });
 async function fixture(action: (root: string, files: ReturnType<typeof createSourceFiles>, input: ReturnType<typeof parseImport>, binary: Buffer) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), "author-material-"));
   try {
@@ -280,7 +280,7 @@ async function validationFixture(action: (files: ReturnType<typeof createSourceF
   const root = await mkdtemp(join(tmpdir(), "author-validate-"));
   try {
     const files = createSourceFiles(root), path = "sources/check";
-    await files.write(`${path}/module.json`, JSON.stringify({ name: "fixture", entry: "index.ts", tools: [{ name: "check", description: "Check fixture", parameters: { type: "object" }, output: {} }], effects: [] }));
+    await files.write(`${path}/module.json`, JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "fixture", entry: "index.ts", tools: [{ name: "check", description: "Check fixture", parameters: { type: "object" }, output: {} }], effects: [] }));
     await files.write(`${path}/index.ts`, "export {};\n");
     await action(files, path, root);
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -407,7 +407,7 @@ test("validateWorkspace requires bun.lock for every package.json", async () => v
 }));
 
 test("validateWorkspace rejects malformed manifests, missing entries and duplicate tool/page identifiers", async () => validationFixture(async (files, path) => {
-  for (const manifest of ["{", "[]", JSON.stringify({ name: "BAD", entry: "index.ts" }), JSON.stringify({ name: "fixture", entry: "../index.ts" }), JSON.stringify({ name: "fixture", entry: "missing.ts" }), JSON.stringify({ name: "fixture", entry: "index.ts", tools: [{ name: "same", parameters: {} }, { name: "same", parameters: {} }] }), JSON.stringify({ name: "fixture", entry: "index.ts", tools: [{ name: "bad", parameters: [] }] }), JSON.stringify({ name: "fixture", entry: "index.ts", pages: [{ id: "same" }, { id: "same" }] }), JSON.stringify({ name: "fixture", entry: "index.ts", pages: [{ id: "home", layout: "invalid" }] })]) {
+  for (const manifest of ["{", "[]", JSON.stringify({ name: "BAD", entry: "index.ts" }), JSON.stringify({ name: "fixture", entry: "../index.ts" }), JSON.stringify({ name: "fixture", entry: "missing.ts" }), JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "fixture", entry: "index.ts", tools: [{ name: "same", parameters: {} }, { name: "same", parameters: {} }] }), JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "fixture", entry: "index.ts", tools: [{ name: "bad", parameters: [] }] }), JSON.stringify({ name: "fixture", entry: "index.ts", pages: [{ id: "same" }, { id: "same" }] }), JSON.stringify({ name: "fixture", entry: "index.ts", pages: [{ id: "home", layout: "invalid" }] })]) {
     await files.write(`${path}/module.json`, manifest);
     const result = await validateWorkspace(files, { path });
     expect(result.ok).toBe(false);
@@ -627,6 +627,10 @@ test("validateWorkspace catches TypeScript contract errors and enforces zero-CSS
   await files.write(manifestPath, JSON.stringify({ ...manifest, uses: ["modules.list"], admin: true }));
   await files.write(`${path}/index.ts`, 'import { chrona } from "chrona"; export const result = chrona.call("modules.list", { fixture: true });');
   const routed = await validateWorkspace(files, { path, runTests: false }, { async call(target, args) {
+    if (target === "modules.compatibility") {
+      expect(args).toMatchObject({ offline: true, manifest: { manifestVersion: 1, version: "0.1.0" } });
+      return { blockers: [], warnings: [] };
+    }
     if (target === "workspace-local.calls") {
       expect(args).toEqual({ uses: ["modules.list"], admin: true });
       return { declaration: 'export interface ChronaCalls { "modules.list": { args: { fixture: true }; output: string } }\n' };

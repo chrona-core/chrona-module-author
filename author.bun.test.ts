@@ -29,7 +29,7 @@ test("template returns a deterministic valid starter without touching files", as
   const output = await authorTool(context, "template", { name: "expenses", description: "Track expenses" }, { kind: "owner" }) as { kind: string; files: { path: string; content: string }[]; next: string[] };
   expect(output.kind).toBe("module-template");
   expect(output.files.map(file => file.path)).toEqual([".gitignore", "module.json", "index.ts", "test.ts"]);
-  expect(JSON.parse(output.files[1]!.content)).toMatchObject({ name: "expenses", entry: "index.ts", uses: [], tests: ["test.ts"] });
+  expect(JSON.parse(output.files[1]!.content)).toMatchObject({ manifestVersion: 1, version: "0.1.0", name: "expenses", entry: "index.ts", uses: [], tests: ["test.ts"] });
   const submit = checkGuidance(output.next);
   expect(output.next.join(' ')).toContain('Do not register a page');
   expect(submit).toContain('dir: "sources/expenses"');
@@ -117,6 +117,7 @@ test("[AUTHOR-014] direct submit validates before publication and retries with t
     const receipt = { receiptId: "fixed-receipt", state: "submitted" };
     let lookup: (() => unknown) | undefined;
     const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files: createSourceFiles(content), async call(target, args, options) {
+      if (target === "modules.compatibility") return { blockers: [], warnings: [] };
       if (target === "workspace-local.calls") return workspaceCalls;
       if (target === "web.catalog") return { runtime: "react" };
       calls.push({ target, args, key: options?.key });
@@ -228,7 +229,7 @@ test("[AUTHOR-014] direct submit installs locked JSX types before checking a pag
     await mkdir(join(workspace, "dist"));
     await mkdir(join(workspace, "deps/react"), { recursive: true });
     await Promise.all([
-      writeFile(join(workspace, "module.json"), JSON.stringify({ name: "reading", entry: "index.ts", keepAlive: true, tests: ["test.ts"] })),
+      writeFile(join(workspace, "module.json"), JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "reading", entry: "index.ts", keepAlive: true, tests: ["test.ts"] })),
       writeFile(join(workspace, "index.ts"), "export {};"),
       writeFile(join(workspace, "test.ts"), 'throw new Error("Submit must not run application tests");'),
       writeFile(join(workspace, "src/App.tsx"), "export default function App() { return <p>Reading list</p>; }"),
@@ -241,6 +242,7 @@ test("[AUTHOR-014] direct submit installs locked JSX types before checking a pag
     expect(locked.exitCode).toBe(0);
     const receipt = { receiptId: "page-receipt", state: "submitted" };
     const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files: createSourceFiles(content), async call(target) {
+      if (target === "modules.compatibility") return { blockers: [], warnings: [] };
       if (target === "workspace-local.calls") return workspaceCalls;
       if (target === "web.catalog") return { runtime: "react" };
       if (target === "modules.list") return { items: [] };
@@ -266,6 +268,7 @@ test("[AUTHOR-014] submit-admitted rejects unsupported nested parameter keywords
     const dir = "sources/folders";
     let submissions = 0;
     const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files, async call(target) {
+      if (target === "modules.compatibility") return { blockers: [], warnings: [] };
       if (target === "workspace-local.calls") return workspaceCalls;
       if (target === "web.catalog") return { runtime: "react" };
       if (target !== "modules.submit") throw new Error(`Unexpected call: ${target}`);
@@ -318,6 +321,7 @@ test("[AUTHOR-014] submit-admitted rejects invalid output schemas before publica
     const calls: { tool: string; key?: string }[] = [];
     const files = createSourceFiles(content);
     const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files, async call(tool, _args, options) {
+      if (tool === "modules.compatibility") return { blockers: [], warnings: [] };
       if (tool === "workspace-local.calls") return workspaceCalls;
       if (tool === "web.catalog") return { runtime: "react" };
       calls.push({ tool, key: options?.key });
@@ -329,7 +333,7 @@ test("[AUTHOR-014] submit-admitted rejects invalid output schemas before publica
     const input = { admissionId: "fixed-admission", requestKey, item: { name: target.name, dir, intent: { changes: ["Search glossary"] } },
       material: { from: workspace, source: ["module.json", "index.ts"], build: { commands: [], toolchain: "bun", target: "runtime" } } };
     const submit = () => authorTool(context, "submit-admitted", input, { kind: "owner" });
-    const manifestWithOutput = (output: unknown) => ({ name: target.name, entry: "index.ts", tools: [{
+    const manifestWithOutput = (output: unknown) => ({ manifestVersion: 1, version: "0.1.0", name: target.name, entry: "index.ts", tools: [{
       name: "search", description: "Search glossary", parameters: { type: "object" }, output,
     }] });
     const entry = (term: object) => ({ type: "object", properties: { term }, required: ["term"], additionalProperties: false });
@@ -367,13 +371,14 @@ test("[AUTHOR-014] direct submit pins new, active and registered targets", async
     await mkdir(workspace);
     await mkdir(content);
     const files = createSourceFiles(content);
-    await writeFile(join(workspace, "module.json"), JSON.stringify({ name: "mail", entry: "index.ts", tools: [], effects: [], keepAlive: true }));
+    await writeFile(join(workspace, "module.json"), JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "mail", entry: "index.ts", tools: [], effects: [], keepAlive: true }));
     await writeFile(join(workspace, "index.ts"), "export {};");
     const item = { name: "mail", dir: "sources/mail", intent: { changes: ["Connect mail"], preserves: [] } };
     const material = { from: workspace, source: ["module.json", "index.ts"], build: { commands: [], toolchain: "bun", target: "fixture" } };
     for (const activeHash of [undefined, null, "a".repeat(64)]) {
       const calls: { target: string; args: unknown; options: unknown }[] = [];
       const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files, async call(target, args, options) {
+        if (target === "modules.compatibility") return { blockers: [], warnings: [] };
         if (target === "workspace-local.calls") return workspaceCalls;
         if (target === "web.catalog") return { runtime: "react" };
         calls.push({ target, args, options });
