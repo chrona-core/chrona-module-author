@@ -15,7 +15,7 @@ function git(directory: string, args: string[]): Promise<void> {
     execFile("git", ["--no-replace-objects", "-c", `core.hooksPath=${disabled}`, "-c", "core.fsmonitor=false",
       "-c", "maintenance.auto=false", "-c", "protocol.allow=never", "-c", "protocol.file.allow=always",
       "-C", directory, ...args], { env: gitEnvironment, timeout: 30_000, maxBuffer: 64 * 1024 },
-    (error: (Error & { code?: string | number; killed?: boolean }) | null) => {
+    (error: (Error & { code?: string | number | null; killed?: boolean }) | null) => {
       if (!error) return resolve();
       console.error(JSON.stringify({ component: "author", event: "git.import_failed", operation: args[0], code: error.code, timedOut: error.killed }));
       if (error.code === "ENOENT") return reject(new AuthorError("not_found", "Git is required to import an external repository."));

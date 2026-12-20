@@ -18,6 +18,7 @@
 
 | ID | 场景 / 前置条件 (Given) | 触发动作 (When) | 预期表现 (Then) | 异常 / 边界表现 | 验证层级与用例 | 状态 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| AUTHOR-023 | 创建或验证持久化应用 | 两种模板及工作区 | 指导使用 chrona/storage，页面示例可持久化，预加载与类型检查一致 | 迁移材料缺失时报错 | author.bun.test.ts、material.bun.test.ts | tested |
 | AUTHOR-001 | owner 请求新应用模板 | `author.template`（默认 `tool` 或 `page`） | 生成 Manifest 1 并声明契约要求。返回 `kind: module-template`、名称、文件路径与内容、后续指引。页面模板含 Web 注册、锁文件和清单示例，默认紧凑列表，可选双层导航工作台及独立只读摘要（WEB-073），先从用户原话提取可验证结果和排除项，仅澄清影响结果的歧义；替换示例业务后运行 `bun run build`、`bun test.ts`，对照实际结果再提交，本地预览与截图用于可选调试 | 名称用 2–41 个小写字母、数字或连字符，以字母开头。无效名称或变体返回 `invalid`。内联读取不写工作区或跨应用调用 | `Unit` `author.bun.test.ts` — `template returns a deterministic valid starter without touching files`、`page template ships the actual locked source and an activatable Web manifest` | `tested` |
 | AUTHOR-002 | owner 指定新绝对工作目录 | `author.template` 提供 `to` | 落盘与内联模板相同的文件，返回目录、文件路径及指引，生成本地 SDK 开发配置 | 已占用目录拒绝；不允许目标与应用私有存储重叠 | `Unit` `author.bun.test.ts` — `page template writes the same bytes to a new workspace and returns paths only` | `tested` |
 | AUTHOR-004 | 有安全的 `sources/<workspace>` 文件路径 | `author.write` | 写入 UTF-8 文本，返回 `path`、字节 `size`，保留既有可执行属性 | 拒绝非文本/不安全路径、非普通文件、超限输入；分发包只读；当前源码上限 2 MiB，manifest 描述仍为 64 KiB | `Unit` `files.bun.test.ts` — `source writes preserve exact UTF-8 bytes, executable bits and UTF-16 read offsets`；`Integration` `integration/author-runtime.bun.test.ts` — `fresh Author returns bounded missing-source errors through the production native SDK route`（错误断言）；`test.ts`（离线 SDK harness 覆盖实际读写上限） | `tested` |

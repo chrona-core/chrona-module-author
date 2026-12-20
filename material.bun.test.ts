@@ -377,15 +377,25 @@ test("validateWorkspace passes a valid module and discovers a passing local test
   expect(await validateWorkspace(files, { path })).toMatchObject({ ok: true, tests: { ran: true, ok: true, exitCode: 0 } });
 }));
 
-test("validateWorkspace preloads the host SDK in the snapshot without passing its application identity", async () => validationFixture(async (files, path) => {
+test("[AUTHOR-023] validation catches missing migration material", async () => validationFixture(async (files, path) => {
+  await files.write(`${path}/module.json`, JSON.stringify({ manifestVersion: 1, version: "1.0.0", name: "fixture", entry: "index.ts", register: true, data: { schema: 2, migrate: "migrate.ts" } }));
+  const result = await validateWorkspace(files, { path });
+  expect(result.ok).toBe(false);
+  expect(result.checks.find(check => !check.ok)?.detail).toContain("data.migrate");
+}));
+
+test("[AUTHOR-023] validateWorkspace preloads the host SDK in the snapshot without passing its application identity", async () => validationFixture(async (files, path) => {
   const previous = { ...process.env };
   process.env.CHRONA_SDK = new URL("../Chrona/packages/app-sdk", import.meta.url).pathname;
   process.env.CHRONA_SDK_LOADER = join(process.env.CHRONA_SDK, "chrona-sdk-loader.ts");
   process.env.CHRONA_MODULE = "/different-application";
   process.env.CHRONA_IPC_TOKEN = "parent-token";
   try {
-    await files.write(`${path}/sdk.bun.test.ts`, `import { test, expect } from 'bun:test'; import { startModule } from 'chrona/testing';
-      test('SDK loaded without host identity', () => { expect(typeof startModule).toBe('function'); expect(process.env.CHRONA_MODULE).toBeUndefined(); expect(process.env.CHRONA_IPC_TOKEN).toBeUndefined(); });`);
+    await files.write(`${path}/index.ts`, `import { storage } from 'chrona/storage';
+      export const save = () => storage.kv.set('key', 42);`);
+    await files.write(`${path}/sdk.bun.test.ts`, `import { save } from './index'; import { storage } from 'chrona/storage';
+      import { test, expect } from 'bun:test'; import { startModule } from 'chrona/testing';
+      test('SDK loaded without host identity', () => { save(); expect(storage.kv.get('key')).toBe(42); expect(typeof startModule).toBe('function'); expect(process.env.CHRONA_MODULE).toBeUndefined(); expect(process.env.CHRONA_IPC_TOKEN).toBeUndefined(); });`);
     expect(await validateWorkspace(files, { path })).toMatchObject({ ok: true, tests: { ran: true, ok: true } });
   } finally {
     for (const name of ["CHRONA_SDK", "CHRONA_SDK_LOADER", "CHRONA_MODULE", "CHRONA_IPC_TOKEN"]) {

@@ -97,7 +97,7 @@ declare module "bun" {
   export const which: typeof Bun.which;
   export const Transpiler: typeof Bun.Transpiler;
 }
-declare module "bun:sqlite" { export class Database { constructor(filename?: string, options?: any); exec(sql: string): void; query(sql: string): any; prepare(sql: string): any; transaction<T extends (...args: any[]) => any>(fn: T): T; close(throwOnError?: boolean): void; } }
+declare module "bun:sqlite" { export interface DatabaseOptions { readonly?: boolean; create?: boolean; readwrite?: boolean; safeIntegers?: boolean; strict?: boolean } export class Database { constructor(filename?: string, options?: any); exec(sql: string): void; run(sql: string, params?: any): { changes: number }; query<T = unknown, P = unknown>(sql: string): any; prepare(sql: string): any; transaction<T extends (...args: any[]) => any>(fn: T): T; close(throwOnError?: boolean): void; } }
 declare module "bun:test" { export function test(name: string, fn: () => any, timeout?: number): void; export function describe(name: string, fn: () => void): void; export function beforeEach(fn: () => any): void; export function afterEach(fn: () => any): void; export function expect(actual: any): any; }
 declare module "node:fs" {
   export function existsSync(path: string | URL): boolean;
@@ -254,6 +254,7 @@ export function renderWorkspacePreload(options: { processHelper?: string; hasWeb
     "  setup(build) {",
     "    for (const [name, file] of [",
     '      ["chrona", "sdk.ts"],',
+    '      ["chrona/storage", "storage.ts"],',
     '      ["chrona/testing", "testing.ts"],',
     '      ["chrona/preview", "preview.ts"],',
     '      ["chrona/process", "process.ts"],',
@@ -272,6 +273,7 @@ export function renderWorkspaceTsconfig(options: { hasChrona: boolean; hasWebUi:
   if (options.hasChrona) {
     Object.assign(paths, {
       chrona: ["./.chrona/chrona/sdk.d.ts"],
+      "chrona/storage": ["./.chrona/chrona/storage.d.ts"],
       "chrona/testing": ["./.chrona/chrona/testing.d.ts"],
       "chrona/preview": ["./.chrona/chrona/preview.d.ts"],
       "chrona/process": ["./.chrona/chrona/process.d.ts"],

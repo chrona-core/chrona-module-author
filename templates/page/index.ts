@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { storage } from 'chrona/storage';
 import { join } from 'node:path';
 import { chrona, on } from 'chrona';
 import manifest from './module.json';
@@ -16,12 +17,13 @@ on('register', async () => {
 });
 
 on('tool', event => {
-  const file = join(chrona.paths.data, 'checklist.json');
-  const items: RecordItem[] = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : [];
-  const next = change(items, event.id, event.args);
-  if (next !== items) {
-    writeFileSync(`${file}.tmp`, JSON.stringify(next));
-    renameSync(`${file}.tmp`, file);
+  const saved = storage.kv.get('checklist');
+  const items = saved === undefined ? [] : saved;
+  if (!Array.isArray(items) || !items.every((item): item is RecordItem =>
+    !!item && typeof item === 'object' && !Array.isArray(item) && typeof item.id === 'string' && typeof item.title === 'string')) {
+    throw Error('清单数据格式无效。');
   }
+  const next = change(items, event.id, event.args);
+  if (next !== items) storage.kv.set('checklist', next);
   return { result: { items: next } };
 });

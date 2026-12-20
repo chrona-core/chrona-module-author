@@ -1,5 +1,11 @@
 # author 源码与检查
 
+## 存储（AUTHOR-023）
+
+新增 Bun 持久化默认使用 `chrona/storage`，轻量状态用 `storage.kv`，关系与事务用 `storage.sqlite`，无路径语义的附件用 `storage.blob` 并声明 `content: true`。凭据走专用密钥接口。具名文件、源码树或专用库等例外说明原因和恢复方法。保留旧数据和连接语义，格式升级声明 `data.schema` 和根目录 `data.migrate`，提交转换依赖并测试旧副本升级、失败及重启。
+
+在迁移入口中 `await runMigration(1, 2, convert)`，从 `chrona/storage` 导入。仅操作传入的临时 data 目录，失败抛错并保持非零退出。SQLite 转换后调用 `checkIntegrity(db)`，另核对业务记录。仅切换 SDK 不升版本。
+
 ## 紧凑页面与工作台（AUTHOR-001 / WEB-073）
 
 使用 `author.template({ variant: 'page', name, description })` 后，先查活动 Web 的 `web.catalog` 和生成的 `AGENTS.md`。生成材料中的 `src/pages.ts` 同时供激活和本地预览使用。

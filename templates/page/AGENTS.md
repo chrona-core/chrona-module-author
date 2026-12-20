@@ -27,6 +27,10 @@
 
 完全接管一组凭据时，把它列入 `managedCredentials`。需要在写凭据前校验业务字段的 Section 或 Collection 可声明 `validate: true`，由模块用同一业务逻辑处理 `{"action":"validate","input":{...}}`，返回 `{ok,message}`。凭据值不进入 `settings` 的参数或结果。
 
+## 服务端存储
+
+新增 Bun 持久化默认使用 `chrona/storage`，轻量状态用 `storage.kv`，关系与事务用 `storage.sqlite`，无路径语义的附件用 `storage.blob` 并声明 `content: true`。凭据走专用密钥接口。具名文件、源码树或专用库等例外说明原因和恢复方法。保留旧数据和连接语义，格式升级声明 `data.schema` 和根目录 `data.migrate`，提交转换依赖并测试旧副本升级、失败及重启。 前端经模块工具访问，禁止在浏览器包导入宿主存储。
+
 ## 构建与提交
 
 - 运行 `bun run build` 和 `bun test.ts`，然后用 `author.submit` 提交选定源码和制品 `dist/page.js` 及生成的 `dist/page.css`。

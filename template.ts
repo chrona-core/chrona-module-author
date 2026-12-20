@@ -5,6 +5,7 @@ import { observationReviewStep } from "./observation";
 export type TemplateInput = { name: string; description: string; variant?: "tool" | "page" };
 export type TemplateFile = { path: string; content: string };
 
+const storageNote = "For new Bun persistence use chrona/storage by default: storage.kv for JSON, storage.sqlite for transactions, storage.blob for opaque attachments (declare content: true). Use the secrets APIs for credentials. Explain exceptions such as named documents or specialized stores and how to restore them. Preserve old data. For format upgrades declare data.schema and a root data.migrate script, include its dependencies and test upgrading a prior copy, failure and restart.";
 const toolSchemaNote = "Tool schemas in module.json use parameters root type: object, properties and required. Strings allow enum and numbers/integers allow minimum/maximum. Omit root additionalProperties and minLength/maxLength/pattern/default. output is a schema object, allows additionalProperties, and requires each required key in properties.";
 const permissionsNote = 'Declare routed application and system calls in uses as "<module>.<tool>", "<module>.*" or "*". Use exact targets when known. chrona.secret() needs secrets.get and chrona.token() needs secrets.token. Add admin: true only for kernel governance tools, which still need matching uses and require approval when enabled. Set agentCallable: false on tools that must stay out of Agent Runs and tool delegation. Omit top-level scopes and keep OAuth scopes in their credential declarations.';
 
@@ -43,7 +44,7 @@ export function moduleTemplate(input: TemplateInput): { kind: "module-template";
       { path: "test.ts", content: `import { strict as assert } from "node:assert";\nimport { startModule } from "chrona/testing";\n\nconst runtime = await startModule("index.ts", { stubs: {} });\ntry {\n  const reply = await runtime.send({ trigger: { kind: "tool", id: "execute", firedAt: new Date().toISOString(), args: { input: "fixture" }, caller: { kind: "owner", via: null } }, now: new Date().toISOString(), params: {} });\n  assert.equal(reply.error, undefined);
   assert.deepEqual(reply.result?.result, { json: JSON.stringify({ input: "fixture" }) });\n} finally {\n  await runtime.stop();\n}\n` },
     ],
-    next: [planStep,
+    next: [planStep, storageNote,
       "Write the returned files to the application workspace. Replace the echo, example schema and fixture assertions with the requested actions and expected results. Do not register a page for a headless tool.",
       toolSchemaNote, permissionsNote, observationReviewStep,
       "Run bun test.ts.", reviewStep, submitStep(input.name), gitSubmitStep],
@@ -85,7 +86,7 @@ function pageTemplate(input: TemplateInput) {
       ...pageFiles.map(path => ({ path, content: readFileSync(new URL(`./templates/page/${path}`, import.meta.url), "utf8") })),
     ],
     next: [
-      planStep,
+      planStep, storageNote,
       "Write the returned files to the application workspace. Choose document or workspace in src/pages.ts. Enable the read-only workspace.sidebar only when requested. Use web.catalog and compose @chrona/web-ui components. Replace checklist examples in the UI, tools, storage and tests with the requested domain. When both Chat and Web are requested, use the same data and verify a change through one is visible through the other.",
       toolSchemaNote, permissionsNote, observationReviewStep,
       "Run bun install --frozen-lockfile, bun run build and bun test.ts.",

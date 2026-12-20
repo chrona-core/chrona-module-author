@@ -32,6 +32,7 @@ export function explainValidation(name: string, detail: string): string {
     ["Module entry must be a file", "Set entry to an existing source file inside the material."],
     ["String entry must be", "Use a root .ts, .py or .sh entry, or declare an object entry with a runtime."],
     ["Package manifest name does not match", "Make module.json.name equal the target name used for staging or submission."],
+    ["data.migrate", "Include the root data.migrate script and its dependencies. Test it on a copy of the previous data."],
     ["Missing tests", "Declare a root test script in module.json.tests, or run the application checks separately and use runTests:false."],
     ["package.json requires bun.lock", "Include bun.lock with package.json before importing the material."],
     ["pyproject.toml requires uv.lock", "Include uv.lock with pyproject.toml before importing the material."],
@@ -242,6 +243,12 @@ export function checkMaterial(
       uses.some(target => typeof target !== "string" || !useTarget.test(target)) || new Set(uses).size !== uses.length)) {
       throw new Error("uses must be an array of unique routed targets.");
     }
+    if (isObject(manifest.data) && manifest.data.migrate !== undefined) {
+      const migration = manifest.data.migrate;
+      if (typeof migration !== "string" || !script.test(migration) || !indexed.has(migration)) {
+        throw new Error("data.migrate must name an existing root .ts/.py/.sh script in the selected material.");
+      }
+    }
     const declared = manifest.entry;
     const entry = relative(isObject(declared) ? declared.path : declared);
     const file = indexed.get(entry);
@@ -355,6 +362,7 @@ async function typecheckSnapshot(workspace: string, material: MaterialFile[], ts
   if (shims.hasChrona) {
     Object.assign(paths, {
       chrona: [join(workspace, ".chrona/chrona/sdk.d.ts")],
+      "chrona/storage": [join(workspace, ".chrona/chrona/storage.d.ts")],
       "chrona/testing": [join(workspace, ".chrona/chrona/testing.d.ts")],
       "chrona/preview": [join(workspace, ".chrona/chrona/preview.d.ts")],
       "chrona/process": [join(workspace, ".chrona/chrona/process.d.ts")],
@@ -367,8 +375,11 @@ async function typecheckSnapshot(workspace: string, material: MaterialFile[], ts
       "@chrona/web-ui/build-page": [join(workspace, ".chrona/web-ui/build-page.d.ts")],
     });
   }
+  const manifestFile = material.find(file => file.path === "module.json");
+  const migration = manifestFile && JSON.parse(manifestFile.bytes.toString("utf8")).data?.migrate;
   const roots = [
     join(workspace, tsEntry),
+    ...(typeof migration === "string" && migration.endsWith(".ts") ? [join(workspace, migration)] : []),
     ...material
       .filter(file => file.path.startsWith("src/") && (file.path.endsWith(".ts") || file.path.endsWith(".tsx")) && !suite.test(file.path))
       .map(file => join(workspace, file.path)),

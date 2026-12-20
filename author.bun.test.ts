@@ -15,6 +15,8 @@ const workspaceCalls = { declaration: "export interface ChronaCalls {}\n" };
 function checkGuidance(steps: string[]) {
   expect(steps[0]).toContain("latest request and corrections");
   expect(steps[0]).toContain("explicit exclusions");
+  expect(steps.join(" ")).toContain("chrona/storage");
+  expect(steps.join(" ")).toContain("data.migrate");
   const test = steps.findIndex(step => step.includes("bun test.ts"));
   const review = steps.findIndex(step => step.includes("returned values or saved state"));
   const submit = steps.findIndex(step => step.includes("Call author.submit"));
@@ -24,7 +26,7 @@ function checkGuidance(steps: string[]) {
   return steps[submit]!;
 }
 
-test("template returns a deterministic valid starter without touching files", async () => {
+test("[AUTHOR-023] template returns a deterministic valid starter without touching files", async () => {
   const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, get files(): never { throw new Error("template must not access files"); }, async call() { throw new Error("template must not make routed calls"); } };
   const output = await authorTool(context, "template", { name: "expenses", description: "Track expenses" }, { kind: "owner" }) as { kind: string; files: { path: string; content: string }[]; next: string[] };
   expect(output.kind).toBe("module-template");
@@ -42,7 +44,7 @@ test("template returns a deterministic valid starter without touching files", as
     .rejects.toThrow("Use a lowercase application name like read-later");
 });
 
-test("[AUTHOR-001] [WEB-073] page template ships the actual locked source and an activatable Web manifest", async () => {
+test("[AUTHOR-023] [AUTHOR-001] [WEB-073] page template ships the actual locked source and an activatable Web manifest", async () => {
   const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, get files(): never { throw new Error("template must not access workspace files"); }, async call() { throw new Error("template must not make routed calls"); } };
   const request = { name: "expenses", description: "Track expenses", variant: "page" };
   const output = await authorTool(context, "template", request, { kind: "owner" }) as { files: { path: string; content: string }[]; next: string[] };
@@ -53,6 +55,8 @@ test("[AUTHOR-001] [WEB-073] page template ships the actual locked source and an
   const { source } = await Bun.file(join(import.meta.dir, "chrona-material.json")).json() as { source: string[] };
   expect(source.filter(path => path.startsWith("templates/page/")).map(path => path.slice("templates/page/".length)).sort()).toEqual([...files.keys()].filter(path => path !== "module.json").sort());
   expect(files.get("src/App.tsx")).toContain("@chrona/web-ui");
+  expect(files.get("index.ts")).toContain("chrona/storage");
+  expect(files.get("AGENTS.md")).toContain("chrona/storage");
   expect(files.get("src/pages.ts")).toContain("provideSidebar = false");
   expect(files.get("src/Workspace.tsx")).toContain("SplitWorkspace");
   expect(files.get("build.ts")).toContain("buildChronaPage");
@@ -69,7 +73,7 @@ test("[AUTHOR-001] [WEB-073] page template ships the actual locked source and an
   await expect(authorTool(context, "template", { ...request, variant: "invalid" }, { kind: "owner" })).rejects.toThrow("Expected template variant");
 });
 
-test("page template writes the same bytes to a new workspace and returns paths only", async () => {
+test("[AUTHOR-023] page template writes the same bytes to a new workspace and returns paths only", async () => {
   const root = await mkdtemp("/tmp/chrona-author-template-");
   try {
     const content = join(root, "private"), to = join(root, "application");
@@ -93,7 +97,26 @@ test("page template writes the same bytes to a new workspace and returns paths o
     expect(saved.files.every(file => Object.keys(file).length === 1 && "path" in file)).toBe(true);
     for (const file of inline.files) expect(await readFile(join(to, file.path), "utf8")).toEqual(file.content);
     expect(await readFile(join(to, "bunfig.toml"), "utf8")).toContain(".chrona/preload.ts");
-    expect(await readFile(join(to, "tsconfig.json"), "utf8")).toContain("@chrona/web-ui");
+    const config = JSON.parse(await readFile(join(to, "tsconfig.json"), "utf8"));
+    expect(config.compilerOptions.paths["@chrona/web-ui"]).toBeDefined();
+    expect(config.compilerOptions.paths["chrona/storage"]).toEqual(["./.chrona/chrona/storage.d.ts"]);
+    const data = join(root, "test-data");
+    await mkdir(data);
+    const check = Bun.spawnSync([process.execPath, "--no-install", "-e", `
+      import { startModule } from 'chrona/testing';
+      import assert from 'node:assert/strict';
+      const item = { id: crypto.randomUUID(), title: 'saved' };
+      for (const id of ['add', 'list']) {
+        const app = await startModule('index.ts');
+        try {
+          const now = new Date().toISOString();
+          const result = await app.send({ trigger: { kind: 'tool', id, args: id === 'add' ? item : {}, firedAt: now, caller: { kind: 'owner', via: null } }, now, params: {} });
+          assert.deepEqual(result.result?.result, { items: [item] });
+        } finally { await app.stop(); }
+      }
+    `], { cwd: to, env: { PATH: process.env.PATH, CHRONA_DATA: data } });
+    expect(check.stderr.toString()).toBe("");
+    expect(check.exitCode).toBe(0);
     expect(await readFile(join(to, ".chrona/web-ui/build-page.js"), "utf8")).toContain("buildChronaPage");
     expect(await readFile(join(to, ".chrona/chrona/calls.d.ts"), "utf8")).toBe(workspaceCalls.declaration);
     await expect(authorTool(context, "template", { ...input, to }, { kind: "owner" })).rejects.toThrow();
@@ -398,7 +421,8 @@ test("ordinary author material workflow passes the offline SDK author harness", 
   try {
     const code = join(dataDir, "platform", "store", "author");
     await mkdir(code, { recursive: true });
-    await cp(import.meta.dirname, code, { recursive: true });
+    // A development node_modules symlink would install into the shared host checkout.
+    await cp(import.meta.dirname, code, { recursive: true, filter: path => path !== join(import.meta.dirname, 'node_modules') && path !== join(import.meta.dirname, '.git') });
     const install = Bun.spawnSync([process.execPath, "install", "--frozen-lockfile", "--ignore-scripts", "--no-progress"], { cwd: code });
     expect(install.exitCode, install.stderr.toString()).toBe(0);
     const manifest = moduleManifestSchema.parse(JSON.parse(await readFile(join(code, "module.json"), "utf8")));
