@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join, resolve, sep } from "node:path";
+import { join, resolve, sep } from "node:path";
 
 export type WebSdkBundle = {
   buildPageJs: string;
@@ -9,7 +9,7 @@ export type WebSdkBundle = {
   runtimeImports: Record<string, string>;
 };
 
-const defaultRuntimeImports: Record<string, string> = {
+export const defaultRuntimeImports: Record<string, string> = {
   react: "/runtime/react.js",
   "react/jsx-runtime": "/runtime/jsx-runtime.js",
   "react-dom": "/runtime/react-dom.js",
@@ -215,8 +215,8 @@ export async function resolveWebSdk(call?: (target: string, args: Record<string,
           runtimeImports: response.sdk.runtimeImports ?? defaultRuntimeImports,
         };
       }
-    } catch {
-      return undefined;
+    } catch (error) {
+      console.error(JSON.stringify({ component: "author", event: "web_sdk_unavailable", error: String(error) }));
     }
   }
   return undefined;
@@ -268,7 +268,7 @@ export function renderWorkspacePreload(options: { processHelper?: string; hasWeb
   ].join("\n");
 }
 
-export function renderWorkspaceTsconfig(options: { hasChrona: boolean; hasWebUi: boolean }): string {
+export function workspaceCompilerOptions(options: { hasChrona: boolean; hasWebUi: boolean }) {
   const paths: Record<string, string[]> = {};
   if (options.hasChrona) {
     Object.assign(paths, {
@@ -286,31 +286,35 @@ export function renderWorkspaceTsconfig(options: { hasChrona: boolean; hasWebUi:
       "@chrona/web-ui/build-page": ["./.chrona/web-ui/build-page.d.ts"],
     });
   }
-  return `${JSON.stringify({
-    compilerOptions: {
-      target: "ES2022",
-      module: "ESNext",
-      moduleResolution: "bundler",
-      jsx: "react-jsx",
-      strict: true,
-      noEmit: true,
-      skipLibCheck: true,
-      isolatedModules: true,
-      moduleDetection: "force",
+  return {
+    target: "ES2022",
+    module: "ESNext",
+    moduleResolution: "bundler",
+    jsx: "react-jsx",
+    strict: true,
+    noEmit: true,
+    skipLibCheck: true,
+    isolatedModules: true,
+    moduleDetection: "force",
     esModuleInterop: true,
-      resolveJsonModule: true,
-      allowImportingTsExtensions: true,
-      lib: ["ESNext", "DOM", "DOM.Iterable"],
-      types: [],
-      paths,
-    },
+    resolveJsonModule: true,
+    allowImportingTsExtensions: true,
+    lib: ["ESNext", "DOM", "DOM.Iterable"],
+    types: [],
+    paths,
+  };
+}
+
+export function renderWorkspaceTsconfig(options: { hasChrona: boolean; hasWebUi: boolean }): string {
+  return `${JSON.stringify({
+    compilerOptions: workspaceCompilerOptions(options),
     include: ["**/*.ts", "**/*.tsx", ".chrona/globals.d.ts"],
     exclude: ["node_modules", "dist", ".chrona/chrona", ".chrona/chrona-runtime", ".chrona/web-ui"],
   }, null, 2)}\n`;
 }
 
 /** Write non-submitted local SDK shims into an external authoring workspace so plain `bun` and `tsc` work out of the box. */
-export async function writeWorkspaceShims(workspace: string, options: { uses?: string[]; call?: (target: string, args: Record<string, unknown>) => Promise<unknown>; writeProjectConfigs?: boolean } = {}) {
+export async function writeWorkspaceShims(workspace: string, options: { uses?: string[]; admin?: boolean; call?: (target: string, args: Record<string, unknown>) => Promise<unknown>; writeProjectConfigs?: boolean } = {}) {
   const chronaRoot = join(workspace, ".chrona");
   await mkdir(chronaRoot, { recursive: true, mode: 0o700 });
   await writeFile(join(chronaRoot, "globals.d.ts"), WORKSPACE_GLOBALS_DTS, { mode: 0o600 });
@@ -319,7 +323,7 @@ export async function writeWorkspaceShims(workspace: string, options: { uses?: s
     const manifestPath = join(workspace, "module.json");
     let declaration: string | undefined;
     if (options.call && (options.uses || existsSync(manifestPath))) {
-      const { uses = [], admin = false } = options.uses ? { uses: options.uses } : JSON.parse(await readFile(manifestPath, "utf8"));
+      const { uses = [], admin = false } = options.uses ? options : JSON.parse(await readFile(manifestPath, "utf8"));
       const response = await options.call("workspace-local.calls", { uses, admin }) as { declaration?: unknown } | null;
       if (typeof response?.declaration !== "string" || !response.declaration.trim()) throw new Error("Workspace call declarations are unavailable.");
       declaration = response.declaration;
@@ -372,10 +376,4 @@ export async function writeWorkspaceShims(workspace: string, options: { uses?: s
     }
   }
   return { hasChrona: Boolean(sdkDir), hasWebUi: Boolean(webSdk), webSdk };
-}
-
-export async function writeConfigIfAbsent(filePath: string, content: string) {
-  if (existsSync(filePath)) return;
-  await mkdir(dirname(filePath), { recursive: true, mode: 0o700 });
-  await writeFile(filePath, content, { mode: 0o600 });
 }

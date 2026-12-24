@@ -627,6 +627,16 @@ test("local timeout bounds shell descendants holding output pipes", async () => 
   expect(Date.now() - started).toBeLessThan(35_000);
 }), 40_000);
 
+test("[AUTHOR-024] snapshot typechecking includes migration SDK imports when skipping package installation", async () => validationFixture(async (files, path) => {
+  const manifest = JSON.parse((await files.read(`${path}/module.json`)).content);
+  await files.write(`${path}/module.json`, JSON.stringify({ ...manifest, data: { schema: 2, migrate: "migrate.ts" } }));
+  await files.write(`${path}/index.ts`, 'import { Button } from "@chrona/web-ui"; import { other } from "external-package";');
+  await files.write(`${path}/migrate.ts`, 'import { missing } from "chrona/storage";');
+  const result = await validateWorkspace(files, { path, runTests: false });
+  expect(result.diagnostics.items.map(item => item.file).sort()).toEqual(["index.ts", "migrate.ts"]);
+  expect(result.diagnostics.items.find(item => item.file === "index.ts")?.message).toContain("@chrona/web-ui");
+}));
+
 test("[AUTHOR-024] validateWorkspace catches TypeScript contract errors and enforces zero-CSS page artifact rules", async () => validationFixture(async (files, path) => {
   await files.write(`${path}/index.ts`, 'import { chrona } from "chrona"; export async function bad() { return chrona.call("modules.list", { nonexistentOption: 123 }); }\n');
   const brokenTs = await validateWorkspace(files, { path, runTests: false });

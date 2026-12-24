@@ -7,7 +7,7 @@ import { AuthorError, relative, submitDir, type Validate } from "./contracts";
 import type { MaterialFile, SourceFiles } from "./files";
 import { digest, MATERIAL_RECORD, materialSummary, parseMaterialRecord } from "./material";
 import { buildObservationInventory, OBSERVATION_DECLARATIONS, OBSERVATION_INVENTORY } from "./observation";
-import { writeWorkspaceShims } from "./workspace-sdk";
+import { defaultRuntimeImports, workspaceCompilerOptions, writeWorkspaceShims } from "./workspace-sdk";
 
 export type Check = { name: string; ok: boolean; detail?: string; guidance?: string };
 export function explainValidation(name: string, detail: string): string {
@@ -75,16 +75,7 @@ const useTarget = /^(?:\*|[a-z][a-z0-9-]{1,40}\.(?:[a-z][a-z0-9-]{1,40}|\*))$/;
 const suite = /(?:^|\/)[^/]+(?:\.test|_test|\.spec|_spec)\.[jt]sx?$/;
 const skipped = (reason: string): Tests => ({ ran: false, ok: null, exitCode: null, output: "", reason });
 
-const defaultRuntimeImports = new Set([
-  "react",
-  "react/jsx-runtime",
-  "react/jsx-dev-runtime",
-  "react-dom",
-  "react-dom/client",
-  "@tanstack/react-query",
-  "lucide-react",
-  "@chrona/web-ui",
-]);
+const pageImports = new Set([...Object.keys(defaultRuntimeImports), "react/jsx-dev-runtime"]);
 const inlineReactPattern = /__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE|reconcilerVersion/;
 
 const numericParameterFields = ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"];
@@ -200,8 +191,8 @@ export const hasPageDependencies = (material: MaterialFile[]) => material.some(f
 export function checkMaterial(
   material: MaterialFile[],
   expectedName?: string,
-  allowedRuntimeImports: ReadonlySet<string> = defaultRuntimeImports,
-): { checks: Check[]; declaredTests: string[]; tsEntry?: string } {
+  allowedRuntimeImports: ReadonlySet<string> = pageImports,
+) {
   const checks: Check[] = [], indexed = new Map(material.map(file => [file.path, file]));
   let tsEntry: string | undefined;
   const check = (name: string, action: () => void) => {
@@ -230,9 +221,10 @@ export function checkMaterial(
     if (!indexed.get(OBSERVATION_INVENTORY)?.bytes.equals(expected)) throw new Error(`Rebuild ${OBSERVATION_INVENTORY} from the declarations.`);
     if (artifact.sha256 !== digest(expected)) throw new Error(`Update the SHA-256 of ${OBSERVATION_INVENTORY} in ${MATERIAL_RECORD}.`);
   });
+  let manifest: Record<string, unknown> | undefined;
   let declaredTests: string[] = [];
   check("module.json", () => {
-    const manifest = json("module.json");
+    manifest = json("module.json");
     if (typeof manifest.name !== "string" || !slug.test(manifest.name) || ["agent", "approvals", "modules", "settings", "secrets", "activity", "timers"].includes(manifest.name)) throw new Error("Invalid or reserved module name.");
     if (expectedName !== undefined && manifest.name !== expectedName) throw new Error("Package manifest name does not match the selected target.");
     if ("run" in manifest || "pages" in manifest) throw new Error("Use entry instead of run; register pages through web.page-set in the register handler.");
@@ -347,36 +339,21 @@ export function checkMaterial(
     }
     if (indexed.has("pyproject.toml") && !indexed.has("uv.lock")) throw new Error("pyproject.toml requires uv.lock in the workspace.");
   });
-  return { checks, declaredTests, tsEntry };
+  return { checks, declaredTests, tsEntry, manifest };
 }
 
-async function typecheckSnapshot(workspace: string, material: MaterialFile[], tsEntry: string, shims: { hasChrona: boolean; hasWebUi: boolean }): Promise<Typecheck> {
+async function typecheckSnapshot(
+  workspace: string, material: MaterialFile[], tsEntry: string, migration: unknown,
+  hasNodeModules: boolean, shims: { hasChrona: boolean; hasWebUi: boolean },
+): Promise<Typecheck> {
   let tsModule: typeof import("typescript");
   try {
     const loaded = await import("typescript");
     tsModule = ((loaded as unknown as { default?: typeof import("typescript") }).default ?? loaded);
-  } catch {
+  } catch (error) {
+    console.error(JSON.stringify({ component: "author", event: "compiler_unavailable", error: message(error) }));
     return { check: { name: "typecheck", ok: true, detail: "TypeScript compiler unavailable in runtime; skipped." }, diagnostics: [] };
   }
-  const paths: Record<string, string[]> = {};
-  if (shims.hasChrona) {
-    Object.assign(paths, {
-      chrona: [join(workspace, ".chrona/chrona/sdk.d.ts")],
-      "chrona/storage": [join(workspace, ".chrona/chrona/storage.d.ts")],
-      "chrona/testing": [join(workspace, ".chrona/chrona/testing.d.ts")],
-      "chrona/preview": [join(workspace, ".chrona/chrona/preview.d.ts")],
-      "chrona/process": [join(workspace, ".chrona/chrona/process.d.ts")],
-      "chrona/transport": [join(workspace, ".chrona/chrona/transport.d.ts")],
-    });
-  }
-  if (shims.hasWebUi) {
-    Object.assign(paths, {
-      "@chrona/web-ui": [join(workspace, ".chrona/web-ui/web-ui.d.ts")],
-      "@chrona/web-ui/build-page": [join(workspace, ".chrona/web-ui/build-page.d.ts")],
-    });
-  }
-  const manifestFile = material.find(file => file.path === "module.json");
-  const migration = manifestFile && JSON.parse(manifestFile.bytes.toString("utf8")).data?.migrate;
   const roots = [
     join(workspace, tsEntry),
     ...(typeof migration === "string" && migration.endsWith(".ts") ? [join(workspace, migration)] : []),
@@ -385,23 +362,10 @@ async function typecheckSnapshot(workspace: string, material: MaterialFile[], ts
       .map(file => join(workspace, file.path)),
     join(workspace, ".chrona/globals.d.ts"),
   ];
-  const options: import("typescript").CompilerOptions = {
-    strict: true,
-    noEmit: true,
-    skipLibCheck: true,
-    isolatedModules: true,
-    moduleDetection: tsModule.ModuleDetectionKind.Force,
-    esModuleInterop: true,
-    resolveJsonModule: true,
-    allowImportingTsExtensions: true,
-    target: tsModule.ScriptTarget.ES2022,
-    module: tsModule.ModuleKind.ESNext,
-    moduleResolution: tsModule.ModuleResolutionKind.Bundler,
-    jsx: tsModule.JsxEmit.ReactJSX,
-    lib: ["lib.esnext.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"],
-    types: [],
-    paths,
-  };
+  const { options, errors } = tsModule.parseJsonConfigFileContent({
+    compilerOptions: workspaceCompilerOptions(shims), files: roots,
+  }, tsModule.sys, workspace);
+  if (errors.length) throw new Error(tsModule.flattenDiagnosticMessageText(errors[0]!.messageText, " "));
   const host = tsModule.createCompilerHost(options);
   // The bundled compiler's build directory does not exist in the installed package.
   if (await Bun.file(join(import.meta.dir, "lib.esnext.d.ts")).exists()) host.getDefaultLibLocation = () => import.meta.dir;
@@ -411,7 +375,6 @@ async function typecheckSnapshot(workspace: string, material: MaterialFile[], ts
     file.fileName.startsWith(workspace + sep)
     && !file.fileName.includes(`${sep}node_modules${sep}`)
     && !file.fileName.includes(`${sep}.chrona${sep}`);
-  const hasNodeModules = material.some(file => file.path === "package.json");
   const diagnostics: TypeScriptDiagnostic[] = [];
   function addDiagnostic(code: number, text: string, file?: import("typescript").SourceFile, start?: number) {
     const pos = file && start !== undefined ? file.getLineAndCharacterOfPosition(start) : undefined;
@@ -424,9 +387,7 @@ async function typecheckSnapshot(workspace: string, material: MaterialFile[], ts
     if (diagnostic.code === 7016 || (diagnostic.file && !own(diagnostic.file))) continue;
     // When runTests:false skips installing third-party packages, ignore unresolved external package diagnostics except Chrona/@chrona/web-ui.
     const flat = tsModule.flattenDiagnosticMessageText(diagnostic.messageText, " ");
-    if (!hasNodeModules && diagnostic.code === 2307 && !flat.includes("'chrona") && !flat.includes('"@chrona/web-ui') && !flat.includes("'./") && !flat.includes("'../")) {
-      continue;
-    }
+    if (!hasNodeModules && diagnostic.code === 2307 && !/['"](?:chrona|@chrona\/web-ui|\.\.?\/)/.test(flat)) continue;
     addDiagnostic(diagnostic.code, flat, diagnostic.file, diagnostic.start);
   }
   if (shims.hasChrona) {
@@ -458,7 +419,7 @@ async function typecheckSnapshot(workspace: string, material: MaterialFile[], ts
 
 async function runSnapshotChecks(
   material: MaterialFile[],
-  options: { tsEntry?: string; commands: string[][]; runTests: boolean; installTypecheckDependencies?: boolean; call?: (target: string, args: Record<string, unknown>) => Promise<unknown> },
+  options: { manifest: Record<string, unknown>; tsEntry?: string; commands: string[][]; runTests: boolean; installTypecheckDependencies?: boolean; call?: (target: string, args: Record<string, unknown>) => Promise<unknown> },
 ): Promise<{ typecheck?: Typecheck; tests: Tests }> {
   let output = Buffer.alloc(0), started = false;
   let workspace: string | undefined;
@@ -473,13 +434,13 @@ async function runSnapshotChecks(
       await mkdir(dirname(target), { recursive: true });
       await writeFile(target, file.bytes, { mode: file.executable ? 0o700 : 0o600 });
     }
-    const shims = await writeWorkspaceShims(workspace, { call: options.call, writeProjectConfigs: false });
+    const { uses = [], admin = false, data: moduleData, storage } = options.manifest;
+    const shims = await writeWorkspaceShims(workspace, { uses: uses as string[], admin: admin as boolean, call: options.call, writeProjectConfigs: false });
     const { CHRONA_SDK, CHRONA_SDK_LOADER, CHRONA_PROCESS_HELPER, ...host } = process.env;
     const env = Object.fromEntries(Object.entries(host).filter(([key]) => !key.startsWith("CHRONA_")));
     const data = await mkdtemp(join(workspace, ".test-data-"));
     env.CHRONA_DATA = data;
-    const manifest = material.find(file => file.path === "module.json")!;
-    env.CHRONA_RESOURCES = JSON.stringify(JSON.parse(manifest.bytes.toString()).storage ?? {});
+    env.CHRONA_RESOURCES = JSON.stringify(storage ?? {});
     env.CHRONA_CONTENT = join(data, "content");
     await mkdir(env.CHRONA_CONTENT);
     if (CHRONA_SDK && CHRONA_SDK_LOADER) Object.assign(env, { CHRONA_SDK, CHRONA_SDK_LOADER });
@@ -593,7 +554,7 @@ async function runSnapshotChecks(
       }
     }
     const typecheck = options.tsEntry
-      ? await typecheckSnapshot(workspace, hasNode && !installNode ? material.filter(file => file.path !== "package.json") : material, options.tsEntry, shims)
+      ? await typecheckSnapshot(workspace, material, options.tsEntry, isObject(moduleData) ? moduleData.migrate : undefined, installNode, shims)
       : undefined;
     if (typecheck && !typecheck.check.ok) {
       return {
@@ -647,14 +608,13 @@ export async function validateSnapshot(
   if (options.expectedMaterialDigest !== undefined && options.expectedMaterialDigest !== materialDigest) {
     throw new AuthorError("conflict", "Submission material changed during preparation.");
   }
-  const { checks, declaredTests, tsEntry } = checkMaterial(material, options.expectedName);
-  if (options.call && checks.every(check => check.ok)) {
-    const manifest = JSON.parse(material.find(file => file.path === "module.json")!.bytes.toString("utf8"));
+  const { checks, declaredTests, tsEntry, manifest } = checkMaterial(material, options.expectedName);
+  if (options.call && manifest && checks.every(check => check.ok)) {
     const page = material.find(file => file.path === "dist/page.js")?.bytes.toString("utf8");
     const result = await options.call("modules.compatibility", page ? { manifest, page } : { manifest, offline: true }) as { blockers: string[] };
     for (const detail of result.blockers) checks.push({ name: "module.json", ok: false, detail, guidance: explainValidation("module.json", detail) });
   }
-  if (checks.some(check => !check.ok)) {
+  if (!manifest || checks.some(check => !check.ok)) {
     return { ok: false, path, materialDigest, checks, tests: requested === false ? skipped("not_requested") : skipped("checks_failed"),
       diagnostics: diagnosticPage([], diagnosticOffset) };
   }
@@ -673,7 +633,7 @@ export async function validateSnapshot(
       diagnostics: diagnosticPage([], diagnosticOffset),
     };
   }
-  const { typecheck, tests } = await runSnapshotChecks(material, { tsEntry, commands, runTests, installTypecheckDependencies: options.installTypecheckDependencies, call: options.call });
+  const { typecheck, tests } = await runSnapshotChecks(material, { manifest, tsEntry, commands, runTests, installTypecheckDependencies: options.installTypecheckDependencies, call: options.call });
   if (typecheck) checks.push(typecheck.check);
   if (tests.ok === false) {
     const preparationFailed = tests.reason === "dependency_install_failed";
