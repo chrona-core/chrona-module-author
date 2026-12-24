@@ -129,7 +129,7 @@ try {
     throw upstreamError;
   } };
   const validation = await authorTool(context, "validate", { path: "sources/work", runTests: false }, owner) as { ok: boolean; path: string; checks: { name: string; ok: boolean }[]; tests: { ran: boolean } };
-  assert.equal(validation.ok, true);
+  assert.equal(validation.ok, true, JSON.stringify(validation));
   assert.equal(validation.path, "sources/work");
   assert.ok(validation.checks.some(check => check.name === "module.json" && check.ok));
   assert.equal(validation.tests.ran, false);
@@ -146,6 +146,7 @@ try {
 // Real SDK protocol, fake kernel, own temporary content only. No model, network or live database.
 const receipt = { receiptId: "receipt-1", admissionId: "admission-1", requestKey: "material-1", state: "unknown", member: { name: "fixture", moduleId: "fixture-id", hash: version }, approvalId: null, future: { retain: true }, error: { code: "unknown", message: "Delivery uncertain" } };
 const sourceResult = { moduleId: "fixture-id", hash: version, materialDigest };
+const workspacePrefix = ".chrona-resources/workspace/";
 const runtime = await startModule("index.ts", { stubs: {
   "workspace-local.calls": workspaceCalls,
   "modules.compatibility": () => ({ blockers: [], warnings: [] }),
@@ -156,11 +157,12 @@ const runtime = await startModule("index.ts", { stubs: {
   "modules.describe": () => ({ id: source.moduleId, name: "fixture", activeHash: version }),
   "modules.admit": () => ({ admissionId: source.admissionId }),
   "modules.source": async (args: Record<string, unknown>) => {
-    const expected = { ...source, to: args.to === "sources/mail-review" ? "sources/mail-review" : source.to };
+    const expected = { ...source, to: workspacePrefix + (args.to === workspacePrefix + "sources/mail-review" ? "sources/mail-review" : source.to) };
     assert.deepEqual(args, expected);
-    const files = createSourceFiles(paths.content);
-    await files.write(`${expected.to}/module.json`, manifestText);
-    await files.write(`${expected.to}/index.ts`, "export const imported = true;\n");
+    const target = join(paths.content, expected.to);
+    await mkdir(target, { recursive: true });
+    await writeFile(join(target, "module.json"), manifestText);
+    await writeFile(join(target, "index.ts"), "export const imported = true;\n");
     return sourceResult;
   },
   "modules.list": (args: Record<string, unknown>) => {
@@ -170,12 +172,12 @@ const runtime = await startModule("index.ts", { stubs: {
   "modules.submit": async (args: Record<string, unknown>) => {
     if (!("target" in args)) {
       const { requestKey: _key, ...submitted } = submission;
-      assert.deepEqual(args, submitted);
+      assert.deepEqual(args, { ...submitted, item: { ...submitted.item, dir: workspacePrefix + submitted.item.dir } });
       return receipt;
     }
     const target = { name: "fixture", moduleId: "fixture-id", expectedActiveHash: null };
-    const dir = "sources/direct";
-    const snapshot = await createSourceFiles(paths.content).snapshot(dir);
+    const dir = workspacePrefix + "sources/direct";
+    const snapshot = await createSourceFiles(join(paths.content, workspacePrefix)).snapshot("sources/direct");
     const { materialDigest } = materialSummary(snapshot);
     assert.deepEqual(snapshot.map(file => file.path), ["chrona-material.json", "index.ts", "module.json"]);
     assert.deepEqual(args, { target, item: { name: "fixture", dir, intent, materialDigest } });
@@ -194,7 +196,7 @@ async function tool(id: string, args: Record<string, unknown>, caller: typeof ow
 const outputExamples: { tool: string; output: unknown }[] = [];
 async function result(id: string, args: Record<string, unknown>, caller: Parameters<typeof tool>[2] = owner) {
   const reply = await tool(id, args, caller);
-  assert.equal(reply.error, undefined);
+  assert.equal(reply.error, undefined, id + ": " + reply.error);
   outputExamples.push({ tool: id, output: reply.result!.result });
   return reply.result!.result;
 }
@@ -287,7 +289,7 @@ try {
   assert.equal(staged.files, 3);
   assert.deepEqual(await result("submit-admitted", submission, entry), receipt);
   // Replay must still reach kernel even if local staged files changed or disappeared.
-  await rm(join(paths.content, staged.dir), { recursive: true });
+  await rm(join(paths.content, workspacePrefix, staged.dir), { recursive: true });
   assert.deepEqual(await result("submit-admitted", submission), receipt);
   assert.deepEqual(await result("receipt", { receiptId: receipt.receiptId }, entry), receipt);
   assert.deepEqual(await result("receipt", { admissionId: submission.admissionId, requestKey: submission.requestKey }), receipt);

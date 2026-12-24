@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { change, tools } from './src/checklist';
-import manifest from './module.json';
 import { layout, pages, provideSidebar } from './src/pages';
 
-assert.deepEqual(manifest.tools.map(tool => tool.name), tools);
+const manifest = await Bun.file('module.json').json();
+assert.deepEqual(manifest.tools.map((tool: { name: string }) => tool.name), tools);
 const addId = crypto.randomUUID();
 const records = change([], 'add', { id: addId, title: '  第一条事项  ' });
 assert.equal(change(records, 'add', { id: addId, title: '第一条事项' }), records);

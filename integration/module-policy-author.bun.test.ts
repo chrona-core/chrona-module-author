@@ -6,7 +6,7 @@ import fc from "fast-check";
 import { authorTool, type AuthorContext } from "../workflow";
 
 test("Author publishes only foreground authoring tools for general agent discovery", async () => {
-  const manifest = moduleManifestSchema.parse(JSON.parse(await readFile(join(import.meta.dirname, "../module.json"), "utf8")));
+  const manifest = moduleManifestSchema.parse(JSON.parse(await readFile(join(import.meta.dirname, "../../release/author/module.json"), "utf8")));
   expect(manifest.admin).toBe(true);
   expect(manifest.uses).toEqual(["modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
   expect(manifest.tools.every(tool => tool.output)).toBe(true);
@@ -18,7 +18,7 @@ test("Author publishes only foreground authoring tools for general agent discove
 });
 
 test("Author receipt forwarding preserves generated candidate states through the declared JSON output", async () => {
-  const manifest = moduleManifestSchema.parse(await Bun.file(new URL("../module.json", import.meta.url)).json());
+  const manifest = moduleManifestSchema.parse(await Bun.file(new URL("../../release/author/module.json", import.meta.url)).json());
   const output = compileModuleOutput(manifest.tools.find(tool => tool.name === "receipt")!.output!);
   const id = fc.stringMatching(/^[a-z0-9]{1,40}$/);
   const hash = fc.stringMatching(/^[a-f0-9]{64}$/);

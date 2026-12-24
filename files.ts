@@ -2,7 +2,7 @@ import { constants, type BigIntStats } from "node:fs";
 import { lstat, mkdir, open, realpath, rename, unlink, opendir, rm, type FileHandle } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, resolve, sep } from "node:path";
-import { AuthorError, fail, relative, sourceDir, submitDir, type GitSourceSeed } from "./contracts";
+import { AuthorError, fail, relative, sourceDir, submitDir, type GitItem } from "./contracts";
 import { importGitCommit } from "./git-import";
 import { digest, MATERIAL_LIMITS, MATERIAL_RECORD, parseMaterialRecord, SOURCE_LIMITS, validateMaterial, materialSummary, type ImportMaterial, type MaterialRecord, type MaterialFile, workspaceDirectory } from "./material";
 import { buildObservationInventory, OBSERVATION_DECLARATIONS, OBSERVATION_INVENTORY } from "./observation";
@@ -283,7 +283,7 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
   const scope = <T>(action: (scope: Scope, root: FileHandle) => Promise<T>) => io(async scope => action(scope, await absoluteDirectory(scope, root)));
   const activeGitImports = new Set<string>();
   return {
-    async withGitImport<T>(input: GitSourceSeed, key: string, consume: (dir: string) => Promise<T>): Promise<T> {
+    async withGitImport<T>(input: GitItem, key: string, consume: (dir: string) => Promise<T>): Promise<T> {
       if (!input.dir.startsWith("/")) return consume(input.dir);
       const from = workspaceDirectory(input.dir);
       external(from);

@@ -1,4 +1,4 @@
-{
+export const moduleConfig = {
   "manifestVersion": 1,
   "version": "0.1.0",
   "provides": {
@@ -17,7 +17,12 @@
   "content": true,
   "activated": true,
   "admin": true,
-  "uses": ["modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"],
+  "uses": [
+    "modules.*",
+    "qq.observation-points",
+    "web.catalog",
+    "workspace-local.calls"
+  ],
   "effects": [],
   "data": {
     "schema": 1
@@ -31,14 +36,37 @@
       "contract": "workspace",
       "agentTool": false,
       "description": "Read the approved QQ pilot observation inventory for the supplied exact active version.",
-      "visibility": ["modules"],
+      "visibility": [
+        "modules"
+      ],
       "readOnly": true,
       "parameters": {
         "type": "object",
-        "properties": {"moduleId": {"type": "string"}, "hash": {"type": "string"}},
-        "required": ["moduleId", "hash"]
+        "properties": {
+          "moduleId": {
+            "type": "string"
+          },
+          "hash": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "moduleId",
+          "hash"
+        ]
       },
-      "output": {"type": "object", "properties": {"json": {"type": "string"}}, "required": ["json"], "additionalProperties": false}
+      "output": {
+        "type": "object",
+        "properties": {
+          "json": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "json"
+        ],
+        "additionalProperties": false
+      }
     },
     {
       "name": "template",
@@ -295,7 +323,9 @@
           "input": {
             "type": "object",
             "properties": {
-              "requestKey": { "type": "string" },
+              "requestKey": {
+                "type": "string"
+              },
               "material": {
                 "type": "object",
                 "properties": {
@@ -439,8 +469,13 @@
           "dir": {
             "type": "string"
           },
-          "admissionId": { "type": "string" },
-          "admission": { "type": "object", "additionalProperties": true },
+          "admissionId": {
+            "type": "string"
+          },
+          "admission": {
+            "type": "object",
+            "additionalProperties": true
+          },
           "metadata": {
             "type": "string"
           },
@@ -456,12 +491,25 @@
           "receipt": {
             "type": "object",
             "properties": {
-              "name": { "type": "string" },
-              "dir": { "type": "string" },
-              "materialDigest": { "type": "string" },
-              "admission": { "type": "object", "additionalProperties": true }
+              "name": {
+                "type": "string"
+              },
+              "dir": {
+                "type": "string"
+              },
+              "materialDigest": {
+                "type": "string"
+              },
+              "admission": {
+                "type": "object",
+                "additionalProperties": true
+              }
             },
-            "required": ["name", "dir", "materialDigest"],
+            "required": [
+              "name",
+              "dir",
+              "materialDigest"
+            ],
             "additionalProperties": false
           },
           "checks": {
@@ -502,7 +550,7 @@
     {
       "name": "source",
       "agentTool": false,
-      "description": "Open the exact admitted baseline with format: git, or export its material to a new sources/<workspace>. Supply admissionId or provide name and requestKey to request admission. Use seed for verified legacy Git history. Material export optionally copies to a new absolute workspace.",
+      "description": "Open the exact admitted baseline with format: git, or export its material to a new sources/<workspace>. Supply admissionId or provide name and requestKey to request admission. Material export optionally copies to a new absolute workspace.",
       "visibility": [
         "owner"
       ],
@@ -516,24 +564,23 @@
               "admissionId": {
                 "type": "string"
               },
-              "name": { "type": "string" },
-              "requestKey": { "type": "string" },
+              "name": {
+                "type": "string"
+              },
+              "requestKey": {
+                "type": "string"
+              },
               "moduleId": {
                 "type": "string"
               },
               "hash": {
                 "type": "string"
               },
-              "format": { "type": "string", "enum": ["git"] },
-              "seed": {
-                "type": "object",
-                "description": "Optional Git history matching retained legacy source. Requires format: git.",
-                "properties": {
-                  "dir": { "type": "string", "description": "Absolute local Git checkout or bare repo, or an Author content-relative source directory." },
-                  "commit": { "type": "string", "description": "Full lowercase SHA-1 or SHA-256 Git commit ID." }
-                },
-                "required": ["dir", "commit"],
-                "additionalProperties": false
+              "format": {
+                "type": "string",
+                "enum": [
+                  "git"
+                ]
               },
               "workspace": {
                 "type": "string",
@@ -564,19 +611,40 @@
       "name": "checkout",
       "agentTool": true,
       "description": "Modify the existing app in place. Resolve activeHash with modules.list. Open its persistent workspace with to: git, or export the exact active version into a new sources/<workspace>. Compare the latest request with existing flows, tests and stored data. Clarify consequential ambiguity. Test changes with prior data and preserve unrelated behavior.",
-      "visibility": ["owner"],
+      "visibility": [
+        "owner"
+      ],
       "idempotent": false,
       "parameters": {
         "type": "object",
         "properties": {
-          "moduleId": { "type": "string", "description": "Required application ID from modules.list, for example the id of the mail-review application." },
-          "hash": { "type": "string", "description": "Required full 64-character activeHash from modules.list for this application." },
-          "to": { "type": "string", "description": "Set to git to open the app's Git repository, or supply a new Chrona-internal relative source path such as sources/mail-review for material export." },
-          "workspace": { "type": "string", "description": "Optional new absolute host workspace directory for material export, for example /home/dev/work/mail-review. Omit for Git." }
+          "moduleId": {
+            "type": "string",
+            "description": "Required application ID from modules.list, for example the id of the mail-review application."
+          },
+          "hash": {
+            "type": "string",
+            "description": "Required full 64-character activeHash from modules.list for this application."
+          },
+          "to": {
+            "type": "string",
+            "description": "Set to git to open the app's Git repository, or supply a new Chrona-internal relative source path such as sources/mail-review for material export."
+          },
+          "workspace": {
+            "type": "string",
+            "description": "Optional new absolute host workspace directory for material export, for example /home/dev/work/mail-review. Omit for Git."
+          }
         },
-        "required": ["moduleId", "hash", "to"]
+        "required": [
+          "moduleId",
+          "hash",
+          "to"
+        ]
       },
-      "output": { "type": "object", "additionalProperties": true }
+      "output": {
+        "type": "object",
+        "additionalProperties": true
+      }
     },
     {
       "name": "submit",
@@ -613,6 +681,12 @@
                       "type": "string"
                     },
                     "description": "List the user-visible changes this candidate makes."
+                  },
+                  "prepare": {
+                    "type": "object",
+                    "description": "Approve material without activation. For a Git page select the approved target Web hash.",
+                    "properties": { "web": { "type": "string" } },
+                    "additionalProperties": false
                   },
                   "preserves": {
                     "type": "array",
@@ -712,7 +786,9 @@
             "description": "Maximum seconds to wait after submission for approval to be requested, activation or rejection. Omit or pass 0 to return immediately. A shorter call deadline can end the wait early."
           }
         },
-        "required": ["item"]
+        "required": [
+          "item"
+        ]
       },
       "output": {
         "anyOf": [
@@ -720,9 +796,13 @@
             "type": "object",
             "description": "Raw kernel candidate receipt.",
             "properties": {
-              "receiptId": { "type": "string" }
+              "receiptId": {
+                "type": "string"
+              }
             },
-            "required": ["receiptId"],
+            "required": [
+              "receiptId"
+            ],
             "additionalProperties": true
           },
           {
@@ -731,68 +811,158 @@
               "status": {
                 "const": "validation_failed"
               },
-              "path": { "type": "string" },
-              "materialDigest": { "type": "string" },
+              "path": {
+                "type": "string"
+              },
+              "materialDigest": {
+                "type": "string"
+              },
               "checks": {
                 "type": "array",
                 "items": {
                   "type": "object",
                   "properties": {
-                    "name": { "type": "string" },
+                    "name": {
+                      "type": "string"
+                    },
                     "ok": {
                       "const": false
                     },
-                    "detail": { "type": "string" },
-                    "guidance": { "type": "string" }
+                    "detail": {
+                      "type": "string"
+                    },
+                    "guidance": {
+                      "type": "string"
+                    }
                   },
-                  "required": ["name", "ok"],
+                  "required": [
+                    "name",
+                    "ok"
+                  ],
                   "additionalProperties": false
                 }
               },
               "diagnostics": {
                 "type": "object",
                 "properties": {
-                  "total": { "type": "integer" },
-                  "shown": { "type": "integer" },
-                  "omitted": { "type": "integer" },
-                  "offset": { "type": "integer" },
-                  "nextOffset": { "type": ["integer", "null"] },
+                  "total": {
+                    "type": "integer"
+                  },
+                  "shown": {
+                    "type": "integer"
+                  },
+                  "omitted": {
+                    "type": "integer"
+                  },
+                  "offset": {
+                    "type": "integer"
+                  },
+                  "nextOffset": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
                   "items": {
                     "type": "array",
                     "items": {
                       "type": "object",
                       "properties": {
-                        "file": { "type": ["string", "null"] },
-                        "line": { "type": ["integer", "null"] },
-                        "column": { "type": ["integer", "null"] },
-                        "code": { "type": "integer" },
-                        "message": { "type": "string" },
+                        "file": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "line": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "column": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "code": {
+                          "type": "integer"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
                         "messageTruncated": {
                           "const": true
                         }
                       },
-                      "required": ["file", "line", "column", "code", "message"],
+                      "required": [
+                        "file",
+                        "line",
+                        "column",
+                        "code",
+                        "message"
+                      ],
                       "additionalProperties": false
                     }
                   }
                 },
-                "required": ["total", "shown", "omitted", "offset", "nextOffset", "items"],
+                "required": [
+                  "total",
+                  "shown",
+                  "omitted",
+                  "offset",
+                  "nextOffset",
+                  "items"
+                ],
                 "additionalProperties": false
               },
               "tests": {
                 "type": "object",
                 "properties": {
-                  "ran": { "type": "boolean" },
-                  "ok": { "type": ["boolean", "null"] },
-                  "exitCode": { "type": ["integer", "null"] },
-                  "output": { "type": "string" },
-                  "reason": { "type": ["string", "null"] }
+                  "ran": {
+                    "type": "boolean"
+                  },
+                  "ok": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "exitCode": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "output": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
                 },
-                "required": ["ran", "ok", "exitCode", "output", "reason"],
+                "required": [
+                  "ran",
+                  "ok",
+                  "exitCode",
+                  "output",
+                  "reason"
+                ],
                 "additionalProperties": false
               }
             },
-            "required": ["status", "path", "materialDigest", "checks", "diagnostics", "tests"],
+            "required": [
+              "status",
+              "path",
+              "materialDigest",
+              "checks",
+              "diagnostics",
+              "tests"
+            ],
             "additionalProperties": false
           }
         ]
@@ -849,6 +1019,12 @@
                       "type": "string"
                     },
                     "description": "List the user-visible changes this candidate makes."
+                  },
+                  "prepare": {
+                    "type": "object",
+                    "description": "Approve material without activation. For a Git page select the approved target Web hash.",
+                    "properties": { "web": { "type": "string" } },
+                    "additionalProperties": false
                   },
                   "preserves": {
                     "type": "array",
@@ -950,9 +1126,13 @@
             "type": "object",
             "description": "Raw kernel candidate receipt.",
             "properties": {
-              "receiptId": { "type": "string" }
+              "receiptId": {
+                "type": "string"
+              }
             },
-            "required": ["receiptId"],
+            "required": [
+              "receiptId"
+            ],
             "additionalProperties": true
           },
           {
@@ -961,68 +1141,158 @@
               "status": {
                 "const": "validation_failed"
               },
-              "path": { "type": "string" },
-              "materialDigest": { "type": "string" },
+              "path": {
+                "type": "string"
+              },
+              "materialDigest": {
+                "type": "string"
+              },
               "checks": {
                 "type": "array",
                 "items": {
                   "type": "object",
                   "properties": {
-                    "name": { "type": "string" },
+                    "name": {
+                      "type": "string"
+                    },
                     "ok": {
                       "const": false
                     },
-                    "detail": { "type": "string" },
-                    "guidance": { "type": "string" }
+                    "detail": {
+                      "type": "string"
+                    },
+                    "guidance": {
+                      "type": "string"
+                    }
                   },
-                  "required": ["name", "ok"],
+                  "required": [
+                    "name",
+                    "ok"
+                  ],
                   "additionalProperties": false
                 }
               },
               "diagnostics": {
                 "type": "object",
                 "properties": {
-                  "total": { "type": "integer" },
-                  "shown": { "type": "integer" },
-                  "omitted": { "type": "integer" },
-                  "offset": { "type": "integer" },
-                  "nextOffset": { "type": ["integer", "null"] },
+                  "total": {
+                    "type": "integer"
+                  },
+                  "shown": {
+                    "type": "integer"
+                  },
+                  "omitted": {
+                    "type": "integer"
+                  },
+                  "offset": {
+                    "type": "integer"
+                  },
+                  "nextOffset": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
                   "items": {
                     "type": "array",
                     "items": {
                       "type": "object",
                       "properties": {
-                        "file": { "type": ["string", "null"] },
-                        "line": { "type": ["integer", "null"] },
-                        "column": { "type": ["integer", "null"] },
-                        "code": { "type": "integer" },
-                        "message": { "type": "string" },
+                        "file": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "line": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "column": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "code": {
+                          "type": "integer"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
                         "messageTruncated": {
                           "const": true
                         }
                       },
-                      "required": ["file", "line", "column", "code", "message"],
+                      "required": [
+                        "file",
+                        "line",
+                        "column",
+                        "code",
+                        "message"
+                      ],
                       "additionalProperties": false
                     }
                   }
                 },
-                "required": ["total", "shown", "omitted", "offset", "nextOffset", "items"],
+                "required": [
+                  "total",
+                  "shown",
+                  "omitted",
+                  "offset",
+                  "nextOffset",
+                  "items"
+                ],
                 "additionalProperties": false
               },
               "tests": {
                 "type": "object",
                 "properties": {
-                  "ran": { "type": "boolean" },
-                  "ok": { "type": ["boolean", "null"] },
-                  "exitCode": { "type": ["integer", "null"] },
-                  "output": { "type": "string" },
-                  "reason": { "type": ["string", "null"] }
+                  "ran": {
+                    "type": "boolean"
+                  },
+                  "ok": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "exitCode": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "output": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
                 },
-                "required": ["ran", "ok", "exitCode", "output", "reason"],
+                "required": [
+                  "ran",
+                  "ok",
+                  "exitCode",
+                  "output",
+                  "reason"
+                ],
                 "additionalProperties": false
               }
             },
-            "required": ["status", "path", "materialDigest", "checks", "diagnostics", "tests"],
+            "required": [
+              "status",
+              "path",
+              "materialDigest",
+              "checks",
+              "diagnostics",
+              "tests"
+            ],
             "additionalProperties": false
           }
         ]
@@ -1280,17 +1550,25 @@
               "source": {
                 "type": "array",
                 "description": "Select file paths relative to material.from without a leading ./, including module.json.",
-                "items": { "type": "string" }
+                "items": {
+                  "type": "string"
+                }
               },
               "artifacts": {
                 "type": "array",
                 "items": {
                   "type": "object",
                   "properties": {
-                    "path": { "type": "string" },
-                    "executable": { "type": "boolean" }
+                    "path": {
+                      "type": "string"
+                    },
+                    "executable": {
+                      "type": "boolean"
+                    }
                   },
-                  "required": ["path"],
+                  "required": [
+                    "path"
+                  ],
                   "additionalProperties": false
                 },
                 "description": "Select generated files such as dist/page.js by relative path. Set executable for executable files."
@@ -1300,17 +1578,31 @@
                 "properties": {
                   "commands": {
                     "type": "array",
-                    "items": { "type": "string" }
+                    "items": {
+                      "type": "string"
+                    }
                   },
-                  "toolchain": { "type": "string" },
-                  "target": { "type": "string" }
+                  "toolchain": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  }
                 },
-                "required": ["commands", "toolchain", "target"],
+                "required": [
+                  "commands",
+                  "toolchain",
+                  "target"
+                ],
                 "additionalProperties": false,
                 "description": "Record the commands, toolchain and target used to build this material."
               }
             },
-            "required": ["from", "source", "build"],
+            "required": [
+              "from",
+              "source",
+              "build"
+            ],
             "additionalProperties": false
           }
         },
@@ -1398,31 +1690,76 @@
           "diagnostics": {
             "type": "object",
             "properties": {
-              "total": { "type": "integer" },
-              "shown": { "type": "integer" },
-              "omitted": { "type": "integer" },
-              "offset": { "type": "integer" },
-              "nextOffset": { "type": ["integer", "null"] },
+              "total": {
+                "type": "integer"
+              },
+              "shown": {
+                "type": "integer"
+              },
+              "omitted": {
+                "type": "integer"
+              },
+              "offset": {
+                "type": "integer"
+              },
+              "nextOffset": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "items": {
                 "type": "array",
                 "items": {
                   "type": "object",
                   "properties": {
-                    "file": { "type": ["string", "null"] },
-                    "line": { "type": ["integer", "null"] },
-                    "column": { "type": ["integer", "null"] },
-                    "code": { "type": "integer" },
-                    "message": { "type": "string" },
+                    "file": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "line": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "column": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
                     "messageTruncated": {
                       "const": true
                     }
                   },
-                  "required": ["file", "line", "column", "code", "message"],
+                  "required": [
+                    "file",
+                    "line",
+                    "column",
+                    "code",
+                    "message"
+                  ],
                   "additionalProperties": false
                 }
               }
             },
-            "required": ["total", "shown", "omitted", "offset", "nextOffset", "items"],
+            "required": [
+              "total",
+              "shown",
+              "omitted",
+              "offset",
+              "nextOffset",
+              "items"
+            ],
             "additionalProperties": false
           }
         },
@@ -1438,5 +1775,15 @@
       },
       "agentTool": true
     }
-  ]
-}
+  ],
+  "metadata": {
+    "schema": 1,
+    "title": "Author",
+    "titleZh": "应用开发",
+    "description": "创建、检查和提交 Chrona 应用材料。",
+    "descriptionEn": "Create, inspect, and submit Chrona application materials.",
+    "category": "Developer tools",
+    "categoryZh": "开发工具",
+    "icon": "hammer"
+  }
+};

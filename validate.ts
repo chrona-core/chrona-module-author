@@ -402,14 +402,16 @@ async function typecheckSnapshot(workspace: string, material: MaterialFile[], ts
     types: [],
     paths,
   };
-  const program = tsModule.createProgram(roots, options);
+  const host = tsModule.createCompilerHost(options);
+  // The bundled compiler's build directory does not exist in the installed package.
+  if (await Bun.file(join(import.meta.dir, "lib.esnext.d.ts")).exists()) host.getDefaultLibLocation = () => import.meta.dir;
+  const program = tsModule.createProgram(roots, options, host);
   const checker = program.getTypeChecker();
   const own = (file: import("typescript").SourceFile) =>
     file.fileName.startsWith(workspace + sep)
     && !file.fileName.includes(`${sep}node_modules${sep}`)
     && !file.fileName.includes(`${sep}.chrona${sep}`);
   const hasNodeModules = material.some(file => file.path === "package.json");
-  const ignored = new Set([7016, ...(hasNodeModules ? [] : [])]);
   const diagnostics: TypeScriptDiagnostic[] = [];
   function addDiagnostic(code: number, text: string, file?: import("typescript").SourceFile, start?: number) {
     const pos = file && start !== undefined ? file.getLineAndCharacterOfPosition(start) : undefined;
@@ -419,7 +421,7 @@ async function typecheckSnapshot(workspace: string, material: MaterialFile[], ts
       ...(message.length > 1024 ? { message: message.slice(0, 1024), messageTruncated: true } : { message }) });
   }
   for (const diagnostic of tsModule.getPreEmitDiagnostics(program)) {
-    if (ignored.has(diagnostic.code) || (diagnostic.file && !own(diagnostic.file))) continue;
+    if (diagnostic.code === 7016 || (diagnostic.file && !own(diagnostic.file))) continue;
     // When runTests:false skips installing third-party packages, ignore unresolved external package diagnostics except Chrona/@chrona/web-ui.
     const flat = tsModule.flattenDiagnosticMessageText(diagnostic.messageText, " ");
     if (!hasNodeModules && diagnostic.code === 2307 && !flat.includes("'chrona") && !flat.includes('"@chrona/web-ui') && !flat.includes("'./") && !flat.includes("'../")) {
@@ -476,6 +478,8 @@ async function runSnapshotChecks(
     const env = Object.fromEntries(Object.entries(host).filter(([key]) => !key.startsWith("CHRONA_")));
     const data = await mkdtemp(join(workspace, ".test-data-"));
     env.CHRONA_DATA = data;
+    const manifest = material.find(file => file.path === "module.json")!;
+    env.CHRONA_RESOURCES = JSON.stringify(JSON.parse(manifest.bytes.toString()).storage ?? {});
     env.CHRONA_CONTENT = join(data, "content");
     await mkdir(env.CHRONA_CONTENT);
     if (CHRONA_SDK && CHRONA_SDK_LOADER) Object.assign(env, { CHRONA_SDK, CHRONA_SDK_LOADER });
@@ -646,7 +650,8 @@ export async function validateSnapshot(
   const { checks, declaredTests, tsEntry } = checkMaterial(material, options.expectedName);
   if (options.call && checks.every(check => check.ok)) {
     const manifest = JSON.parse(material.find(file => file.path === "module.json")!.bytes.toString("utf8"));
-    const result = await options.call("modules.compatibility", { manifest, offline: true }) as { blockers: string[] };
+    const page = material.find(file => file.path === "dist/page.js")?.bytes.toString("utf8");
+    const result = await options.call("modules.compatibility", page ? { manifest, page } : { manifest, offline: true }) as { blockers: string[] };
     for (const detail of result.blockers) checks.push({ name: "module.json", ok: false, detail, guidance: explainValidation("module.json", detail) });
   }
   if (checks.some(check => !check.ok)) {

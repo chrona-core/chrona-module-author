@@ -391,11 +391,12 @@ test("[AUTHOR-023] validateWorkspace preloads the host SDK in the snapshot witho
   process.env.CHRONA_MODULE = "/different-application";
   process.env.CHRONA_IPC_TOKEN = "parent-token";
   try {
+    await files.write(`${path}/module.json`, JSON.stringify({ manifestVersion: 1, version: "1.0.0", name: "fixture", entry: "index.ts", activated: true, storage: { state: { kind: "kv" } } }));
     await files.write(`${path}/index.ts`, `import { storage } from 'chrona/storage';
-      export const save = () => storage.kv.set('key', 42);`);
+      export const save = () => storage.resource('state', 'kv').set('key', 42);`);
     await files.write(`${path}/sdk.bun.test.ts`, `import { save } from './index'; import { storage } from 'chrona/storage';
       import { test, expect } from 'bun:test'; import { startModule } from 'chrona/testing';
-      test('SDK loaded without host identity', () => { save(); expect(storage.kv.get('key')).toBe(42); expect(typeof startModule).toBe('function'); expect(process.env.CHRONA_MODULE).toBeUndefined(); expect(process.env.CHRONA_IPC_TOKEN).toBeUndefined(); });`);
+      test('SDK loaded without host identity', () => { save(); expect(storage.resource('state', 'kv').get('key')).toBe(42); expect(typeof startModule).toBe('function'); expect(process.env.CHRONA_MODULE).toBeUndefined(); expect(process.env.CHRONA_IPC_TOKEN).toBeUndefined(); });`);
     expect(await validateWorkspace(files, { path })).toMatchObject({ ok: true, tests: { ran: true, ok: true } });
   } finally {
     for (const name of ["CHRONA_SDK", "CHRONA_SDK_LOADER", "CHRONA_MODULE", "CHRONA_IPC_TOKEN"]) {
@@ -626,7 +627,7 @@ test("local timeout bounds shell descendants holding output pipes", async () => 
   expect(Date.now() - started).toBeLessThan(35_000);
 }), 40_000);
 
-test("validateWorkspace catches TypeScript contract errors and enforces zero-CSS page artifact rules", async () => validationFixture(async (files, path) => {
+test("[AUTHOR-024] validateWorkspace catches TypeScript contract errors and enforces zero-CSS page artifact rules", async () => validationFixture(async (files, path) => {
   await files.write(`${path}/index.ts`, 'import { chrona } from "chrona"; export async function bad() { return chrona.call("modules.list", { nonexistentOption: 123 }); }\n');
   const brokenTs = await validateWorkspace(files, { path, runTests: false });
   expect(brokenTs.ok).toBe(false);
@@ -651,6 +652,13 @@ test("validateWorkspace catches TypeScript contract errors and enforces zero-CSS
 
   await files.write(`${path}/index.ts`, 'import { on } from "chrona"; on("tool", () => ({ result: {} }));\n');
   await files.write(`${path}/dist/page.js`, 'import { defineChronaPage } from "@chrona/web-ui"; export default defineChronaPage(() => null);\n');
+  const incompatible = await validateWorkspace(files, { path, runTests: false }, { async call(target, args) {
+    expect(target).toBe("modules.compatibility");
+    expect(args.page).toContain("defineChronaPage");
+    return { blockers: ["@chrona/web-ui does not export defineChronaPage"] };
+  } });
+  expect(incompatible.ok).toBe(false);
+  expect(incompatible.checks).toContainEqual(expect.objectContaining({ detail: "@chrona/web-ui does not export defineChronaPage" }));
   const zeroCssPage = await validateWorkspace(files, { path, runTests: false });
   expect(zeroCssPage.ok).toBe(true);
   expect(zeroCssPage.checks.find(check => check.name === "page-artifacts")).toMatchObject({ ok: true });

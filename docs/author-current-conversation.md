@@ -2,7 +2,7 @@
 
 当前 Agent 在已有 Run 中实现、构建和测试。新建可用 `author.template`。已有应用可用 `author.checkout({moduleId,hash,to:"git"})` 打开持久仓库，使用精确活动 hash 和返回的 `sourceCommit` 核对基线。已有材料也可用原 `to: "sources/<workspace>"` 和可选 `workspace` 导出。已登记但没有活动版本时，使用手头的工作区源码。
 
-使用 Git 交付时，选定完整的小写提交 ID，在 `author.submit` 的 `item.commit` 传入，省略 `material`。如果提交已在内核应用仓库，`item.dir` 可用 `sources/<app>`。从自选目录导入时，用 Git checkout 或 bare repo 的绝对路径作为 `item.dir`。保留原请求键、回执、`member.sourceCommit` 和 `member.hash`。后续核对活动版本使用 `activeHash`，按历史提交回滚使用内核 `modules.rollback`。 [Git 操作说明](../README.md#current-conversation-git-workflow)
+使用 Git 交付时，选定完整的小写提交 ID，在 `author.submit` 的 `item.commit` 传入，省略 `material`。如果提交已在内核应用仓库，`item.dir` 可用 `sources/<app>`。从自选目录导入时，用 Git checkout 或 bare repo 的绝对路径作为 `item.dir`。保留原请求键、回执、`member.sourceCommit` 和 `member.hash`。后续核对活动版本使用 `activeHash`，恢复整个软件组合时选择历史代际，调整个别应用时修改声明或锁并发布新的完整代际。 [Git 操作说明](../README.md#current-conversation-git-workflow)
 
 使用材料交付时，运行对应的构建与 `bun test.ts`，然后调用 `author.submit`，传入 `{item,material,requestKey?}`。在 `item.intent` 写明本次改动和需要保留的行为。`PLAN.md` 可选，选入时只需非空 UTF-8 文本。有观察点时选入 `observation-declarations.json`，Author 生成或核对 `observation-points.json` 制品及摘要。没有点时可省略观察声明。页面的本地预览和截图可用于调试。
 

@@ -99,7 +99,7 @@ export async function authorTool(context: AuthorContext, id: string, args: Recor
       const template = moduleTemplate(input);
       if (!input.to) return template;
       const path = await context.files.writeTemplate(input.to, template.files);
-      await writeWorkspaceShims(path, { call: (target, callArgs) => context.call(target, callArgs) });
+      await writeWorkspaceShims(path, { uses: input.variant === "page" ? ["web.page-set"] : [], call: (target, callArgs) => context.call(target, callArgs) });
       return { kind: template.kind, name: template.name, path, files: template.files.map(({ path }) => ({ path })),
         next: template.next.map(step => step.replace("Write the returned files to the application workspace. ", "")) };
     }
@@ -167,7 +167,7 @@ export async function authorTool(context: AuthorContext, id: string, args: Recor
       return { ...baseline, workspace: exported.to };
     }
     case "source": {
-      const { workspace, requestKey, name: targetName, ...fields } = object(structuredInput(args), ["admissionId", "moduleId", "hash", "to", "workspace", "requestKey", "name", "format", "seed"], ["moduleId", "hash"]);
+      const { workspace, requestKey, name: targetName, ...fields } = object(structuredInput(args), ["admissionId", "moduleId", "hash", "to", "workspace", "requestKey", "name", "format"], ["moduleId", "hash"]);
       const hasAdmission = fields.admissionId !== undefined && fields.admissionId !== "";
       const source = { ...fields, admissionId: hasAdmission ? fields.admissionId : "pending" };
       const input = fields.format === "git" ? parseGitSource(source) : parseSource(source);
@@ -175,9 +175,7 @@ export async function authorTool(context: AuthorContext, id: string, args: Recor
       const admission = hasAdmission ? undefined : await admit(context, text(requestKey), { name: name(targetName), moduleId: input.moduleId, expectedActiveHash: input.hash });
       if (admission) input.admissionId = admission.admissionId;
       if ("format" in input) {
-        const { seed, ...request } = input;
-        const baseline = seed ? await context.files.withGitImport(seed, request.admissionId, dir => context.call("modules.source", { ...request, seed: { ...seed, dir } }))
-          : await context.call("modules.source", request);
+        const baseline = await context.call("modules.source", input);
         if (!admission) return baseline;
         if (!baseline || typeof baseline !== "object" || !("repository" in baseline) || typeof baseline.repository !== "string") {
           throw new AuthorError("failed", "Admitted source did not return a Git repository.");

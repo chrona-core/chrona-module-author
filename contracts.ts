@@ -3,14 +3,13 @@ export class AuthorError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
 export const fail = (message: string): never => { throw new AuthorError("invalid", message); };
-export type Intent = { changes: string[]; preserves: string[] };
+export type Intent = { changes: string[]; preserves: string[]; prepare?: { web?: string } };
 export type Target = { name: string; moduleId: string | null; expectedActiveHash: string | null };
 type SubmissionItem = { name: string; dir: string; intent: Intent };
 export type MaterialItem = SubmissionItem & { materialDigest?: string };
 export type GitItem = SubmissionItem & { commit: string };
 export type Submit = { admissionId: string; requestKey: string; item: MaterialItem | GitItem };
 export type Source = { admissionId: string; moduleId: string; hash: string; to: string };
-export type GitSourceSeed = { dir: string; commit: string };
 export type Receipt = { receiptId: string } | { requestKey: string } | { admissionId: string; requestKey: string };
 export type Provenance = { kind: "local"; label: string } | { kind: "kernel-source"; moduleId: string; hash: string; materialDigest: string };
 export type Stage = { name: string; from: string; to: string; provenance: Provenance };
@@ -46,12 +45,17 @@ function gitCommit(value: unknown): string {
   return value;
 }
 export function intent(value: unknown): Intent {
-  const row = object(value, ["changes", "preserves"], ["changes"]);
+  const row = object(value, ["changes", "preserves", "prepare"], ["changes"]);
   const lines = (value: unknown, min: number) => {
     if (!Array.isArray(value) || value.length < min || value.length > 20) return fail("Expected bounded intent lines.");
     return value.map(line => text(line, 500).trim());
   };
-  return { changes: lines(row.changes, 1), preserves: lines(row.preserves ?? [], 0) };
+  const result: Intent = { changes: lines(row.changes, 1), preserves: lines(row.preserves ?? [], 0) };
+  if (row.prepare !== undefined) {
+    const { web } = object(row.prepare, ["web"], []);
+    result.prepare = web === undefined ? {} : { web: hash(web) };
+  }
+  return result;
 }
 export function relative(value: unknown): string {
   const result = text(value, 4096);
@@ -103,12 +107,9 @@ export function parseSource(value: unknown): Source {
   const row = object(value, ["admissionId", "moduleId", "hash", "to"]);
   return { admissionId: text(row.admissionId), moduleId: text(row.moduleId), hash: hash(row.hash), to: sourceDir(row.to) };
 }
-export function parseGitSource(row: Record<string, unknown>): Omit<Source, "to"> & { format: "git"; seed?: GitSourceSeed } {
-  const input = object(row, ["admissionId", "moduleId", "hash", "format", "seed"], ["admissionId", "moduleId", "hash", "format"]);
-  const source = { admissionId: text(input.admissionId), moduleId: text(input.moduleId), hash: hash(input.hash), format: "git" as const };
-  if (input.seed === undefined) return source;
-  const seed = object(input.seed, ["dir", "commit"]);
-  return { ...source, seed: { dir: gitDirectory(seed.dir), commit: gitCommit(seed.commit) } };
+export function parseGitSource(row: Record<string, unknown>) {
+  const input = object(row, ["admissionId", "moduleId", "hash", "format"]);
+  return { admissionId: text(input.admissionId), moduleId: text(input.moduleId), hash: hash(input.hash), format: "git" as const };
 }
 export function parseReceipt(value: unknown): Receipt {
   if (value && typeof value === "object" && "receiptId" in value) {

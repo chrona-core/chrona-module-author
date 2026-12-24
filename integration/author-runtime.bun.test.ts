@@ -1,4 +1,5 @@
 import { moduleMaterialDigest, snapshotModuleMaterial, storeVersionMaterial } from "../../Chrona/packages/kernel/src/modules/module-artifacts";
+import { installTestModuleVersion, selectTestVersion } from "../../Chrona/packages/kernel/src/__testing__/module-release-test-fixture";
 import { checkoutModule } from "../../Chrona/packages/kernel/src/modules/module-files";
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -33,18 +34,21 @@ async function fixture() {
   }
   try {
     const workspaceId = (await db.workspace.create({ data: { name: "Offline Author runtime" } })).id;
-    const files = await snapshotModuleMaterial(resolve(import.meta.dir, "../.."), "chrona-module-author");
+    const files = await snapshotModuleMaterial(resolve(import.meta.dir, "../../release"), "author");
     const hash = await storeVersionMaterial(join(root, "platform"), files);
     await checkoutModule(join(root, "platform"), `store/${hash}`, files);
     const manifest = moduleManifestSchema.parse(JSON.parse(new TextDecoder().decode(files.find(file => file.path === "module.json")!.bytes)));
-    const author = await db.module.create({ data: { workspaceId, name: "author", activeHash: hash, status: "active" } });
+    const author = await db.module.create({ data: { workspaceId, name: "author", status: "paused", dataSchema: manifest.data.schema } });
     await db.moduleVersion.create({ data: { moduleId: author.id, hash, manifest, source: "user", status: "approved", intent: {}, report: {} } });
+    await selectTestVersion(runtime.ports, author.id, hash);
+    author.activeHash = hash;
     async function fileCaller() {
       // An ordinary caller has only the selected file tools.
       const targets = ["author.list", "author.read", "author.write"];
-      const entry = await db.module.create({ data: { workspaceId, name: "author-file-client", activeHash: "v1", status: "active" } });
-      await db.moduleVersion.create({ data: { moduleId: entry.id, hash: "v1", manifest: moduleManifestSchema.parse({ manifestVersion: 1, version: "0.1.0", name: entry.name, entry: "index.ts", tests: ["test.ts"], effects: [], keepAlive: true, uses: targets }), source: "user", status: "approved", intent: {}, report: {} } });
-      const session = await db.agentContext.create({ data: { workspaceId, ownerId: "owner", moduleId: entry.id, hash: "v1" } });
+      const entry = await db.module.create({ data: { workspaceId, name: "author-file-client", status: "paused" } });
+      const client = moduleManifestSchema.parse({ manifestVersion: 1, version: "0.1.0", name: entry.name, entry: "index.ts", effects: [], keepAlive: true, uses: targets });
+      const hash = await installTestModuleVersion(runtime.ports, entry, client);
+      const session = await db.agentContext.create({ data: { workspaceId, ownerId: "owner", moduleId: entry.id, hash } });
       const token = "author-offline-run", expires = new Date(Date.now() + 120_000);
       const run = await db.run.create({ data: { workspaceId, sessionId: session.id, lane: "foreground", trigger: "message", status: "running", provider: "offline-fixture", tokenHash: createHash("sha256").update(token).digest("hex"), cwd: root, prompt: "No model execution", deadlineAt: expires, leaseUntil: expires } });
       await db.agentRunAdmission.create({ data: { runId: run.id, moduleId: entry.id, hash: session.hash, targets: targets.map(target => ({ target, moduleId: author.id })), attachments: [] } });
@@ -61,7 +65,7 @@ async function fixture() {
       await runtime.service.tick.settled();
     };
     const sweep = (days: number) => collectStore(runtime.ports, new Date(runtime.ports.now().getTime() + days * 86_400_000));
-    return { db, author, fileCaller, call, settleBuilds, sweep, content: join(root, "platform/content", author.id), root, close };
+    return { db, author, fileCaller, call, settleBuilds, sweep, content: join(root, "platform/content", author.id, ".chrona-resources/workspace"), root, close };
   } catch (error) { await close(); throw error; }
 }
 
@@ -127,6 +131,27 @@ function git(workspace: string, ...args: string[]) {
   return stdout.toString();
 }
 
+test("[AUTHOR-021] submit a generated declaration project from its exact Git commit and run the approved tool", async () => {
+  const f = await fixture();
+  try {
+    const name = "fixture-tool", dir = join(f.root, name);
+    await f.call("author.template", { name, description: "Echo input", to: dir });
+    git(dir, "init", "--quiet", "--template=");
+    git(dir, "add", ".");
+    git(dir, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "Template");
+    const commit = git(dir, "rev-parse", "HEAD").trim();
+    await writeFile(join(dir, "index.ts"), 'throw Error("uncommitted")');
+    const sent = candidateReceiptSchema.parse(await f.call("author.submit", {
+      item: { name, dir, commit, intent: { changes: ["Install the generated tool"] } },
+    }));
+    await f.settleBuilds();
+    const receipt = candidateReceiptSchema.parse(await f.call("author.receipt", { receiptId: sent.receiptId }));
+    expect(receipt).toMatchObject({ state: "pending_approval", member: { sourceCommit: commit, selected: false } });
+    await f.call("approvals.resolve", { approval: receipt.approvalId, decision: "approve" }, "approve-template");
+    expect(await f.call(name + ".execute", { input: "approved" })).toEqual({ json: JSON.stringify({ input: "approved" }) });
+  } finally { await f.close(); }
+}, 30000);
+
 async function releaseWorkspace(root: string, revision: "initial" | "missing" | "interrupted" | "upgraded") {
   const from = join(root, revision);
   await mkdir(join(from, "bin"), { recursive: true });
@@ -150,13 +175,13 @@ async function releaseWorkspace(root: string, revision: "initial" | "missing" | 
   if (migrates) {
     await writeFile(join(from, "migrate.ts"), `
 import { join } from "node:path";
-const { migrate } = await new Response(Bun.stdin.stream()).json();
-const path = join(process.env.CHRONA_DATA, "state");
-if (migrate.from !== 1 || migrate.to !== 2 || await Bun.file(path).text() !== ${JSON.stringify(originalData)}) {
-  throw new Error("Unexpected migration input");
-}
-await Bun.write(path, ${JSON.stringify(revision === "interrupted" ? "partial data\n" : "migrated data\n")});
-${revision === "interrupted" ? 'console.error("fixture migration interrupted after a write"); process.exit(73);' : ''}
+import { runMigration } from "chrona/storage";
+await runMigration(1, 2, async directory => {
+  const path = join(directory, "state");
+  if (await Bun.file(path).text() !== ${JSON.stringify(originalData)}) throw new Error("Unexpected migration input");
+  await Bun.write(path, ${JSON.stringify(revision === "interrupted" ? "partial data\n" : "migrated data\n")});
+  ${revision === "interrupted" ? 'console.error("fixture migration interrupted after a write"); process.exit(73);' : ''}
+});
 `);
   }
   return { from, plan, source: ["module.json", "index.ts", ".gitignore", "PLAN.md", "observation-declarations.json", ...(migrates ? ["migrate.ts"] : [])],
@@ -248,7 +273,9 @@ test("Author stages exact Git workspace bytes, replays fixed receipts, and prese
 
     const submitUpgrade = async (revision: "missing" | "interrupted") => {
       const { plan: _plan, ...material } = await releaseWorkspace(f.root, revision);
-      const sent = candidateReceiptSchema.parse(await author("submit", { item: { name: app, dir: `sources/${revision}`, intent }, material }));
+      const result = await author("submit", { item: { name: app, dir: `sources/${revision}`, intent }, material });
+      expect(result, JSON.stringify(result)).toHaveProperty("receiptId");
+      const sent = candidateReceiptSchema.parse(result);
       const materialDigest = moduleMaterialDigest(await snapshotModuleMaterial(f.content, `sources/${revision}`));
       await f.settleBuilds();
       const checked = await receipt({ requestKey: sent.requestKey });
@@ -295,23 +322,13 @@ test("Author stages exact Git workspace bytes, replays fixed receipts, and prese
     expect(await receipt({ receiptId: upgrade.receiptId })).toMatchObject({ state: "approved", member: { selected: true } });
     expect(await inspectAfterRetirement()).toEqual({ hash: upgrade.member.hash, data: "migrated data\n", artifact: [...v2Artifact] });
 
-    const rollback = lifecycleOperationSchema.parse(await f.call("modules.rollback", { moduleId, hash, reason: "Restore original data" }, "restore-release"));
-    expect(rollback).toMatchObject({ status: "pending_approval", moduleId });
-    expect(await f.sweep(33)).toMatchObject({ versionsRemoved: 0, indexesRemoved: 0 });
-    await decide(rollback.approvalId!);
-    expect(await f.call("modules.operation", { operationId: rollback.operationId })).toMatchObject({ status: "done", moduleId, result: { activeHash: hash } });
-    expect(await inspectAfterRetirement()).toEqual(baseline);
-    expect(await receipt({ receiptId: upgrade.receiptId })).toMatchObject({ state: "approved", member: { selected: false } });
-
+    await failure(f.call("modules.rollback", { moduleId, hash, reason: "Restore original data" }, "restore-release"), "not_found");
+    expect(await inspectAfterRetirement()).toEqual({ hash: upgrade.member.hash, data: "migrated data\n", artifact: [...v2Artifact] });
     const removal = lifecycleOperationSchema.parse(await f.call("modules.remove", { moduleId, reason: "Remove the offline fixture" }, "remove-release"));
-    expect(removal).toMatchObject({ status: "pending_approval", moduleId });
-    await decide(removal.approvalId!);
+    expect(removal).toMatchObject({ status: "done", moduleId });
     expect(await f.call("modules.operation", { operationId: removal.operationId })).toMatchObject({ status: "done", moduleId, result: { status: "removed" } });
-    expect(await f.call("modules.list", { name: app })).toMatchObject({ items: [] });
+    expect(await f.db.module.findUniqueOrThrow({ where: { id: moduleId } })).toMatchObject({ status: "paused", activeHash: null });
     expect(await receipt({ receiptId: pending.receiptId })).toMatchObject({ state: "approved", member: { hash, selected: false } });
-    const backups = join(f.root, "platform/removed");
-    const [backup] = await readdir(backups);
-    expect(await readFile(join(backups, backup!, "data", "state"), "utf8")).toBe(originalData);
-    expect(await readFile(join(backups, backup!, "material", "bin", "payload"))).toEqual(v1Artifact);
+    expect(await readFile(join(live, "state"), "utf8")).toBe("migrated data\n");
   } finally { await f.close(); }
 }, 60_000);

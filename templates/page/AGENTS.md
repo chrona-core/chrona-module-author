@@ -17,7 +17,7 @@
 - 仅当其他工作台需要摘要时才启用 `provideSidebar`。示例独立登记 `surface: 'inline'`、`match: { slot: 'workspace.sidebar' }` 和 `tools: ['list']`。用 `host.id` 分流，摘要只读，按需加载。替换业务时检查列表结果是否适合共享，必要时改用只返回摘要字段的工具。
 - 中英文、深浅主题分别检查 1440×900、1024×768、390×844。验证加载、失败重试、空列表、筛选无结果、未保存编辑、手机返回，以及无扩展、打开、关闭和撤销登记。
 
-`module.json` 的 `uses` 声明应用和系统工具调用，支持 `<module>.<tool>`、`<module>.*` 和 `*`。已知目标时优先精确声明。模板已声明 `web.page-set` 和 `register: true`。在 `registrationKeys["web.page-set"]` 列出所有必需页面 ID，随页面增删一起更新。`on('register')` 只执行可重复的登记，未完成时抛出错误。使用 `chrona.secret()` 或 `chrona.token()` 时，分别声明 `secrets.get` 或 `secrets.token`。调用内核治理工具还需 `admin: true`，首次启用需要审批。工具可用 `agentCallable: false` 禁止 Agent Run 调用与工具委托。OAuth 继续在凭据定义中声明 `scopes`。
+`module.config.ts` 的 `uses` 声明应用和系统工具调用，支持 `<module>.<tool>`、`<module>.*` 和 `*`。已知目标时优先精确声明。模板已声明 `web.page-set` 和 `register: true`。在 `registrationKeys["web.page-set"]` 列出所有必需页面 ID，随页面增删一起更新。`on('register')` 只执行可重复的登记，未完成时抛出错误。使用 `chrona.secret()` 或 `chrona.token()` 时，分别声明 `secrets.get` 或 `secrets.token`。调用内核治理工具还需 `admin: true`，首次启用需要审批。工具可用 `agentCallable: false` 禁止 Agent Run 调用与工具委托。OAuth 继续在凭据定义中声明 `scopes`。
 
 `web.page-set` 分别登记独立工作页和扩展页，扩展页不作为启动入口。模块级基础设置通过模块清单中的 `settings` 工具声明，设置 `visibility: ["owner"]` 并返回标准声明式设置。前台业务配置仍可在工作页内组合 `SettingsForm` 和 `SettingRow`。
 
@@ -29,9 +29,9 @@
 
 ## 服务端存储
 
-新增 Bun 持久化默认使用 `chrona/storage`，轻量状态用 `storage.kv`，关系与事务用 `storage.sqlite`，无路径语义的附件用 `storage.blob` 并声明 `content: true`。凭据走专用密钥接口。具名文件、源码树或专用库等例外说明原因和恢复方法。保留旧数据和连接语义，格式升级声明 `data.schema` 和根目录 `data.migrate`，提交转换依赖并测试旧副本升级、失败及重启。 前端经模块工具访问，禁止在浏览器包导入宿主存储。
+在 `storage.config.ts` 声明资源，通过 `chrona/storage` 的 `storage.resource(name, kind)` 访问。Blob 和 content 树须声明 `content: true`。凭据走专用密钥接口。具名文件、源码树或专用库等例外说明原因和恢复方法。保留旧数据和连接语义，格式升级声明 `data.schema` 和根目录 `data.migrate`，提交转换依赖并测试旧副本升级、失败及重启。 前端经模块工具访问，禁止在浏览器包导入宿主存储。
 
 ## 构建与提交
 
-- 运行 `bun run build` 和 `bun test.ts`，然后用 `author.submit` 提交选定源码和制品 `dist/page.js` 及生成的 `dist/page.css`。
+- 按 README 构建独立包并运行包内测试。用 `author.submit` 提交声明和全部输入所在的精确 Git 提交。
 - `preview.ts` 和浏览器截图可用于本地布局调试，例如检查手机视口的主操作和横向溢出。

@@ -2,12 +2,12 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import manifest from './module.json';
 import { change, type RecordItem } from './src/checklist';
 import { pages } from './src/pages';
 
+const manifest = await Bun.file('../release/module.json').json();
 const assets = process.env.CHRONA_WEB_ASSETS;
-if (!assets || !await Bun.file(join(assets, 'web-runtime.js')).exists()) {
+if (!assets || !await Bun.file(join(assets, 'web-entry.ts')).exists()) {
   throw Error('Set CHRONA_WEB_ASSETS to a matching built Chrona Web directory.');
 }
 const root = resolve(assets);
@@ -23,7 +23,7 @@ class ModelError extends Error {
 }
 await mkdir(data);
 await Bun.write(join(data, 'web-host.json'), JSON.stringify({ apiKey: setupKey }));
-const ownerTools = manifest.tools.map(tool => ({
+const ownerTools = manifest.tools.map((tool: { name: string; visibility: string[]; parameters: object; output: object }) => ({
   target: { moduleId: app.id, tool: tool.name }, label: `${app.name}.${tool.name}`, moduleId: app.id,
   visibility: tool.visibility, inputSchema: { ...tool.parameters, additionalProperties: false }, outputSchema: tool.output,
 }));
@@ -57,8 +57,10 @@ Reflect.set(globalThis, 'chronaPreview', {
 });
 
 try {
-  const bundle = await Bun.build({ entrypoints: [join(root, 'web-runtime.js')], target: 'bun', plugins: [{
+  const bundle = await Bun.build({ entrypoints: [join(root, 'web-entry.ts')], target: 'bun', plugins: [{
     name: 'preview-sdk', setup(build) {
+      build.onResolve({ filter: /^chrona\/storage$/ }, () => ({ path: 'storage', namespace: 'preview' }));
+      build.onLoad({ filter: /^storage$/, namespace: 'preview' }, () => ({ loader: 'js', contents: 'export const storage = { resource: () => globalThis.chronaPreview.chrona.paths.data };' }));
       build.onResolve({ filter: /^chrona$/ }, () => ({ path: 'sdk', namespace: 'preview' }));
       build.onLoad({ filter: /^sdk$/, namespace: 'preview' }, () => ({ loader: 'js', contents: 'export const { ModelError, on, onDisconnect, readItems, chrona } = globalThis.chronaPreview; export const applicationCall = chrona.call;' }));
     },
@@ -67,7 +69,7 @@ try {
   const runtime = join(scratch, 'web.mjs');
   await Bun.write(runtime, await bundle.outputs[0]!.text());
   await import(pathToFileURL(runtime).href);
-  for (const args of pages(manifest, await Bun.file('dist/page.js').text())) {
+  for (const args of pages(manifest, await Bun.file('../release/dist/page.js').text())) {
     await register!({
       id: 'page-set', args,
       caller: { kind: 'module', moduleId: app.id, module: app.name, hash: app.activeHash },

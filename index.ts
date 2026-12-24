@@ -1,9 +1,24 @@
 /// <reference path="./self-validation.d.ts" />
 import { applicationCall, chrona, ModelError, on } from "chrona";
+import { relative, sep } from "node:path";
+import { storage } from "chrona/storage";
 import { AuthorError } from "./contracts";
 import { createSourceFiles } from "./files";
 import { authorTool } from "./workflow";
-const context = { self: chrona.self, files: createSourceFiles(chrona.paths.content, [chrona.paths.data, chrona.paths.module]), call: (target: string, args: Record<string, unknown>, options?: { key?: string }) => applicationCall(target, args, options) };
+const workspace = storage.resource("workspace", "tree");
+const prefix = relative(chrona.paths.content, workspace).split(sep).join("/");
+const context = {
+  self: chrona.self,
+  files: createSourceFiles(workspace, [chrona.paths.content, chrona.paths.data, chrona.paths.module]),
+  call(target: string, args: Record<string, unknown>, options?: { key?: string }) {
+    if (target === "modules.source" && args.to) args = { ...args, to: prefix + "/" + args.to };
+    if (target === "modules.submit") {
+      const item = args.item as { dir: string };
+      args = { ...args, item: { ...item, dir: prefix + "/" + item.dir } };
+    }
+    return applicationCall(target, args, options);
+  },
+};
 on("tool", async event => {
   if (event.id === 'observation-points') {
     if (event.caller?.kind !== 'module' || event.caller.module !== 'mind') throw new ModelError('forbidden', 'Mind is required');

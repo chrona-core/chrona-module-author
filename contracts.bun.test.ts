@@ -10,6 +10,12 @@ const intent = fc.record({ changes: fc.array(requestKey, { minLength: 1, maxLeng
 const dir = fc.oneof(name.map(value => `sources/${value}`), name.map(value => `packages/${value}/source`));
 const json = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
+test("[AUTHOR-014] coordinated submission retains the selected Web version", () => {
+  const prepare = { web: "a".repeat(64) };
+  const item = { name: "sample", dir: "sources/work", commit: "b".repeat(40), intent: { changes: ["Use the new SDK"], prepare } };
+  expect(parseSubmit({ admissionId: "admit", requestKey: "submit", item }).item.intent.prepare).toEqual(prepare);
+});
+
 test("admitted submission preserves exact intent and optional digest through JSON", () => {
   const submit = fc.record({ admissionId: id, requestKey, item: fc.record({ name, dir, intent, materialDigest: hash },
     { requiredKeys: ["name", "dir", "intent"] }) });

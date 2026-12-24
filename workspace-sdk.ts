@@ -310,7 +310,7 @@ export function renderWorkspaceTsconfig(options: { hasChrona: boolean; hasWebUi:
 }
 
 /** Write non-submitted local SDK shims into an external authoring workspace so plain `bun` and `tsc` work out of the box. */
-export async function writeWorkspaceShims(workspace: string, options: { call?: (target: string, args: Record<string, unknown>) => Promise<unknown>; writeProjectConfigs?: boolean } = {}) {
+export async function writeWorkspaceShims(workspace: string, options: { uses?: string[]; call?: (target: string, args: Record<string, unknown>) => Promise<unknown>; writeProjectConfigs?: boolean } = {}) {
   const chronaRoot = join(workspace, ".chrona");
   await mkdir(chronaRoot, { recursive: true, mode: 0o700 });
   await writeFile(join(chronaRoot, "globals.d.ts"), WORKSPACE_GLOBALS_DTS, { mode: 0o600 });
@@ -318,8 +318,8 @@ export async function writeWorkspaceShims(workspace: string, options: { call?: (
   if (sdkDir) {
     const manifestPath = join(workspace, "module.json");
     let declaration: string | undefined;
-    if (options.call && existsSync(manifestPath)) {
-      const { uses = [], admin = false } = JSON.parse(await readFile(manifestPath, "utf8")) as { uses?: string[]; admin?: boolean };
+    if (options.call && (options.uses || existsSync(manifestPath))) {
+      const { uses = [], admin = false } = options.uses ? { uses: options.uses } : JSON.parse(await readFile(manifestPath, "utf8"));
       const response = await options.call("workspace-local.calls", { uses, admin }) as { declaration?: unknown } | null;
       if (typeof response?.declaration !== "string" || !response.declaration.trim()) throw new Error("Workspace call declarations are unavailable.");
       declaration = response.declaration;
