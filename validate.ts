@@ -387,7 +387,7 @@ async function typecheckSnapshot(
     if (diagnostic.code === 7016 || (diagnostic.file && !own(diagnostic.file))) continue;
     // When runTests:false skips installing third-party packages, ignore unresolved external package diagnostics except Chrona/@chrona/web-ui.
     const flat = tsModule.flattenDiagnosticMessageText(diagnostic.messageText, " ");
-    if (!hasNodeModules && diagnostic.code === 2307 && !/['"](?:chrona|@chrona\/web-ui|\.\.?\/)/.test(flat)) continue;
+    if (!hasNodeModules && diagnostic.code === 2307 && !/['"](?:(?:chrona|@chrona\/web-ui)['"/]|\.\.?\/)/.test(flat)) continue;
     addDiagnostic(diagnostic.code, flat, diagnostic.file, diagnostic.start);
   }
   if (shims.hasChrona) {
