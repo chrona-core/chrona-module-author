@@ -10,5 +10,5 @@
 
 - 使用活动 Web 的 `web.catalog` 和 `AGENTS.md` 选择布局并实现页面。
 - 运行 `chrona package prepare . --cache ../cache` 和 `chrona package build . ../release --cache ../cache --web-sdk .chrona/web-ui/build-page.js`，用宿主 SDK 在运行包内执行 `test.ts`。
-- 调用 `author.submit`，提供 `item.dir` 和完整 `item.commit`，省略 `material`。
+- 前台 Git 交付使用 `author.submit`，提供 `item.dir`、完整小写 `item.commit` 和 `item.intent`，省略 `material`。Mind 协调任务按阶段指引交付构建结果。
 - 可选本地调试使用 `preview.ts` 或浏览器截图。预览时将 `CHRONA_WEB_ASSETS` 指向匹配版本的 Web 构建目录并运行 `bun run dev`。

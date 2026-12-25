@@ -283,8 +283,8 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
   const scope = <T>(action: (scope: Scope, root: FileHandle) => Promise<T>) => io(async scope => action(scope, await absoluteDirectory(scope, root)));
   const activeGitImports = new Set<string>();
   return {
-    async withGitImport<T>(input: GitItem, key: string, consume: (dir: string) => Promise<T>): Promise<T> {
-      if (!input.dir.startsWith("/")) return consume(input.dir);
+    async withGitImport<T>(input: GitItem, key: string, consume: (dir: string, repository: string) => Promise<T>): Promise<T> {
+      if (!input.dir.startsWith("/")) throw new AuthorError("invalid", "Expected an absolute repository");
       const from = workspaceDirectory(input.dir);
       external(from);
       // Keep the routed arguments stable and prevent another call from cleaning up a live transfer.
@@ -309,7 +309,7 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
             await importGitCommit(repository, from, input.commit);
           });
         });
-        return await consume(`git-imports/${target}`);
+        return await consume(`git-imports/${target}`, resolve(root, "git-imports", target));
       } finally {
         if (staged) {
           const { ino, dev } = staged;

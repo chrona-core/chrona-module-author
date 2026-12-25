@@ -5,12 +5,12 @@ import { observationReviewStep } from "./observation";
 export type TemplateInput = { name: string; description: string; variant?: "tool" | "page" };
 export type TemplateFile = { path: string; content: string };
 
-const storageNote = "Declare resources in the data.storage field of defineModule in module.config.ts and use storage.resource(name, kind) from chrona/storage. Use the secrets APIs for credentials. Explain exceptions such as named documents or specialized stores and how to restore them. Preserve old data. For format upgrades declare data.schema and a root data.migrate script, include its dependencies and test upgrading a prior copy, failure and restart.";
-const toolNote = "Declare named tools in defineModule with input and output schemas from zod. Import the config as a type and implement defineHandlers<typeof config> in index.ts. Return each tool's output directly.";
+const storageNote = "Consult .chrona/chrona/sdk.d.ts for signatures and .chrona/chrona-runtime/build-contract.md for build or delivery details when available. Keep host SDKs out of package.json and .chrona/ out of Git. Declare resources in the data.storage field of defineModule in module.config.ts and use storage.resource(name, kind) from chrona/storage. Use the secrets APIs for credentials. Explain exceptions such as named documents or specialized stores and how to restore them. Preserve old data. For format upgrades declare data.schema and a root data.migrate script, include its dependencies and test upgrading a prior copy, failure and restart.";
+const toolNote = "Use module.config.ts as the single declaration. Define tools with Zod input and output, import config as a type and return results directly from defineHandlers<typeof config> in index.ts. Update readOnly and idempotent to match actual effects. Declare settings by key with a Zod schema and default, title and apply (reload, restart or next-task); read ctx.params in handlers. List tests in build.tests. Never hand-edit generated module.json or meta.json.";
 const permissionsNote = 'Declare routed application and system calls in dependencies or permissions.uses as "<module>.<tool>", "<module>.*" or "*". Use exact targets when known. chrona.secret() needs secrets.get and chrona.token() needs secrets.token. Add permissions.admin: true only for kernel governance tools, which still need matching uses and require approval when enabled. Set agent: "never" on tools that must stay out of Agent Runs and tool delegation. Omit top-level scopes and keep OAuth scopes in their credential declarations.';
 
 function submitStep(name: string) {
-  return `Call author.submit with item {name: "${name}", dir: <absolute Git checkout>, commit: <full lowercase commit ID>, intent: {changes: [...], preserves: [...]}}. Include module.config.ts and all source files, assets and locked inputs in the commit. Omit material and keep the request key and receipt.`;
+  return `Foreground Git delivery: Call author.submit with item {name: "${name}", dir: <absolute Git checkout>, commit: <full lowercase commit ID>, intent: {changes: [...], preserves: [...]}}. Include module.config.ts and all source files, assets and locked inputs in the commit. Omit material. Keep the request key; use author.receipt if uncertain. Report the actual status, not activation on submission. For coordinated Mind delivery, follow the stage instructions instead.`;
 }
 
 export function moduleTemplate(input: TemplateInput): { kind: "module-template"; name: string; files: TemplateFile[]; next: string[] } {
@@ -105,7 +105,7 @@ export default defineModule({
     ],
     next: [
       planStep, storageNote,
-      "Write the returned files to the application workspace. Choose document or workspace in src/pages.ts. Enable the read-only workspace.sidebar only when requested. Use web.catalog and compose @chrona/web-ui components. Replace checklist examples in the UI, tools, storage and tests with the requested domain. When both Chat and Web are requested, use the same data and verify a change through one is visible through the other.",
+      "Write the returned files to the application workspace. Choose document or workspace in src/pages.ts. Enable the read-only workspace.sidebar only when requested. Read AGENTS.md and web.catalog; compose @chrona/web-ui components. Replace checklist examples in the UI, tools, storage and tests with the requested domain. When both Chat and Web are requested, use the same data and verify a change through one is visible through the other.",
       toolNote, permissionsNote, observationReviewStep,
       "Run chrona package prepare . --cache ../cache and chrona package build . ../release --cache ../cache --web-sdk .chrona/web-ui/build-page.js. In the output directory run bun test.ts with the Chrona SDK.",
       "Optional local debugging with preview.ts or browser screenshots. For preview, point CHRONA_WEB_ASSETS to matching built Web assets and run bun run dev.",

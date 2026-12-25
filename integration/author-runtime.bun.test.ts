@@ -34,7 +34,7 @@ async function fixture() {
   }
   try {
     const workspaceId = (await db.workspace.create({ data: { name: "Offline Author runtime" } })).id;
-    const files = await snapshotModuleMaterial(resolve(import.meta.dir, "../../release"), "author");
+    const files = await snapshotModuleMaterial(process.env.CHRONA_TEST_RELEASE ?? resolve(import.meta.dir, "../../release"), "author");
     const hash = await storeVersionMaterial(join(root, "platform"), files);
     await checkoutModule(join(root, "platform"), `store/${hash}`, files);
     const manifest = moduleManifestSchema.parse(JSON.parse(new TextDecoder().decode(files.find(file => file.path === "module.json")!.bytes)));

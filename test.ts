@@ -193,7 +193,9 @@ const now = "2026-11-08T00:00:00Z";
 async function tool(id: string, args: Record<string, unknown>, caller: typeof owner | typeof provider | { kind: "module"; module: string; moduleId: string; hash: string } = owner) {
   return runtime.send({ trigger: { kind: "tool", id, firedAt: now, args, caller }, now, params: {} });
 }
-const outputExamples: { tool: string; output: unknown }[] = [];
+const outputExamples: { tool: string; output: unknown }[] = [
+  { tool: "build", output: { digest: "a".repeat(64), manifest: JSON.parse(manifestText) } },
+];
 async function result(id: string, args: Record<string, unknown>, caller: Parameters<typeof tool>[2] = owner) {
   const reply = await tool(id, args, caller);
   assert.equal(reply.error, undefined, id + ": " + reply.error);

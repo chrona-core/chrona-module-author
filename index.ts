@@ -2,6 +2,7 @@
 import { applicationCall, chrona, ModelError, on } from "chrona";
 import { relative, sep } from "node:path";
 import { storage } from "chrona/storage";
+import { buildGit } from "./build-git";
 import { AuthorError } from "./contracts";
 import { createSourceFiles } from "./files";
 import { authorTool } from "./workflow";
@@ -13,13 +14,19 @@ const context = {
   call(target: string, args: Record<string, unknown>, options?: { key?: string }) {
     if (target === "modules.source" && args.to) args = { ...args, to: prefix + "/" + args.to };
     if (target === "modules.submit") {
-      const item = args.item as { dir: string };
-      args = { ...args, item: { ...item, dir: prefix + "/" + item.dir } };
+      const item = args.item as { dir: string; runtime?: { dir: string; digest: string } };
+      args = { ...args, item: { ...item, dir: prefix + "/" + item.dir,
+        ...(item.runtime && { runtime: { ...item.runtime, dir: prefix + "/" + item.runtime.dir } }) } };
     }
     return applicationCall(target, args, options);
   },
 };
 on("tool", async event => {
+  if (event.id === 'build') {
+    if (event.caller?.kind !== 'module' || event.caller.module !== 'store') throw new ModelError('forbidden', 'Store is required');
+    const { repository, commit, output, web } = event.args as { repository: string; commit: string; output: string; web?: string };
+    return { result: await buildGit(repository, commit, output, context.call, web) };
+  }
   if (event.id === 'observation-points') {
     if (event.caller?.kind !== 'module' || event.caller.module !== 'mind') throw new ModelError('forbidden', 'Mind is required');
     const { moduleId, hash } = event.args as { moduleId: string; hash: string };

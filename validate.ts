@@ -26,21 +26,21 @@ export function explainValidation(name: string, detail: string): string {
     return "Remove explicit type arguments from the calls flagged by TS2558. Check the workspace SDK declarations for their signatures, then run validate again.";
   }
   const rules: Array<[string, string]> = [
-    ["Missing module.json", "Add module.json to the material and select it as source."],
+    ["Missing module.json", "Select the generated module.json as source from the built package. For module.config.ts run chrona package prepare and chrona package build first; do not hand-write the manifest."],
     ["Top-level scopes", 'Declare routed targets in uses and set admin: true only for required kernel governance. Keep OAuth scopes in the credential declaration.'],
     ["uses must", 'List each target once using "<module>.<tool>", "<module>.*" or "*".'],
     ["Module entry must be a file", "Set entry to an existing source file inside the material."],
     ["String entry must be", "Use a root .ts, .py or .sh entry, or declare an object entry with a runtime."],
-    ["Package manifest name does not match", "Make module.json.name equal the target name used for staging or submission."],
+    ["Package manifest name does not match", "Check the target name against module.config.ts and rebuild if the declaration changed."],
     ["data.migrate", "Include the root data.migrate script and its dependencies. Test it on a copy of the previous data."],
-    ["Missing tests", "Declare a root test script in module.json.tests, or run the application checks separately and use runTests:false."],
+    ["Missing tests", "Declare a root script in build.tests and rebuild. Use runTests:false only if you ran the application checks separately."],
     ["package.json requires bun.lock", "Include bun.lock with package.json before importing the material."],
     ["pyproject.toml requires uv.lock", "Include uv.lock with pyproject.toml before importing the material."],
     ["Tool", "Give every tool a unique valid name, description, parameter object and output schema."],
-    ["tests must name", "List only existing root .ts, .py or .sh test scripts in module.json.tests."],
+    ["tests must name", "Check build.tests and include each declared root .ts, .py or .sh script in the package."],
     ["tests failed", "Read tests.output, fix the reported application error, then run validate again."],
     ["TypeScript", "Fix the reported TypeScript type or contract mismatch in the module source, then run validate again."],
-    ["Build and include dist/page.js", "Run bun run build and select dist/page.js in artifacts before staging or submitting."],
+    ["Build and include dist/page.js", "Build with chrona package build and the matching --web-sdk, then select dist/page.js in artifacts from the output directory."],
   ];
   return rules.find(([prefix]) => detail.startsWith(prefix))?.[1] ?? `Inspect the ${name} check, correct the material named in the error, then run validate again.`;
 }

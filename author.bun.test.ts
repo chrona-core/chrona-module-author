@@ -20,6 +20,7 @@ function checkGuidance(steps: string[]) {
   expect(steps.join(" ")).toContain("defineHandlers<typeof config>");
   expect(steps.join(" ")).toContain("chrona/storage");
   expect(steps.join(" ")).toContain("data.migrate");
+  expect(steps.join(" ")).toContain("ctx.params");
   const test = steps.findIndex(step => step.includes("bun test.ts"));
   const review = steps.findIndex(step => step.includes("returned values or saved state"));
   const submit = steps.findIndex(step => step.includes("Call author.submit"));
@@ -164,7 +165,7 @@ test("[AUTHOR-023] page template writes the same bytes to a new workspace and re
 }, 30000);
 
 test("validation guidance translates common material errors into the next edit", () => {
-  expect(explainValidation("module.json", "Missing module.json.")).toContain("Add module.json");
+  expect(explainValidation("module.json", "Missing module.json.")).toContain("generated module.json");
   expect(explainValidation("tests", "tests failed")).toContain("Read tests.output");
   expect(explainValidation("typecheck", "TypeScript errors (1): index.ts:1:1 TS2558: Expected 0 type arguments, but got 2.")).toContain("workspace SDK declarations");
 });
@@ -468,7 +469,7 @@ test("ordinary author material workflow passes the offline SDK author harness", 
   try {
     const code = join(dataDir, "platform", "store", "author");
     await mkdir(code, { recursive: true });
-    await cp(join(import.meta.dirname, "../release/author"), code, { recursive: true });
+    await cp(join(process.env.CHRONA_TEST_RELEASE ?? join(import.meta.dirname, "../release"), "author"), code, { recursive: true });
     const manifest = moduleManifestSchema.parse(JSON.parse(await readFile(join(code, "module.json"), "utf8")));
     expect(manifest.tools.every(tool => tool.output)).toBe(true);
     const checkout = manifest.tools.find(tool => tool.name === "checkout")!;
@@ -479,8 +480,8 @@ test("ordinary author material workflow passes the offline SDK author harness", 
       to: { type: "string", description: expect.stringContaining("sources/mail-review") },
       workspace: { type: "string", description: expect.stringContaining("Optional new absolute host workspace") },
     } });
-    expect(manifest.uses).toEqual(["modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
-    for (const tool of manifest.tools) expect(tool.visibility).toEqual(["write", "read", "list", "submit-admitted"].includes(tool.name) ? ["modules", "owner"] : tool.name === 'observation-points' ? ['modules'] : ['owner']);
+    expect([...manifest.uses].sort()).toEqual(["modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
+    for (const tool of manifest.tools) expect(tool.visibility).toEqual(["write", "read", "list", "submit-admitted"].includes(tool.name) ? ["modules", "owner"] : ['observation-points', 'build'].includes(tool.name) ? ['modules'] : ['owner']);
     const sandbox = createScriptSandbox({ dataDir, executionMode: "trusted-local" });
     const contentDir = join(dataDir, "content"), moduleData = join(dataDir, "module-data");
     await mkdir(contentDir); await mkdir(moduleData);

@@ -21,6 +21,12 @@ export default defineModule({
   data: { schema: 1, storage: { workspace: { kind: "tree", area: "content" } } },
 
   tools: {
+    build: {
+      contract: "workspace", agent: "never", visibility: ["modules"],
+      description: "Build an exact Store-selected Git commit into a new runtime package.",
+      input: z.strictObject({ repository: z.string(), commit: z.string(), output: z.string(), web: z.string().optional() }),
+      output: z.strictObject({ digest: z.string(), manifest: z.looseObject({ name: z.string() }) }),
+    },
     "observation-points": {
       agent: "explicit",
       contract: "workspace",
@@ -31,7 +37,7 @@ export default defineModule({
       output: z.strictObject({ json: z.string() }),
     },
     template: {
-      description: "Create a new app. For changes to an existing app use checkout. Identify outcomes and exclusions from the conversation; clarify only material ambiguity. Use variant: page for a Web UI, tool for headless use. Set to to a new absolute workspace directory or omit for inline files. Follow next in order; the sample is not the deliverable.",
+      description: "Start a new app, not an update (use author.checkout). Choose page for Web or tool for headless. Pass to for a new absolute workspace with local SDKs; omit for inline files. Follow the returned next steps for your delivery mode.",
       input: z.strictObject({
         to: z.string().describe("New absolute directory in the task workspace").optional(),
         name: z.string().describe("Lowercase application name such as read-later. Use 2–41 letters, digits or hyphens, starting with a letter."),
@@ -144,7 +150,7 @@ export default defineModule({
       output: z.looseObject({}),
     },
     checkout: {
-      description: "Modify the existing app in place. Resolve activeHash with modules.list. Open its persistent workspace with to: git, or export the exact active version into a new sources/<workspace>. Compare the latest request with existing flows, tests and stored data. Clarify consequential ambiguity. Test changes with prior data and preserve unrelated behavior.",
+      description: "Update an active app. Use modules.list for moduleId and activeHash. With to: git, compare sourceCommit with HEAD and inspect local edits before changing code. Without Git origin, export the runtime package to a new sources/<workspace>. Preserve prior data and test the requested change.",
       input: z.strictObject({
         moduleId: z.string().describe("Required application ID from modules.list, for example the id of the mail-review application."),
         hash: z.string().describe("Required full 64-character activeHash from modules.list for this application."),
@@ -154,10 +160,10 @@ export default defineModule({
       output: z.looseObject({}),
     },
     submit: {
-      description: "Compare actual results with the latest user request and exclusions. Record delivered behavior in item.intent.changes and retained behavior in preserves. Submit an exact Git commit via item.commit or selected files via material.from (absolute host build directory). On local failure use author.validate with the same material, name, path=item.dir, materialDigest and diagnostics.nextOffset as diagnosticOffset. Use wait to follow the receipt; submission is not activation.",
+      description: "Submit tested changes. For Git use item.commit without material; for a built package select files from material.from instead. On validation_failed follow author.validate. Keep the request key and report the receipt status; submission is not activation.",
       input: z.strictObject({
         item: z.strictObject({
-          name: z.string().describe("Lowercase kebab-case application name matching module.json.name. Use 2–41 letters, digits or hyphens and start with a letter, e.g. expense-ledger."),
+          name: z.string().describe("Lowercase kebab-case application name matching the application declaration. Use 2–41 letters, digits or hyphens and start with a letter, e.g. expense-ledger."),
           dir: z.string().describe("For selected files use a fresh sources/<workspace> per revision, distinct from checkout.to. Reuse it only to retry identical material. For a commit already in the app's Git repository use sources/<app-name>. For a Git import, supply the absolute path to the local checkout or bare repository."),
           commit: z.string().describe("Full lowercase SHA-1 or SHA-256 Git commit ID. Omit material when using it.").optional(),
           intent: z.strictObject({
@@ -167,7 +173,7 @@ export default defineModule({
           }).describe("List user-visible changes and, optionally, preserved behavior."),
         }),
         material: z.strictObject({
-          from: z.string().describe("Normalized absolute path to the local workspace build directory."),
+          from: z.string().describe("Absolute runtime package directory containing module.json, not the TypeScript source checkout."),
           source: z.array(z.string()).describe("Select file paths relative to material.from without a leading ./, including module.json."),
           artifacts: z.array(z.strictObject({ path: z.string(), executable: z.boolean().optional() })).describe("Select generated files such as dist/page.js by relative path. Set executable for executable files.").optional(),
           build: z.strictObject({ commands: z.array(z.string()), toolchain: z.string(), target: z.string() }).describe("Record the commands, toolchain and target used to build this material."),
@@ -221,7 +227,7 @@ export default defineModule({
         admissionId: z.string().describe("Existing kernel admission ID for this application and exact baseline."),
         requestKey: z.string().describe("Stable key for this exact admitted submission. Reuse it when looking up the receipt."),
         item: z.strictObject({
-          name: z.string().describe("Lowercase kebab-case application name matching module.json.name. Use 2–41 letters, digits or hyphens and start with a letter, e.g. expense-ledger."),
+          name: z.string().describe("Lowercase kebab-case application name matching the application declaration. Use 2–41 letters, digits or hyphens and start with a letter, e.g. expense-ledger."),
           dir: z.string().describe("Exact staged package source (packages/<stage>/source) or Author source directory (sources/<workspace>). For a Git import, use the absolute path to the local checkout or bare repository."),
           commit: z.string().describe("Full lowercase SHA-1 or SHA-256 Git commit ID. Omit material and materialDigest when using it.").optional(),
           materialDigest: z.string().describe("Exact digest returned by Author for fixed material. Author checks the digest when selected workspace files are supplied.").optional(),
@@ -232,7 +238,7 @@ export default defineModule({
           }).describe("List user-visible changes and, optionally, preserved behavior."),
         }),
         material: z.strictObject({
-          from: z.string().describe("Normalized absolute path to the local workspace build directory."),
+          from: z.string().describe("Absolute runtime package directory containing module.json, not the TypeScript source checkout."),
           source: z.array(z.string()).describe("Select file paths relative to material.from without a leading ./, including module.json."),
           artifacts: z.array(z.strictObject({ path: z.string(), executable: z.boolean().optional() })).describe("Select generated files such as dist/page.js by relative path. Set executable for executable files.").optional(),
           build: z.strictObject({ commands: z.array(z.string()), toolchain: z.string(), target: z.string() }).describe("Record the commands, toolchain and target used to build this material."),
@@ -307,7 +313,7 @@ export default defineModule({
       output: z.strictObject({ path: z.string(), to: z.string(), files: z.int(), bytes: z.int(), materialDigest: z.string() }),
     },
     validate: {
-      description: "Check entry, manifest, lockfiles, TypeScript and page bundles in a disposable snapshot. Passing does not prove user requirements: test actual outputs and state through the requested interfaces. Does not publish. For rejected submissions supply path=item.dir, name=item.name, the same material, returned materialDigest and diagnosticOffset=diagnostics.nextOffset. Frozen installs: 120s; tests: 30s and 8 KiB output.",
+      description: "Check selected runtime material without publishing. For module.config.ts source, build and test the package first. For rejected submissions supply path=item.dir, name=item.name, the same material, returned materialDigest and diagnosticOffset=diagnostics.nextOffset. Frozen installs: 120s; tests: 30s and 8 KiB output.",
       input: z.strictObject({
         path: z.string().describe("Author workspace path such as sources/expense-ledger or packages/expense-ledger/source."),
         runTests: z.boolean().describe("Run the application's declared tests. Defaults to true for stored material and false for selected workspace files.").optional(),
@@ -315,7 +321,7 @@ export default defineModule({
         name: z.string().describe("Application name from item.name. Required with a local workspace material selection.").optional(),
         materialDigest: z.string().describe("Optional digest from the submission rejection. Use with material to require the same selected bytes.").optional(),
         material: z.strictObject({
-          from: z.string().describe("Normalized absolute path to the local workspace build directory."),
+          from: z.string().describe("Absolute runtime package directory containing module.json, not the TypeScript source checkout."),
           source: z.array(z.string()).describe("Select file paths relative to material.from without a leading ./, including module.json."),
           artifacts: z.array(z.strictObject({ path: z.string(), executable: z.boolean().optional() })).describe("Select generated files such as dist/page.js by relative path. Set executable for executable files.").optional(),
           build: z.strictObject({ commands: z.array(z.string()), toolchain: z.string(), target: z.string() }).describe("Record the commands, toolchain and target used to build this material."),

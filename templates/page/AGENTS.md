@@ -19,9 +19,9 @@
 
 `module.config.ts` 的 `dependencies` 和 `permissions.uses` 声明应用和系统工具调用，支持 `<module>.<tool>`、`<module>.*` 和 `*`。已知目标时优先精确声明。模板在 `page.registrations` 声明固定页面，由 Web SDK 自动登记并推导生命周期依赖。只有依赖运行状态的登记才需要 `on('register')`。使用 `chrona.secret()` 或 `chrona.token()` 时，分别声明 `secrets.get` 或 `secrets.token`。调用内核治理工具还需 `permissions.admin: true`，首次启用需要审批。工具可用 `agent: "never"` 禁止 Agent Run 调用与工具委托。OAuth 继续在凭据定义中声明 `scopes`。
 
-`web.page-set` 分别登记独立工作页和扩展页，扩展页不作为启动入口。模块级基础设置通过模块清单中的 `settings` 工具声明，设置 `visibility: ["owner"]` 并返回标准声明式设置。前台业务配置仍可在工作页内组合 `SettingsForm` 和 `SettingRow`。
+固定页面和扩展在 `page.registrations` 分别声明，扩展不作为启动入口。模块级基础设置在 `module.config.ts` 的 `settings` 按键声明，例如 `history: { schema: z.boolean().default(false), title: "History", apply: "next-task" }`。处理器读取 `ctx.params.history`。需要嵌入页面时使用 `<ModuleSettings fields={["history"]} />`，不要嵌套表单。业务表单可用 `SettingsForm` 和 `SettingRow`。
 
-模块设置可以在同一张表单声明普通字段和 `kind: "secret"` 字段。例如 `{"key":"apiKey","kind":"secret","label":"API key","secretName":"example_api","secretField":"apiKey","configured":false}`。将 `example_api` 列入 `module.json` 的 `secrets`。Web 先写凭据，再把普通字段提交给 `settings`，`configured` 从模块可读取的非敏感状态生成。
+仅在需要自定义凭据交互时，owner `settings` 工具可在同一张表单声明普通字段和 `kind: "secret"` 字段。例如 `{"key":"apiKey","kind":"secret","label":"API key","secretName":"example_api","secretField":"apiKey","configured":false}`。在 `module.config.ts` 的 `secrets` 中声明 `example_api`。Web 先写凭据，再把普通字段提交给 `settings`，`configured` 从模块可读取的非敏感状态生成。
 
 多账号表单使用 `collection.secretBinding`，例如 `{"secretName":"example_imap","fieldFromItemKey":true,"inputLabel":"IMAP password","requiredOnCreate":true,"when":{"field":"auth","equals":"password"}}`。账号行通过 `_secretConfigured` 标记已有的密码。需要独立凭据字段时，`validate` 返回 `credentialField`，账号行通过 `_secretField` 指明清理时所用的同一个字段。OAuth 可声明 `oauthBinding`，例如 `{"secretName":"example_google","provider":"google","scopes":["https://mail.google.com/"],"accountFromItemKey":true,"when":{"field":"auth","equals":"oauth"}}`。Provider 和 scopes 须与批准的模块清单一致。账号行可用 `_oauthReady` 表示是否能发起授权，用 `_oauthAccount` 绑定账号的独立授权标识。
 
@@ -29,9 +29,9 @@
 
 ## 服务端存储
 
-在 `module.config.ts` 的 `data.storage` 字段声明资源，通过 `chrona/storage` 的 `storage.resource(name, kind)` 访问。Blob 和 content 树须声明 `content: true`。凭据走专用密钥接口。具名文件、源码树或专用库等例外说明原因和恢复方法。保留旧数据和连接语义，格式升级声明 `data.schema` 和根目录 `data.migrate`，提交转换依赖并测试旧副本升级、失败及重启。 前端经模块工具访问，禁止在浏览器包导入宿主存储。
+在 `module.config.ts` 的 `data.storage` 字段声明资源，通过 `chrona/storage` 的 `storage.resource(name, kind)` 访问。Blob 和 content 树须声明 `content: true`。凭据走专用密钥接口。具名文件、源码树或专用库等例外说明原因和恢复方法。保留旧数据和连接语义，格式升级声明 `data.schema` 和根目录 `data.migrate`，提交转换依赖并测试旧副本升级、失败及重启。前端经模块工具访问，禁止在浏览器包导入宿主存储。
 
 ## 构建与提交
 
-- 按 README 构建独立包并运行包内测试。用 `author.submit` 提交声明和全部输入所在的精确 Git 提交。
+- 按 README 构建独立包并运行包内测试。前台 Git 交付用 `author.submit` 指定包含声明和全部输入的精确提交。Mind 协调任务按该阶段要求暂存运行包，不直接提交。
 - `preview.ts` 和浏览器截图可用于本地布局调试，例如检查手机视口的主操作和横向溢出。

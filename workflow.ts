@@ -1,4 +1,7 @@
 import { AuthorError, hash, name, integer, limitInputBytes, structuredInput, object, parseCheckout, parseGitSource, parseReceipt, parseSource, parseStage, parseSubmit, parseWorkspaceSubmitItem, parseTemplate, parseValidate, text, type MaterialItem, type Target } from "./contracts";
+import { join } from "node:path";
+import { buildGit } from "./build-git";
+import type { GitItem } from "./contracts";
 import { stagePackage } from "./distribution";
 import type { SourceFiles } from "./files";
 import { MATERIAL_LIMITS, SOURCE_LIMITS, digest, parseExport, parseImport } from "./material";
@@ -60,6 +63,21 @@ async function submissionTarget(context: AuthorContext, name: string): Promise<T
   if (current && current.name !== name) throw new AuthorError("failed", "Application lookup returned a different name.");
   return { name, moduleId: current ? text(current.id) : null,
     expectedActiveHash: current && current.activeHash !== null ? hash(current.activeHash) : null };
+}
+async function submitGit(context: AuthorContext, item: GitItem, key: string, request: { target: Target } | { admissionId: string }) {
+  let repository = item.dir;
+  if (!repository.startsWith("/")) {
+    const target = "target" in request ? request.target : await submissionTarget(context, item.name);
+    if (!target.moduleId || !target.expectedActiveHash) throw new AuthorError("invalid", "First import requires an absolute repository");
+    const admission = "admissionId" in request ? request : await admit(context, digest(JSON.stringify(["source", key])), target);
+    const source = await context.call("modules.source", { admissionId: admission.admissionId, format: "git",
+      moduleId: target.moduleId, hash: target.expectedActiveHash }) as { repository: string };
+    repository = source.repository;
+  }
+  return context.files.withGitImport({ ...item, dir: repository }, key, async (dir, repo) => {
+    const { digest } = await buildGit(repo, item.commit, join(repo, "runtime"), context.call, item.intent.prepare?.web);
+    return context.call("modules.submit", { ...request, item: { ...item, dir, runtime: { dir: dir + "/runtime", digest } } }, { key });
+  });
 }
 async function waitForReceipt(context: AuthorContext, receipt: unknown, seconds: number, deadlineAt?: string) {
   const callBudget = deadlineAt ? Date.parse(deadlineAt) - Date.now() - 500 : Infinity;
@@ -202,7 +220,7 @@ export async function authorTool(context: AuthorContext, id: string, args: Recor
       const target = await submissionTarget(context, item.name);
       if ("commit" in item) {
         const key = explicitKey ?? digest(JSON.stringify([target, item.commit, item.dir]));
-        const receipt = await context.files.withGitImport(item, key, dir => context.call("modules.submit", { target, item: { ...item, dir } }, { key }));
+        const receipt = await submitGit(context, item, key, { target });
         return seconds ? waitForReceipt(context, receipt, seconds, deadlineAt) : receipt;
       }
       const imported = await importSubmission(context, item, material);
@@ -219,7 +237,7 @@ export async function authorTool(context: AuthorContext, id: string, args: Recor
       const { item } = request;
       if ("commit" in item) {
         if (material !== undefined) throw new AuthorError("invalid", "Omit material when submitting a Git commit.");
-        return context.files.withGitImport(item, requestKey, dir => context.call("modules.submit", { ...request, item: { ...item, dir } }, { key: requestKey }));
+        return submitGit(context, item, requestKey, { admissionId: request.admissionId });
       }
       if (material !== undefined) {
         const imported = await importSubmission(context, item, material);

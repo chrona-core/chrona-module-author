@@ -10,7 +10,7 @@ const gitEnvironment = {
   GIT_NO_LAZY_FETCH: "1",
 };
 
-function git(directory: string, args: string[]): Promise<void> {
+export function git(directory: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     execFile("git", ["--no-replace-objects", "-c", `core.hooksPath=${disabled}`, "-c", "core.fsmonitor=false",
       "-c", "maintenance.auto=false", "-c", "protocol.allow=never", "-c", "protocol.file.allow=always",
