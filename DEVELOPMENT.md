@@ -2,7 +2,7 @@
 
 ## 存储（AUTHOR-023）
 
-在 `storage.config.ts` 声明资源，用 `chrona/storage` 的 `storage.resource(name, kind)` 取得 KV、SQLite、Blob 或文件树。Blob 与 content 树声明 `content: true`。凭据走专用密钥接口。具名文件、源码树或专用库等例外说明原因和恢复方法。保留旧数据和连接语义，格式升级声明 `data.schema` 和根目录 `data.migrate`，提交转换依赖并测试旧副本升级、失败及重启。
+在 `module.config.ts` 的 `data.storage` 字段声明资源，用 `chrona/storage` 的 `storage.resource(name, kind)` 取得 KV、SQLite、Blob 或文件树。Blob 与 content 树声明 `content: true`。凭据走专用密钥接口。具名文件、源码树或专用库等例外说明原因和恢复方法。保留旧数据和连接语义，格式升级声明 `data.schema` 和根目录 `data.migrate`，提交转换依赖并测试旧副本升级、失败及重启。
 
 在迁移入口中 `await runMigration(1, 2, convert)`，从 `chrona/storage` 导入。仅操作传入的临时 data 目录，失败抛错并保持非零退出。SQLite 转换后调用 `checkIntegrity(db)`，另核对业务记录。仅切换 SDK 不升版本。
 
@@ -17,13 +17,13 @@
 | 使用扩展 | 工作台按需调用 `renderSidebar` | 无扩展时隐藏入口，宽屏并排，窄屏抽屉，关闭保留选择 |
 | 提供摘要 | 独立选择 `provideSidebar = true`，按 `workspace.sidebar` 登记 | 在其他工作台验证只读工具范围，自己的摘要不会重复展示 |
 
-复用共享控件与语义色，保留触控尺寸。中英文、明暗主题各验证 1440×900、1024×768 和 390×844。在 `build.config.ts` 的 page 步骤列出页面输入、输出和目标 SDK 摘要，由标准构建器调用 `buildChronaPage`。
+复用共享控件与语义色，保留触控尺寸。中英文、明暗主题各验证 1440×900、1024×768 和 390×844。在 `module.config.ts` 声明 `page: { entry: "src/App.tsx", title: "My app" }`，有自定义 CSS 时增加 `styles` 路径数组。标准构建器用目标 Web SDK 调用 `buildChronaPage`，自动记录构建器摘要。
 
 ## 应用展示元数据
 
-在 `module.config.ts` 的 `moduleConfig.metadata` 中声明展示信息。`schema` 固定为 `1`。`title`、`descriptionEn`、`category` 为英文，`titleZh`、`description`、`categoryZh` 为简体中文。六个文案字段均必填且不能为空，标题最多 80 字符，简介最多 160 字符，分类最多 60 字符。`icon` 可省略，填写时使用匹配 `/^[a-z][a-z0-9-]{1,40}$/` 的 Lucide kebab-case 名称，例如 `folder-open`。官方模块使用 Store 与 Web 均支持的名称。Web 遇到未知名称时显示 `LayoutGrid`。
+在 `module.config.ts` 的 `metadata` 字段中声明展示信息。`schema` 固定为 `1`。`title`、`descriptionEn`、`category` 为英文，`titleZh`、`description`、`categoryZh` 为简体中文。六个文案字段均必填且不能为空，标题最多 80 字符，简介最多 160 字符，分类最多 60 字符。`icon` 可省略，填写时使用匹配 `/^[a-z][a-z0-9-]{1,40}$/` 的 Lucide kebab-case 名称，例如 `folder-open`。官方模块使用 Store 与 Web 均支持的名称。Web 遇到未知名称时显示 `LayoutGrid`。
 
-`chrona package prepare` 准备锁定依赖，`chrona package build` 生成独立运行包。`meta.json`、`module.json` 与 `chrona-material.json` 仅由构建生成。应用声明 `moduleConfig` 必须声明 `manifestVersion: 1` 和精确 SemVer `version`。`provides` 以本地名声明契约版本，稳定工具的 `contract` 引用该名；`requires`、`optional` 以 `应用名.契约名` 声明 npm SemVer 范围，不能重叠，也不替代 `uses`。声明 `register: true` 时要求 `kernel.lifecycle` 至少为 `1.1.0`，例如 `^1.1.0`。用 `modules.compatibility({manifest, offline: true})` 校验结构与语义，提交前省略 `offline` 复核当前依赖。
+`chrona package prepare` 准备锁定依赖，`chrona package build` 生成独立运行包。`meta.json`、`module.json` 与 `chrona-material.json` 仅由构建生成。模板使用 `export default defineModule(...)` 和精确 SemVer `version`，构建时自动生成 `manifestVersion: 1`。`provides` 以本地名声明契约版本，稳定工具的 `contract` 引用该名；用 `dependencies` 按 `应用名.契约名` 声明版本、可选性与调用。固定页面由 `page` 自动登记；自定义登记在依赖中声明 `register`。平台推导所需的生命周期版本和调用声明。用 `modules.compatibility({manifest, offline: true})` 校验结构与语义，提交前省略 `offline` 复核当前依赖。
 
 主页面注册时，从本模块的 `meta.json` 取 `icon`，以 `title` 和 `descriptionEn` 作为默认文案，以 `titleZh` 和 `description` 填写 `localizations["zh-CN"]`。同模块的其他页面可声明各自的页面文案。
 

@@ -3,7 +3,7 @@ import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "nod
 import { join } from "node:path";
 import { compileModuleOutput, moduleManifestSchema } from "@chrona/contracts/steward";
 import { buildModule, prepareModule } from "../Chrona/apps/cli/src/config";
-import { evaluateDeclarations } from "../Chrona/packages/runtime-config/src/declarations";
+import { buildDeclaration } from "../Chrona/packages/host/src/runtime/build-declaration";
 import { createScriptSandbox } from "../Chrona/packages/host/src/runtime/script-sandbox";
 import { normalizedToolInputSchema } from "../Chrona/packages/kernel/src/modules/module-tool-input";
 import { validateToolArgs } from "../Chrona/packages/kernel/src/modules/module-tool-contract";
@@ -17,6 +17,7 @@ const workspaceCalls = { declaration: "export interface ChronaCalls {}\n" };
 function checkGuidance(steps: string[]) {
   expect(steps[0]).toContain("latest request and corrections");
   expect(steps[0]).toContain("explicit exclusions");
+  expect(steps.join(" ")).toContain("defineHandlers<typeof config>");
   expect(steps.join(" ")).toContain("chrona/storage");
   expect(steps.join(" ")).toContain("data.migrate");
   const test = steps.findIndex(step => step.includes("bun test.ts"));
@@ -28,40 +29,70 @@ function checkGuidance(steps: string[]) {
   return steps[submit]!;
 }
 
-test("[AUTHOR-023] template returns a deterministic valid starter without touching files", async () => {
+async function templateDeclaration(files: Map<string, string>) {
+  const source = files.get("module.config.ts")!;
+  expect(source).toContain("export default defineModule(");
+  expect(source).toContain("from 'zod'");
+  expect(files.get("index.ts")).toContain("defineHandlers<typeof config>");
+  expect(JSON.parse(files.get("package.json")!).devDependencies.zod).toBe("4.6.7");
+  expect(Bun.JSONC.parse(files.get("bun.lock")!)).toMatchObject({ packages: { zod: ["zod@4.6.7", "", {}, expect.any(String)] } });
+  const root = await mkdtemp("/tmp/chrona-template-");
+  try {
+    const project = join(root, "source"), cache = process.env.CHRONA_TEST_CACHE ?? join(root, "cache");
+    for (const [path, content] of files) {
+      await mkdir(join(project, path, ".."), { recursive: true });
+      await writeFile(join(project, path), content);
+    }
+    await prepareModule(project, cache);
+    return (await buildDeclaration(project, cache)).declaration;
+  } finally { await rm(root, { recursive: true, force: true }); }
+}
+
+test("[AUTHOR-023] [AUTHOR-001] [CONFIG-004] template returns a deterministic valid starter without touching files", async () => {
   const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, get files(): never { throw new Error("template must not access files"); }, async call() { throw new Error("template must not make routed calls"); } };
-  const output = await authorTool(context, "template", { name: "expenses", description: "Track expenses" }, { kind: "owner" }) as { kind: string; files: { path: string; content: string }[]; next: string[] };
+  const description = 'Track "expenses"\nby category';
+  const output = await authorTool(context, "template", { name: "expenses", description }, { kind: "owner" }) as { kind: string; files: { path: string; content: string }[]; next: string[] };
   expect(output.kind).toBe("module-template");
-  expect(output.files.map(file => file.path)).toEqual([".gitignore", "module.config.ts", "build.config.ts", "package.json", "bun.lock", "index.ts", "test.ts"]);
-  expect(evaluateDeclarations({ sources: { "module.config.ts": output.files[1]!.content } }).result.moduleConfig).toMatchObject({ manifestVersion: 1, version: "0.1.0", name: "expenses", entry: "index.ts", uses: [], tests: ["test.ts"] });
+  const files = new Map(output.files.map(file => [file.path, file.content]));
+  expect([...files.keys()]).toEqual([".gitignore", "module.config.ts", "package.json", "bun.lock", "index.ts", "test.ts"]);
+  const { manifest, build } = await templateDeclaration(files);
+  expect(manifest).toMatchObject({ manifestVersion: 1, version: "0.1.0", name: "expenses", description, entry: "index.ts", uses: [], tests: ["test.ts"] });
+  expect(manifest.tools).toMatchObject([{ name: "execute", visibility: ["owner"], idempotent: true,
+    parameters: { properties: { input: { type: "string" } }, required: ["input"] },
+    output: { properties: { json: { type: "string" } }, required: ["json"], additionalProperties: false } }]);
+  expect(build.map(step => step.outputs)).toEqual([["index.ts"], ["test.ts"]]);
   const submit = checkGuidance(output.next);
   expect(output.next.join(' ')).toContain('Do not register a page');
   expect(submit).toContain("commit: <full lowercase commit ID>");
-  expect(output.next.join(" ")).toContain("Omit root additionalProperties and minLength/maxLength/pattern/default.");
   expect(output.next.join(" ")).toContain('"<module>.<tool>", "<module>.*" or "*"');
-  expect(output.next.join(" ")).toContain("agentCallable: false");
+  expect(output.next.join(" ")).toContain('agent: "never"');
   expect(output.next.join(" ")).toContain("Omit the declaration when there are no points.");
   await expect(authorTool(context, "template", { name: "read_later", description: "A reading list" }, { kind: "owner" }))
     .rejects.toThrow("Use a lowercase application name like read-later");
 });
 
-test("[AUTHOR-023] [AUTHOR-001] [WEB-073] page template ships the actual locked source and an activatable Web manifest", async () => {
+test("[AUTHOR-023] [AUTHOR-001] [CONFIG-004] [WEB-073] page template ships the actual locked source and an activatable Web manifest", async () => {
   const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, get files(): never { throw new Error("template must not access workspace files"); }, async call() { throw new Error("template must not make routed calls"); } };
   const request = { name: "expenses", description: "Track expenses", variant: "page" };
   const output = await authorTool(context, "template", request, { kind: "owner" }) as { files: { path: string; content: string }[]; next: string[] };
   expect(await authorTool(context, "template", request, { kind: "owner" })).toEqual(output);
   const files = new Map(output.files.map(file => [file.path, file.content]));
-  const manifest = moduleManifestSchema.parse(evaluateDeclarations({ sources: { "module.config.ts": files.get("module.config.ts")! } }).result.moduleConfig);
-  expect(manifest).toMatchObject({ name: "expenses", register: true, registrationKeys: { "web.page-set": ["main"] }, uses: ["web.page-set"] });
-  const { artifacts } = await Bun.file(join(import.meta.dir, "../release/author/chrona-material.json")).json();
-  const paths = artifacts.map(({ path }: { path: string }) => path).filter((path: string) => path.startsWith("templates/page/"));
-  expect(paths.sort()).toEqual([...files.keys()].filter(path => !["module.config.ts", "build.config.ts"].includes(path)).map(path => "templates/page/" + path).sort());
+  expect([...files.keys()].filter(path => path.endsWith(".config.ts"))).toEqual(["module.config.ts"]);
+  const { manifest, build } = await templateDeclaration(files);
+  expect(manifest).toMatchObject({ name: "expenses", register: true, registrationKeys: { "web.page-set": ["main"] }, uses: ["web.page-set"],
+    storage: { checklist: { kind: "kv" } }, data: { schema: 1 } });
+  expect(manifest.tools).toMatchObject([
+    { name: "list", readOnly: true, parameters: { properties: {} } },
+    { name: "add", parameters: { required: ["id", "title"] } },
+    { name: "rename", parameters: { required: ["id", "title"] } },
+    { name: "remove", parameters: { required: ["id"] } },
+  ]);
+  expect(build.find(step => step.type === "page")).toMatchObject({ entry: "src/App.tsx", outputs: ["dist/page.js"] });
   expect(files.get("src/App.tsx")).toContain("@chrona/web-ui");
   expect(files.get("index.ts")).toContain("chrona/storage");
   expect(files.get("AGENTS.md")).toContain("chrona/storage");
   expect(files.get("src/pages.ts")).toContain("provideSidebar = false");
   expect(files.get("src/Workspace.tsx")).toContain("SplitWorkspace");
-  expect(files.get("build.config.ts")).toContain("dist/page.js");
   expect(files.get("bun.lock")).toContain("@types/react");
   expect(files.has("vite.config.ts")).toBe(false);
   expect(files.has("PLAN.md")).toBe(false);
@@ -70,7 +101,6 @@ test("[AUTHOR-023] [AUTHOR-001] [WEB-073] page template ships the actual locked 
   expect(output.next.join(' ')).toContain('both Chat and Web');
   expect(output.next.join(' ')).toContain('chrona package build');
   expect(output.next.join(' ')).toContain('Optional local debugging');
-  expect(output.next.join(" ")).toContain("requires each required key in properties.");
   expect(files.get("AGENTS.md")).toContain("截图可用于本地布局调试");
   await expect(authorTool(context, "template", { ...request, variant: "invalid" }, { kind: "owner" })).rejects.toThrow("Expected template variant");
 });
@@ -87,7 +117,8 @@ test("[AUTHOR-023] page template writes the same bytes to a new workspace and re
       }
       if (target === "web.catalog") {
         expect(args).toEqual({ sdk: true });
-        return { sdk: { buildPageJs: await Bun.file(join(import.meta.dir, "../release/web/sdk/build-page.js")).text(), webUiDts: "export {};" } };
+        const sdk = join(import.meta.dir, "../chrona-module-web/sdk");
+        return { sdk: { buildPageJs: await readFile(join(sdk, "build-page.js"), "utf8"), webUiDts: await readFile(join(sdk, "web-ui.d.ts"), "utf8") } };
       }
       throw new Error(`unexpected call: ${target}`);
     } };
@@ -105,6 +136,8 @@ test("[AUTHOR-023] page template writes the same bytes to a new workspace and re
     const release = join(root, "release"), cache = join(root, "cache");
     await prepareModule(to, cache);
     await buildModule(to, release, { cache, webSdk: join(to, ".chrona/web-ui/build-page.js") });
+    const pageTest = Bun.spawnSync([process.execPath, "--no-install", "test.ts"], { cwd: release });
+    expect(pageTest.exitCode, pageTest.stderr.toString()).toBe(0);
     const data = join(root, "test-data");
     await mkdir(data);
     const check = Bun.spawnSync([process.execPath, "--no-install", "-e", `
@@ -156,7 +189,9 @@ test("[AUTHOR-014] direct submit validates before publication and retries with t
     } };
     const owner = { kind: "owner" };
     await authorTool(context, "template", { name: "expenses", description: "Track expenses", to: join(root, "source") }, owner);
-    await buildModule(join(root, "source"), workspace, {});
+    const cache = join(root, "cache");
+    await prepareModule(join(root, "source"), cache);
+    await buildModule(join(root, "source"), workspace, { cache });
     const item = { name: "expenses", dir: "sources/expenses", intent: { changes: ["Create expenses"], preserves: [] } };
     const input = { item, material: { from: workspace,
       source: ["module.json", "index.ts", "test.ts"], build: { commands: [], toolchain: "bun", target: "runtime" } } };
@@ -310,7 +345,9 @@ test("[AUTHOR-014] submit-admitted rejects unsupported nested parameter keywords
     } };
     const owner = { kind: "owner" };
     await authorTool(context, "template", { name: "folders", description: "Rank folders", to: join(root, "source") }, owner);
-    await buildModule(join(root, "source"), workspace, {});
+    const cache = join(root, "cache");
+    await prepareModule(join(root, "source"), cache);
+    await buildModule(join(root, "source"), workspace, { cache });
     const manifestPath = join(workspace, "module.json");
     await chmod(manifestPath, 0o600);
     const manifest = JSON.parse(await readFile(manifestPath, "utf8"));

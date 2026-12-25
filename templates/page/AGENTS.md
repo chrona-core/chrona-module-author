@@ -1,6 +1,6 @@
 # Chrona 应用页面开发规范（Agent 必读）
 
-应用页面优先组合 `@chrona/web-ui` 的高阶槽位组件。模块可用 `buildChronaPage({ entry, module, css })` 构建自身作用域内的布局 CSS，使用语义主题变量。构建生成 `dist/page.js` 和可选的 `dist/page.css`，自写 CSS 上限为 64 KiB。共享浮层继承模块容器。
+应用页面优先组合 `@chrona/web-ui` 的高阶槽位组件。在 `module.config.ts` 的 `page` 中声明 `entry: "src/App.tsx"`，有自定义布局 CSS 时用 `styles` 列出路径并使用语义主题变量。标准构建器调用 `buildChronaPage`。构建生成 `dist/page.js` 和可选的 `dist/page.css`，自写 CSS 上限为 64 KiB。共享浮层继承模块容器。
 
 ## 两套前台页面骨架
 
@@ -17,7 +17,7 @@
 - 仅当其他工作台需要摘要时才启用 `provideSidebar`。示例独立登记 `surface: 'inline'`、`match: { slot: 'workspace.sidebar' }` 和 `tools: ['list']`。用 `host.id` 分流，摘要只读，按需加载。替换业务时检查列表结果是否适合共享，必要时改用只返回摘要字段的工具。
 - 中英文、深浅主题分别检查 1440×900、1024×768、390×844。验证加载、失败重试、空列表、筛选无结果、未保存编辑、手机返回，以及无扩展、打开、关闭和撤销登记。
 
-`module.config.ts` 的 `uses` 声明应用和系统工具调用，支持 `<module>.<tool>`、`<module>.*` 和 `*`。已知目标时优先精确声明。模板已声明 `web.page-set` 和 `register: true`。在 `registrationKeys["web.page-set"]` 列出所有必需页面 ID，随页面增删一起更新。`on('register')` 只执行可重复的登记，未完成时抛出错误。使用 `chrona.secret()` 或 `chrona.token()` 时，分别声明 `secrets.get` 或 `secrets.token`。调用内核治理工具还需 `admin: true`，首次启用需要审批。工具可用 `agentCallable: false` 禁止 Agent Run 调用与工具委托。OAuth 继续在凭据定义中声明 `scopes`。
+`module.config.ts` 的 `dependencies` 和 `permissions.uses` 声明应用和系统工具调用，支持 `<module>.<tool>`、`<module>.*` 和 `*`。已知目标时优先精确声明。模板在 `page.registrations` 声明固定页面，由 Web SDK 自动登记并推导生命周期依赖。只有依赖运行状态的登记才需要 `on('register')`。使用 `chrona.secret()` 或 `chrona.token()` 时，分别声明 `secrets.get` 或 `secrets.token`。调用内核治理工具还需 `permissions.admin: true`，首次启用需要审批。工具可用 `agent: "never"` 禁止 Agent Run 调用与工具委托。OAuth 继续在凭据定义中声明 `scopes`。
 
 `web.page-set` 分别登记独立工作页和扩展页，扩展页不作为启动入口。模块级基础设置通过模块清单中的 `settings` 工具声明，设置 `visibility: ["owner"]` 并返回标准声明式设置。前台业务配置仍可在工作页内组合 `SettingsForm` 和 `SettingRow`。
 
@@ -29,7 +29,7 @@
 
 ## 服务端存储
 
-在 `storage.config.ts` 声明资源，通过 `chrona/storage` 的 `storage.resource(name, kind)` 访问。Blob 和 content 树须声明 `content: true`。凭据走专用密钥接口。具名文件、源码树或专用库等例外说明原因和恢复方法。保留旧数据和连接语义，格式升级声明 `data.schema` 和根目录 `data.migrate`，提交转换依赖并测试旧副本升级、失败及重启。 前端经模块工具访问，禁止在浏览器包导入宿主存储。
+在 `module.config.ts` 的 `data.storage` 字段声明资源，通过 `chrona/storage` 的 `storage.resource(name, kind)` 访问。Blob 和 content 树须声明 `content: true`。凭据走专用密钥接口。具名文件、源码树或专用库等例外说明原因和恢复方法。保留旧数据和连接语义，格式升级声明 `data.schema` 和根目录 `data.migrate`，提交转换依赖并测试旧副本升级、失败及重启。 前端经模块工具访问，禁止在浏览器包导入宿主存储。
 
 ## 构建与提交
 

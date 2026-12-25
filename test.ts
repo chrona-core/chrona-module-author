@@ -205,7 +205,11 @@ try {
   assert.equal(template.kind, "module-template");
   const pageTemplate = await result("template", { name: "fixture", description: "A Web fixture", variant: "page" }, owner);
   assert.equal(pageTemplate.kind, "module-template");
-  assert.ok((pageTemplate.files as { path: string }[]).some(file => file.path === "src/App.tsx"));
+  const pageFiles = (pageTemplate.files as { path: string }[]).map(file => file.path);
+  assert.ok(pageFiles.includes("src/App.tsx"));
+  const { artifacts } = await Bun.file(join(paths.module, "chrona-material.json")).json();
+  const shipped = artifacts.map(({ path }: { path: string }) => path).filter((path: string) => path.startsWith("templates/page/"));
+  assert.deepEqual(shipped.sort(), pageFiles.filter(path => path !== "module.config.ts").map(path => "templates/page/" + path).sort());
   assert.deepEqual(await result("list", { path: "" }, owner), { path: "", entries: [] });
   assert.deepEqual(await result("list", { path: "." }, owner), { path: "", entries: [] });
   assert.equal((await tool("list", { path: "sources" }, owner)).errorCode, "not_found");
