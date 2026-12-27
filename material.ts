@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { isAbsolute, normalize } from "node:path";
-import { AuthorError, fail, object, relative, sourceDir, submitDir, text } from "./contracts";
+import { AuthorError, fail, object, relative, sourceDir, materialDir, text } from "./contracts";
 export type MaterialFile = { path: string; bytes: Buffer; executable?: boolean };
 
 export const MATERIAL_RECORD = "chrona-material.json";
@@ -62,7 +62,7 @@ export function parseImport(value: unknown): ImportMaterial {
 export function parseExport(value: unknown): ExportMaterial {
   const row = object(value, ["path", "to", "overwrite"], ["path", "to"]);
   const overwrite = row.overwrite === undefined ? undefined : typeof row.overwrite === "boolean" ? row.overwrite : fail("Expected a boolean overwrite flag.");
-  return { path: submitDir(row.path), to: workspaceDirectory(row.to), ...(overwrite === undefined ? {} : { overwrite }) };
+  return { path: materialDir(row.path), to: workspaceDirectory(row.to), ...(overwrite === undefined ? {} : { overwrite }) };
 }
 export function parseMaterialRecord(bytes: Buffer): MaterialRecord {
   if (bytes.length > MATERIAL_LIMITS.recordBytes) throw new AuthorError("too_large", "Material record exceeds 2 MiB.");

@@ -13,11 +13,6 @@ const context = {
   files: createSourceFiles(workspace, [chrona.paths.content, chrona.paths.data, chrona.paths.module]),
   call(target: string, args: Record<string, unknown>, options?: { key?: string }) {
     if (target === "modules.source" && args.to) args = { ...args, to: prefix + "/" + args.to };
-    if (target === "modules.submit") {
-      const item = args.item as { dir: string; runtime?: { dir: string; digest: string } };
-      args = { ...args, item: { ...item, dir: prefix + "/" + item.dir,
-        ...(item.runtime && { runtime: { ...item.runtime, dir: prefix + "/" + item.runtime.dir } }) } };
-    }
     return applicationCall(target, args, options);
   },
 };
@@ -35,7 +30,7 @@ on("tool", async event => {
     const result = await chrona.call({ moduleId, tool: 'observation-points' }, {}, { expectedTarget: binding, timeoutMs: 3000 });
     return { result };
   }
-  try { return { result: await authorTool(context, event.id, event.args, event.caller, event.call?.deadlineAt) }; }
+  try { return { result: await authorTool(context, event.id, event.args, event.caller) }; }
   catch (error) {
     if (error instanceof AuthorError) {
       // Application-only codes are not SDK wire codes. An invalid error reply is

@@ -9,10 +9,6 @@ const storageNote = "Consult .chrona/chrona/sdk.d.ts for signatures and .chrona/
 const toolNote = "Use module.config.ts as the single declaration. Define tools with Zod input and output, import config as a type and return results directly from defineHandlers<typeof config> in index.ts. Update readOnly and idempotent to match actual effects. Declare settings by key with a Zod schema and default, title and apply (reload, restart or next-task); read ctx.params in handlers. List tests in build.tests. Never hand-edit generated module.json or meta.json.";
 const permissionsNote = 'Declare routed application and system calls in dependencies or permissions.uses as "<module>.<tool>", "<module>.*" or "*". Use exact targets when known. chrona.secret() needs secrets.get and chrona.token() needs secrets.token. Add permissions.admin: true only for kernel governance tools, which still need matching uses and require approval when enabled. Set agent: "never" on tools that must stay out of Agent Runs and tool delegation. Omit top-level scopes and keep OAuth scopes in their credential declarations.';
 
-function submitStep(name: string) {
-  return `Foreground Git delivery: Call author.submit with item {name: "${name}", dir: <absolute Git checkout>, commit: <full lowercase commit ID>, intent: {changes: [...], preserves: [...]}}. Include module.config.ts and all source files, assets and locked inputs in the commit. Omit material. Keep the request key; use author.receipt if uncertain. Report the actual status, not activation on submission. For coordinated Mind delivery, follow the stage instructions instead.`;
-}
-
 export function moduleTemplate(input: TemplateInput): { kind: "module-template"; name: string; files: TemplateFile[]; next: string[] } {
   if (input.variant === "page") return pageTemplate(input);
   const devDependencies = { zod: "4.6.7" };
@@ -61,7 +57,7 @@ export default defineHandlers<typeof config>({
     next: [planStep, storageNote,
       "Write the returned files to the application workspace. Replace the echo, example schema and fixture assertions with the requested actions and expected results. Do not register a page for a headless tool.",
       toolNote, permissionsNote, observationReviewStep,
-      "Run chrona package prepare . --cache ../cache and chrona package build . ../release --cache ../cache. In the output directory run bun test.ts with the Chrona SDK.", reviewStep, submitStep(input.name)],
+      "Run chrona package prepare . --cache ../cache and chrona package build . ../release --cache ../cache. In the output directory run bun test.ts with the Chrona SDK.", reviewStep],
   };
 }
 
@@ -110,7 +106,6 @@ export default defineModule({
       "Run chrona package prepare . --cache ../cache and chrona package build . ../release --cache ../cache --web-sdk .chrona/web-ui/build-page.js. In the output directory run bun test.ts with the Chrona SDK.",
       "Optional local debugging with preview.ts or browser screenshots. For preview, point CHRONA_WEB_ASSETS to matching built Web assets and run bun run dev.",
       reviewStep,
-      submitStep(input.name),
     ],
   };
 }

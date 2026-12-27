@@ -10,7 +10,6 @@ import { validateToolArgs } from "../Chrona/packages/kernel/src/modules/module-t
 import { authorTool, type AuthorContext } from "./workflow";
 import { explainValidation } from "./validate";
 import { createSourceFiles } from "./files";
-import { digest, materialSummary } from "./material";
 
 const workspaceCalls = { declaration: "export interface ChronaCalls {}\n" };
 
@@ -23,11 +22,8 @@ function checkGuidance(steps: string[]) {
   expect(steps.join(" ")).toContain("ctx.params");
   const test = steps.findIndex(step => step.includes("bun test.ts"));
   const review = steps.findIndex(step => step.includes("returned values or saved state"));
-  const submit = steps.findIndex(step => step.includes("Call author.submit"));
   expect(test).toBeGreaterThan(0);
   expect(review).toBeGreaterThan(test);
-  expect(submit).toBeGreaterThan(review);
-  return steps[submit]!;
 }
 
 async function templateDeclaration(files: Map<string, string>) {
@@ -62,9 +58,8 @@ test("[AUTHOR-023] [AUTHOR-001] [CONFIG-004] template returns a deterministic va
     parameters: { properties: { input: { type: "string" } }, required: ["input"] },
     output: { properties: { json: { type: "string" } }, required: ["json"], additionalProperties: false } }]);
   expect(build.map(step => step.outputs)).toEqual([["index.ts"], ["test.ts"]]);
-  const submit = checkGuidance(output.next);
+  checkGuidance(output.next);
   expect(output.next.join(' ')).toContain('Do not register a page');
-  expect(submit).toContain("commit: <full lowercase commit ID>");
   expect(output.next.join(" ")).toContain('"<module>.<tool>", "<module>.*" or "*"');
   expect(output.next.join(" ")).toContain('agent: "never"');
   expect(output.next.join(" ")).toContain("Omit the declaration when there are no points.");
@@ -98,7 +93,7 @@ test("[AUTHOR-023] [AUTHOR-001] [CONFIG-004] [WEB-073] page template ships the a
   expect(files.has("vite.config.ts")).toBe(false);
   expect(files.has("PLAN.md")).toBe(false);
   expect(files.has("observation-declarations.json")).toBe(false);
-  expect(checkGuidance(output.next)).toContain("commit:");
+  checkGuidance(output.next);
   expect(output.next.join(' ')).toContain('both Chat and Web');
   expect(output.next.join(' ')).toContain('chrona package build');
   expect(output.next.join(' ')).toContain('Optional local debugging');
@@ -170,125 +165,8 @@ test("validation guidance translates common material errors into the next edit",
   expect(explainValidation("typecheck", "TypeScript errors (1): index.ts:1:1 TS2558: Expected 0 type arguments, but got 2.")).toContain("workspace SDK declarations");
 });
 
-test("[AUTHOR-014] direct submit validates before publication and retries with the same directory and key", async () => {
-  const root = await mkdtemp("/tmp/chrona-author-submit-");
-  try {
-    const content = join(root, "private"), workspace = join(root, "application");
-    await mkdir(content);
-    const calls: { target: string; args: unknown; key?: string }[] = [];
-    const receipt = { receiptId: "fixed-receipt", state: "submitted" };
-    let lookup: (() => unknown) | undefined;
-    const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files: createSourceFiles(content), async call(target, args, options) {
-      if (target === "modules.compatibility") return { blockers: [], warnings: [] };
-      if (target === "workspace-local.calls") return workspaceCalls;
-      if (target === "web.catalog") return { runtime: "react" };
-      calls.push({ target, args, key: options?.key });
-      if (target === "modules.list") return { items: [] };
-      if (target === "modules.submit") return receipt;
-      if (target === "modules.receipt" && lookup) return lookup();
-      throw new Error(`Unexpected call: ${target}`);
-    } };
-    const owner = { kind: "owner" };
-    await authorTool(context, "template", { name: "expenses", description: "Track expenses", to: join(root, "source") }, owner);
-    const cache = join(root, "cache");
-    await prepareModule(join(root, "source"), cache);
-    await buildModule(join(root, "source"), workspace, { cache });
-    const item = { name: "expenses", dir: "sources/expenses", intent: { changes: ["Create expenses"], preserves: [] } };
-    const input = { item, material: { from: workspace,
-      source: ["module.json", "index.ts", "test.ts"], build: { commands: [], toolchain: "bun", target: "runtime" } } };
-    const run = (selection: Record<string, unknown> = input) => authorTool(context, "submit", selection, owner);
-    await expect(authorTool(context, "submit", {}, owner)).rejects.toThrow("Unexpected or missing fields");
-    await expect(authorTool(context, "submit", { target: { name: item.name }, item, requestKey: "mixed", input }, owner))
-      .rejects.toThrow("Unexpected or missing fields");
-    for (const [selection, error] of [
-      [{ ...input, item: { ...item, dir: item.name } }, "Expected sources/<workspace>."],
-      [{ ...input, material: { ...input.material, from: item.dir } }, "Expected an explicit normalized absolute workspace directory"],
-      [{ ...input, item: { ...item, dir: workspace } }, "Expected a safe relative source path"],
-      ...[-1, 1.5, 61, "5"].map(wait => [{ ...input, wait }, "Expected a bounded nonnegative integer."] as const),
-    ] as const) {
-      await expect(run(selection)).rejects.toThrow(error);
-    }
-    expect(await readdir(content)).toEqual([]);
-
-    const manifestPath = join(workspace, "module.json"), entry = join(workspace, "index.ts");
-    await chmod(manifestPath, 0o600);
-    await chmod(entry, 0o600);
-    const manifest = await readFile(manifestPath, "utf8"), originalEntry = await readFile(entry, "utf8");
-    const invalid = JSON.parse(manifest);
-    invalid.tools[0].parameters.additionalProperties = false;
-    await writeFile(manifestPath, JSON.stringify(invalid));
-    expect(await run()).toMatchObject({ status: "validation_failed", path: item.dir,
-      checks: [{ name: "module.json", ok: false, guidance: expect.stringContaining("Remove additionalProperties from the tool's parameters object") }],
-      diagnostics: { total: 0, shown: 0, omitted: 0, nextOffset: null, items: [] } });
-    await writeFile(manifestPath, manifest);
-    await writeFile(entry, 'const count: number = "bad";');
-    const rejected = await run({ ...input, wait: 60 });
-    expect(rejected).toMatchObject({ status: "validation_failed", path: item.dir, checks: [{ name: "typecheck", ok: false }],
-      diagnostics: { total: 1, shown: 1, omitted: 0, offset: 0, nextOffset: null,
-        items: [{ file: "index.ts", line: 1, column: 7, code: 2322, message: "Type 'string' is not assignable to type 'number'." }] } });
-    expect(rejected).not.toHaveProperty("receiptId");
-    await writeFile(entry, originalEntry);
-    await expect(run({ ...input, item: { ...item, materialDigest: "0".repeat(64) } }))
-      .rejects.toMatchObject({ code: "invalid" });
-    expect(calls.every(call => call.target === "modules.list")).toBe(true);
-    expect(await readdir(content)).toEqual([]);
-
-    expect(await run()).toEqual(receipt);
-    const snapshot = await context.files.snapshot(item.dir);
-    expect(snapshot.map(file => file.path)).toEqual(["chrona-material.json", "index.ts", "module.json", "test.ts"]);
-    const { materialDigest } = materialSummary(snapshot);
-    const target = { name: item.name, moduleId: null, expectedActiveHash: null };
-    const fixed = { target, item: { ...item, materialDigest } };
-    const expectedCall = { target: "modules.submit", args: fixed, key: digest(JSON.stringify([target, materialDigest])) };
-    expect(await run()).toEqual(receipt);
-    expect(calls.at(-1)).toEqual(expectedCall);
-    expect(await run()).toEqual(receipt);
-    expect(calls.at(-1)).toEqual(expectedCall);
-    await mkdir(join(workspace, 'src'));
-    await writeFile(join(workspace, 'src/extra.ts'), 'export const version = 2;');
-    const changed = { ...input, material: { ...input.material, source: [...input.material.source, 'src/extra.ts'] } };
-    await expect(run(changed)).rejects.toMatchObject({ code: 'conflict' });
-    const upgrade = { ...changed, item: { ...item, dir: 'sources/expenses-v2' } };
-    expect(await run(upgrade)).toEqual(receipt);
-    expect(await run(upgrade)).toEqual(receipt);
-    expect(await context.files.snapshot(item.dir)).toEqual(snapshot);
-    const withKey = { ...input, requestKey: "explicit-key" };
-    expect(await run(withKey)).toEqual(receipt);
-    expect(calls.at(-1)).toEqual({ ...expectedCall, key: withKey.requestKey });
-    expect(await run({ ...input, wait: 0 })).toEqual(receipt);
-    expect(calls.at(-1)).toEqual(expectedCall);
-    const approved = { ...receipt, state: "approved", member: { selected: true } };
-    let reads = 0;
-    lookup = () => ++reads === 1 ? receipt : approved;
-    expect(await run({ ...input, wait: 3 })).toEqual(approved);
-    const receiptCall = { target: "modules.receipt", args: { receiptId: receipt.receiptId }, key: undefined };
-    expect(calls.slice(-3)).toEqual([expectedCall, receiptCall, receiptCall]);
-    for (const state of ["pending_approval", "rejected"]) {
-      const next = { ...receipt, state };
-      lookup = () => next;
-      expect(await run({ ...input, wait: 3 })).toEqual(next);
-      expect(calls.slice(-2)).toEqual([expectedCall, receiptCall]);
-    }
-    lookup = () => new Promise(() => {});
-    expect(await run({ ...input, wait: 1 })).toEqual(receipt);
-    expect(calls.slice(-2)).toEqual([expectedCall, receiptCall]);
-    const nearDeadline = new Date(Date.now() + 400).toISOString();
-    expect(await authorTool(context, "submit", { ...input, wait: 60 }, owner, nearDeadline)).toEqual(receipt);
-    expect(calls.at(-1)).toEqual(expectedCall);
-    await expect(run({ ...withKey, admissionId: "admitted" })).rejects.toMatchObject({ code: "invalid" });
-    expect(await authorTool(context, "submit-admitted", { ...withKey, admissionId: "admitted" }, owner)).toEqual(receipt);
-    expect(calls.at(-1)).toEqual({ target: "modules.submit", args: { admissionId: "admitted", item: fixed.item }, key: withKey.requestKey });
-    await writeFile(entry, `${originalEntry}\n// different source bytes`);
-    await expect(run()).rejects.toMatchObject({ code: "conflict" });
-    expect(await readFile(join(content, item.dir, "index.ts"), "utf8")).toBe(originalEntry);
-    expect((await readdir(join(content, "sources"))).sort()).toEqual(["expenses", "expenses-v2"]);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("[AUTHOR-014] direct submit installs locked JSX types before checking a page snapshot", async () => {
-  const root = await mkdtemp("/tmp/chrona-author-page-submit-");
+test("[AUTHOR-016] validate installs locked JSX types before checking a page snapshot", async () => {
+  const root = await mkdtemp("/tmp/chrona-author-page-validate-");
   try {
     const content = join(root, "private"), workspace = join(root, "application");
     await mkdir(content);
@@ -298,7 +176,7 @@ test("[AUTHOR-014] direct submit installs locked JSX types before checking a pag
     await Promise.all([
       writeFile(join(workspace, "module.json"), JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "reading", entry: "index.ts", keepAlive: true, tests: ["test.ts"] })),
       writeFile(join(workspace, "index.ts"), "export {};"),
-      writeFile(join(workspace, "test.ts"), 'throw new Error("Submit must not run application tests");'),
+      writeFile(join(workspace, "test.ts"), 'throw new Error("Selected material validation must not run application tests");'),
       writeFile(join(workspace, "src/App.tsx"), "export default function App() { return <p>Reading list</p>; }"),
       writeFile(join(workspace, "dist/page.js"), "export default function App() { return null; }"),
       writeFile(join(workspace, "package.json"), '{"name":"reading","devDependencies":{"react":"file:./deps/react"}}'),
@@ -307,42 +185,31 @@ test("[AUTHOR-014] direct submit installs locked JSX types before checking a pag
     ]);
     const locked = Bun.spawnSync([process.execPath, "install", "--lockfile-only", "--ignore-scripts"], { cwd: workspace });
     expect(locked.exitCode).toBe(0);
-    const receipt = { receiptId: "page-receipt", state: "submitted" };
     const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files: createSourceFiles(content), async call(target) {
       if (target === "modules.compatibility") return { blockers: [], warnings: [] };
       if (target === "workspace-local.calls") return workspaceCalls;
       if (target === "web.catalog") return { runtime: "react" };
-      if (target === "modules.list") return { items: [] };
-      if (target === "modules.submit") return receipt;
       throw new Error(`Unexpected call: ${target}`);
     } };
-    const input = { item: { name: "reading", dir: "sources/reading", intent: { changes: ["Add reading page"], preserves: [] } },
+    const input = { name: "reading", path: "sources/reading",
       material: { from: workspace, source: ["module.json", "index.ts", "test.ts", "src/App.tsx", "package.json", "bun.lock", "deps/react/package.json", "deps/react/jsx-runtime.d.ts"],
         artifacts: [{ path: "dist/page.js" }], build: { commands: [], toolchain: "bun", target: "runtime" } } };
-    expect(await authorTool(context, "submit", input, { kind: "owner" })).toEqual(receipt);
+    expect(await authorTool(context, "validate", input, { kind: "owner" })).toMatchObject({ ok: true, tests: { ran: false } });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 });
 
-test("[AUTHOR-014] submit-admitted rejects unsupported nested parameter keywords before staging", async () => {
-  const root = await mkdtemp("/tmp/chrona-author-parameter-submit-");
+test("[AUTHOR-016] validate rejects unsupported nested parameter keywords", async () => {
+  const root = await mkdtemp("/tmp/chrona-author-parameter-validate-");
   try {
     const content = join(root, "private"), workspace = join(root, "application");
     await mkdir(content);
-    const receipt = { receiptId: "parameter-receipt", state: "submitted" };
-    const files = createSourceFiles(content);
-    const dir = "sources/folders";
-    let submissions = 0;
-    const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files, async call(target) {
+    const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files: createSourceFiles(content), async call(target) {
       if (target === "modules.compatibility") return { blockers: [], warnings: [] };
       if (target === "workspace-local.calls") return workspaceCalls;
       if (target === "web.catalog") return { runtime: "react" };
-      if (target !== "modules.submit") throw new Error(`Unexpected call: ${target}`);
-      submissions++;
-      const storedManifest = (await files.snapshot(dir)).find(file => file.path === "module.json")!;
-      moduleManifestSchema.parse(JSON.parse(storedManifest.bytes.toString("utf8")));
-      return receipt;
+      throw new Error(`Unexpected call: ${target}`);
     } };
     const owner = { kind: "owner" };
     await authorTool(context, "template", { name: "folders", description: "Rank folders", to: join(root, "source") }, owner);
@@ -352,7 +219,7 @@ test("[AUTHOR-014] submit-admitted rejects unsupported nested parameter keywords
     const manifestPath = join(workspace, "module.json");
     await chmod(manifestPath, 0o600);
     const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-    const input = { admissionId: "fixed-admission", requestKey: "rank-folders", item: { name: "folders", dir, intent: { changes: ["Rank folders"], preserves: [] } },
+    const input = { name: "folders", path: "sources/folders",
       material: { from: workspace, source: ["module.json", "index.ts", "test.ts"], build: { commands: [], toolchain: "bun", target: "runtime" } } };
     for (const [key, parameter] of Object.entries({
       minLength: { type: "string", minLength: 1, maxLength: 80 },
@@ -363,48 +230,38 @@ test("[AUTHOR-014] submit-admitted rejects unsupported nested parameter keywords
       manifest.tools[0].parameters.properties.options = { type: "object", properties: { value: parameter } };
       expect(moduleManifestSchema.safeParse(manifest).success).toBe(false);
       await writeFile(manifestPath, JSON.stringify(manifest));
-      expect(await authorTool(context, "submit-admitted", input, owner)).toMatchObject({ status: "validation_failed",
-        checks: [{ name: "module.json", ok: false, detail: expect.stringContaining(`options.value uses unsupported keyword "${key}"`) }] });
-      expect(submissions).toBe(0);
+      expect(await authorTool(context, "validate", input, owner)).toMatchObject({ ok: false,
+        checks: expect.arrayContaining([expect.objectContaining({ name: "module.json", ok: false, detail: expect.stringContaining(`options.value uses unsupported keyword "${key}"`) })]) });
       expect(await readdir(content)).toEqual([]);
     }
     manifest.tools[0].parameters.properties.options = { type: "object", properties: {
       label: { type: "string", enum: ["all"] }, limit: { type: "integer", minimum: 1, maximum: 20 },
     }, additionalProperties: false };
     await writeFile(manifestPath, JSON.stringify(manifest));
-    expect(await authorTool(context, "submit-admitted", input, owner)).toEqual(receipt);
-    expect(submissions).toBe(1);
+    expect(await authorTool(context, "validate", input, owner)).toMatchObject({ ok: true });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 });
 
-test("[AUTHOR-014] submit-admitted rejects invalid output schemas before publication and accepts corrections at the same directory and key", async () => {
-  const root = await mkdtemp("/tmp/chrona-author-output-submit-");
+test("[AUTHOR-016] validate rejects invalid output schemas and accepts corrections", async () => {
+  const root = await mkdtemp("/tmp/chrona-author-output-validate-");
   try {
     const content = join(root, "private"), workspace = join(root, "application");
     await mkdir(content);
     await mkdir(workspace);
     await writeFile(join(workspace, "index.ts"), "export {};");
-    const dir = "sources/project-glossary", requestKey = "project-glossary-initial";
-    const target = { name: "project-glossary", moduleId: null, expectedActiveHash: null };
-    const receipt = { receiptId: "glossary-receipt", state: "submitted" };
-    const calls: { tool: string; key?: string }[] = [];
     const files = createSourceFiles(content);
-    const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files, async call(tool, _args, options) {
+    const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files, async call(tool) {
       if (tool === "modules.compatibility") return { blockers: [], warnings: [] };
       if (tool === "workspace-local.calls") return workspaceCalls;
       if (tool === "web.catalog") return { runtime: "react" };
-      calls.push({ tool, key: options?.key });
-      if (tool !== "modules.submit") throw new Error(`Unexpected call: ${tool}`);
-      const manifest = (await files.snapshot(dir)).find(file => file.path === "module.json")!;
-      moduleManifestSchema.parse(JSON.parse(manifest.bytes.toString("utf8")));
-      return receipt;
+      throw new Error(`Unexpected call: ${tool}`);
     } };
-    const input = { admissionId: "fixed-admission", requestKey, item: { name: target.name, dir, intent: { changes: ["Search glossary"] } },
+    const input = { name: "project-glossary", path: "sources/project-glossary",
       material: { from: workspace, source: ["module.json", "index.ts"], build: { commands: [], toolchain: "bun", target: "runtime" } } };
-    const submit = () => authorTool(context, "submit-admitted", input, { kind: "owner" });
-    const manifestWithOutput = (output: unknown) => ({ manifestVersion: 1, version: "0.1.0", name: target.name, entry: "index.ts", tools: [{
+    const validate = () => authorTool(context, "validate", input, { kind: "owner" });
+    const manifestWithOutput = (output: unknown) => ({ manifestVersion: 1, version: "0.1.0", name: input.name, entry: "index.ts", tools: [{
       name: "search", description: "Search glossary", parameters: { type: "object" }, output,
     }] });
     const entry = (term: object) => ({ type: "object", properties: { term }, required: ["term"], additionalProperties: false });
@@ -420,49 +277,52 @@ test("[AUTHOR-014] submit-admitted rejects invalid output schemas before publica
       const manifest = manifestWithOutput(output);
       expect(moduleManifestSchema.safeParse(manifest).success).toBe(false);
       await writeFile(manifestPath, JSON.stringify(manifest));
-      expect(await submit()).toMatchObject({ status: "validation_failed",
-        checks: [{ name: "module.json", ok: false, detail: expect.stringMatching(issue) }] });
-      expect(calls).toEqual([]);
+      expect(await validate()).toMatchObject({ ok: false,
+        checks: expect.arrayContaining([expect.objectContaining({ name: "module.json", ok: false, detail: expect.stringMatching(issue) })]) });
       expect(await readdir(content)).toEqual([]);
     }
     const corrected = JSON.stringify(manifestWithOutput(results({ type: "string" })));
     await writeFile(manifestPath, corrected);
-    expect(await submit()).toEqual(receipt);
-    expect(await readFile(join(content, dir, "module.json"), "utf8")).toBe(corrected);
-    expect(calls).toEqual([{ tool: "modules.submit", key: requestKey }]);
+    expect(await validate()).toMatchObject({ ok: true });
+    expect(await readdir(content)).toEqual([]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 });
 
-test("[AUTHOR-014] direct submit pins new, active and registered targets", async () => {
-  const root = await mkdtemp("/tmp/chrona-author-fixed-");
+test("[AUTHOR-025] deliver accepts a tested official tool build and retains its skill", async () => {
+  const root = await mkdtemp("/tmp/chrona-delivery-");
   try {
-    const workspace = join(root, "build"), content = join(root, "content");
-    await mkdir(workspace);
-    await mkdir(content);
-    const files = createSourceFiles(content);
-    await writeFile(join(workspace, "module.json"), JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "mail", entry: "index.ts", tools: [], effects: [], keepAlive: true }));
-    await writeFile(join(workspace, "index.ts"), "export {};");
-    const item = { name: "mail", dir: "sources/mail", intent: { changes: ["Connect mail"], preserves: [] } };
-    const material = { from: workspace, source: ["module.json", "index.ts"], build: { commands: [], toolchain: "bun", target: "fixture" } };
-    for (const activeHash of [undefined, null, "a".repeat(64)]) {
-      const calls: { target: string; args: unknown; options: unknown }[] = [];
-      const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files, async call(target, args, options) {
+    const project = join(root, "project"), release = join(root, "release"), cache = join(root, "cache");
+    await mkdir(join(root, "private"));
+    const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files: createSourceFiles(join(root, "private")),
+      async call(target) {
         if (target === "modules.compatibility") return { blockers: [], warnings: [] };
         if (target === "workspace-local.calls") return workspaceCalls;
         if (target === "web.catalog") return { runtime: "react" };
-        calls.push({ target, args, options });
-        return target === "modules.list" ? { items: activeHash === undefined ? [] : [{ name: "mail", id: "mail-id", activeHash }] } : { receiptId: "receipt" };
+        throw Error(target);
       } };
-      expect(await authorTool(context, "submit", { item, material }, { kind: "owner" })).toEqual({ receiptId: "receipt" });
-      const target = { name: "mail", moduleId: activeHash === undefined ? null : "mail-id", expectedActiveHash: activeHash ?? null };
-      const { materialDigest } = materialSummary(await files.snapshot(item.dir));
-      expect(calls).toEqual([{ target: "modules.list", args: { name: "mail", limit: 1 }, options: undefined },
-        { target: "modules.submit", args: { target, item: { ...item, materialDigest } }, options: { key: digest(JSON.stringify([target, materialDigest])) } }]);
-    }
+    const owner = { kind: "owner" }, name = "review-app";
+    await authorTool(context, "template", { name, description: "Review fixture", variant: "tool", to: project }, owner);
+    const config = join(project, "module.config.ts");
+    await writeFile(config, (await readFile(config, "utf8")).replace("defineModule({", 'defineModule({ skills: [{ name: "review-guide", description: "Review", entry: "SKILL.md" }],'));
+    await writeFile(join(project, "SKILL.md"), "Review guide");
+    await prepareModule(project, cache);
+    await buildModule(project, release, { cache });
+    const { source, artifacts, build } = await Bun.file(join(release, "chrona-material.json")).json();
+    const material = { from: release, source, artifacts: artifacts.map(({ path }: { path: string }) => ({ path })), build };
+    const report = await authorTool(context, "validate", { name, path: "sources/review-app", material }, owner) as { ok: boolean; materialDigest: string };
+    expect(report, JSON.stringify(report).slice(0, 1400)).toMatchObject({ ok: true });
+    const result = await authorTool(context, "deliver", { name, material, project: { from: project, files: ["module.config.ts", "SKILL.md"] }, materialDigest: report.materialDigest, to: "packages/review-app" }, owner);
+    expect(result).toMatchObject({ tested: true, materialDigest: report.materialDigest });
+    const restored = join(root, "restored");
+    await context.files.export("packages/review-app/source", restored, false, report.materialDigest, "packages/review-app");
+    expect(await readFile(join(restored, "module.config.ts"), "utf8")).toBe(await readFile(config, "utf8"));
+    await writeFile(join(root, "private/packages/review-app/project/SKILL.md"), "changed");
+    await expect(context.files.export("packages/review-app/source", restored + "2", false, report.materialDigest, "packages/review-app")).rejects.toThrow("Stored project changed");
+    expect(await readFile(join(root, "private/packages/review-app/source/SKILL.md"), "utf8")).toBe("Review guide");
   } finally { await rm(root, { recursive: true, force: true }); }
-});
+}, 60000);
 
 test("ordinary author material workflow passes the offline SDK author harness", async () => {
   const dataDir = await mkdtemp("/tmp/chrona-author-harness-");
@@ -480,8 +340,8 @@ test("ordinary author material workflow passes the offline SDK author harness", 
       to: { type: "string", description: expect.stringContaining("sources/mail-review") },
       workspace: { type: "string", description: expect.stringContaining("Optional new absolute host workspace") },
     } });
-    expect([...manifest.uses].sort()).toEqual(["modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
-    for (const tool of manifest.tools) expect(tool.visibility).toEqual(["write", "read", "list", "submit-admitted"].includes(tool.name) ? ["modules", "owner"] : ['observation-points', 'build'].includes(tool.name) ? ['modules'] : ['owner']);
+    expect([...manifest.uses].sort()).toEqual(["agent.skill-set", "modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
+    for (const tool of manifest.tools) expect(tool.visibility).toEqual(["write", "read", "list"].includes(tool.name) ? ["modules", "owner"] : ['observation-points', 'build'].includes(tool.name) ? ['modules'] : ['owner']);
     const sandbox = createScriptSandbox({ dataDir, executionMode: "trusted-local" });
     const contentDir = join(dataDir, "content"), moduleData = join(dataDir, "module-data");
     await mkdir(contentDir); await mkdir(moduleData);

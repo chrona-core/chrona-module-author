@@ -322,7 +322,7 @@ test("material validation rebuilds the observation inventory and rejects duplica
     .toMatchObject({ ok: true });
 });
 
-test("[AUTHOR-010] stage accepts optional review files and preserves a declared observation inventory", async () => fixture(async (root, files, input) => {
+test("[AUTHOR-010] [CONFIG-003] stage accepts optional review files and preserves a declared observation inventory", async () => fixture(async (root, files, input) => {
   const stage = { name: "fixture", from: input.to, to: "packages/release", provenance: { kind: "local", label: "reporting review fixture" } };
   const owner = { kind: "owner" };
   const context = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files, async call() { throw new Error("unexpected kernel call"); } };
@@ -334,7 +334,13 @@ test("[AUTHOR-010] stage accepts optional review files and preserves a declared 
   await expect(stageMaterial(input, noReview)).rejects.toThrow("Module entry must be a file");
   expect(await readdir(join(root, "content"))).toEqual([]);
   await writeFile(manifestPath, manifest);
-  expect(await stageMaterial(input, noReview)).toMatchObject({ dir: "packages/no-review/source", files: 4 });
+  const prepared = await stageMaterial(input, noReview) as { materialDigest: string };
+  expect(prepared).toMatchObject({
+    dir: "packages/no-review/source", files: 4,
+    receipt: { name: "fixture", dir: "packages/no-review/source", materialDigest: prepared.materialDigest },
+    moduleConfig: { source: { package: join(root, "content/packages/no-review/source") } },
+    next: expect.stringMatching(/modules\["fixture"\].*chrona apply/),
+  });
   await expect(readFile(join(root, "content/packages/no-review/source/observation-points.json"))).rejects.toMatchObject({ code: "ENOENT" });
 
   const declaration = { schema: 1, points: [observation] };

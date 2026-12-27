@@ -1,30 +1,13 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
-import { parseReceipt, parseStage, parseSubmit, relative, structuredInput } from "./contracts";
+import { parseReceipt, parseStage, relative, structuredInput } from "./contracts";
 
 const requestKey = fc.stringMatching(/^[a-z0-9-]{1,64}$/);
 const name = requestKey.map(suffix => `a-${suffix.slice(0, 39)}`);
 const hash = fc.stringMatching(/^[a-f0-9]{64}$/);
 const id = requestKey;
-const intent = fc.record({ changes: fc.array(requestKey, { minLength: 1, maxLength: 20 }), preserves: fc.array(requestKey, { maxLength: 20 }) });
 const dir = fc.oneof(name.map(value => `sources/${value}`), name.map(value => `packages/${value}/source`));
 const json = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
-
-test("[AUTHOR-014] coordinated submission retains the selected Web version", () => {
-  const prepare = { web: "a".repeat(64) };
-  const item = { name: "sample", dir: "sources/work", commit: "b".repeat(40), intent: { changes: ["Use the new SDK"], prepare } };
-  expect(parseSubmit({ admissionId: "admit", requestKey: "submit", item }).item.intent.prepare).toEqual(prepare);
-});
-
-test("admitted submission preserves exact intent and optional digest through JSON", () => {
-  const submit = fc.record({ admissionId: id, requestKey, item: fc.record({ name, dir, intent, materialDigest: hash },
-    { requiredKeys: ["name", "dir", "intent"] }) });
-  fc.assert(fc.property(submit, hash, (submission, invalidDigest) => {
-    expect(parseSubmit(json(submission))).toEqual(submission);
-    expect(() => parseSubmit(json({ ...submission, item: { ...submission.item, materialDigest: `${invalidDigest}0` } })))
-      .toThrow(expect.objectContaining({ code: "invalid" }));
-  }));
-});
 
 test("receipt and provenance selectors survive JSON and reject mixed forms", () => {
   const receipt = fc.oneof(fc.record({ receiptId: id }), fc.record({ requestKey }), fc.record({ admissionId: id, requestKey }));
@@ -52,11 +35,9 @@ test("relative paths preserve legal segments and refuse injected invalid segment
   }));
 });
 
-test("structured input uses the exact UTF-8 JSON byte budget and submit intent normalizes omitted preserves", () => {
+test("structured input uses the exact UTF-8 JSON byte budget", () => {
   const input = { description: "中文🔒" };
   const bytes = Buffer.byteLength(JSON.stringify(input));
   expect(structuredInput({ input }, bytes)).toBe(input);
   expect(() => structuredInput({ input }, bytes - 1)).toThrow("Input exceeds its byte budget");
-  expect(parseSubmit({ admissionId: "admit", requestKey: "submit", item: { name: "sample", dir: "sources/work", intent: { changes: ["  Save item\r\n"] } } }).item.intent)
-    .toEqual({ changes: ["Save item"], preserves: [] });
 });

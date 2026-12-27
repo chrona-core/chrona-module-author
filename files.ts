@@ -2,8 +2,7 @@ import { constants, type BigIntStats } from "node:fs";
 import { lstat, mkdir, open, realpath, rename, unlink, opendir, rm, type FileHandle } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, resolve, sep } from "node:path";
-import { AuthorError, fail, relative, sourceDir, submitDir, type GitItem } from "./contracts";
-import { importGitCommit } from "./git-import";
+import { AuthorError, fail, relative, sourceDir, materialDir } from "./contracts";
 import { digest, MATERIAL_LIMITS, MATERIAL_RECORD, parseMaterialRecord, SOURCE_LIMITS, validateMaterial, materialSummary, type ImportMaterial, type MaterialRecord, type MaterialFile, workspaceDirectory } from "./material";
 import { buildObservationInventory, OBSERVATION_DECLARATIONS, OBSERVATION_INVENTORY } from "./observation";
 import { checkDeliveryPlan, PLAN_FILE } from "./plan";
@@ -82,7 +81,7 @@ async function readBytes(scope: Scope, parent: FileHandle, part: string, max: nu
 }
 function visible(path: string, writing = false) {
   const parts = relative(path).split("/");
-  if (parts.slice(2).some(part => ["node_modules", ".venv", ".chrona"].includes(part))) return fail("Use submitted source files outside installed dependency directories.");
+  if (parts.slice(2).some(part => ["node_modules", ".venv", ".chrona"].includes(part))) return fail("Use source files outside installed dependency directories.");
   if (!["sources", "packages"].includes(parts[0]) || (writing && (parts[0] !== "sources" || parts.length < 3))) return fail("Use source files under sources/<workspace>; packages are read-only.");
   if (parts.length > 1 && !/^[a-z][a-z0-9-]{0,63}$/.test(parts[1])) return fail("Expected a bounded workspace name.");
   return parts;
@@ -175,7 +174,6 @@ async function publish(scope: Scope, parent: FileHandle, target: string, write: 
     }
     publishDirectory(parent, temporary, target);
     published = true;
-    return own;
   } finally {
     if (!published) {
       const now = await lstat(path, { bigint: true }).catch(() => undefined);
@@ -229,6 +227,28 @@ function materialTransfers(scope: SourceScope, external: (path: string) => void)
     });
   }
   return {
+    async snapshotProject(from: string, paths: string[]) {
+      external(workspaceDirectory(from));
+      if (!paths.includes("module.config.ts") || paths.length > SOURCE_LIMITS.files) return fail("Select the development project including module.config.ts.");
+      const selected = paths.map(path => {
+        const parts = relative(path).split("/");
+        if (path === MATERIAL_RECORD || parts.some(part => ["node_modules", ".venv", ".chrona", ".npmrc"].includes(part) || /^\.env($|\.)/.test(part))) return fail("Exclude local configuration, dependencies and runtime records.");
+        return parts;
+      });
+      return scope(async scope => {
+        const root = await absoluteDirectory(scope, from), files: MaterialFile[] = [];
+        let remaining: number = SOURCE_LIMITS.totalBytes;
+        for (const parts of selected) {
+          const parent = await directory(scope, root, parts.slice(0, -1));
+          const file = await readBytes(scope, parent, parts.at(-1)!, remaining);
+          remaining -= file.bytes.length;
+          files.push({ ...file, path: parts.join("/") });
+        }
+        validateMaterial(files);
+        await unchanged(scope);
+        return files;
+      });
+    },
     async snapshotSelection(input: ImportMaterial) {
       return withSelection(input, true, async (scope, _root, _destination, files) => {
         await unchanged(scope);
@@ -251,19 +271,26 @@ function materialTransfers(scope: SourceScope, external: (path: string) => void)
           scope.checks.length = beforeStaging;
           const saved = await snapshotFiles(scope, await directory(scope, parent, [destination]));
           if (materialSummary(saved).materialDigest !== summary.materialDigest)
-            throw new AuthorError("conflict", "Different material already occupies this directory. Submit changed files to a fresh sources/<workspace> directory.");
+            throw new AuthorError("conflict", "Different material already occupies this directory. Import changed files to a fresh sources/<workspace> directory.");
         }
         return { path: input.to, record: `${input.to}/${MATERIAL_RECORD}`, ...summary };
       });
     },
-    async export(path: string, to: string, overwrite = false, expectedDigest?: string) {
+    async export(path: string, to: string, overwrite = false, expectedDigest?: string, projectRelease?: string) {
       to = workspaceDirectory(to);
       external(to);
-      const parts = submitDir(path).split("/");
+      const parts = materialDir(path).split("/");
       return scope(async (scope, root) => {
-        const files = await snapshotFiles(scope, await directory(scope, root, parts));
+        let files = await snapshotFiles(scope, await directory(scope, root, parts));
         const summary = materialSummary(files);
         if (expectedDigest !== undefined && summary.materialDigest !== expectedDigest) throw new AuthorError("conflict", "Admitted source changed before export.");
+        if (projectRelease !== undefined) {
+          const release = await directory(scope, root, materialDir(projectRelease + "/source").split("/").slice(0, -1));
+          const metadata = JSON.parse((await readBytes(scope, release, "provenance.json")).bytes.toString("utf8"));
+          if (!expectedDigest || metadata.materialDigest !== expectedDigest) throw new AuthorError("conflict", "Project does not match the active package.");
+          files = await snapshotFiles(scope, await directory(scope, release, ["project"]));
+          if (materialSummary(files).materialDigest !== metadata.projectDigest) throw new AuthorError("conflict", "Stored project changed.");
+        }
         const parent = await absoluteDirectory(scope, dirname(to));
         await publish(scope, parent, basename(to), temporary => copyFiles(scope, temporary, files), overwrite);
         return { path, to, ...summary };
@@ -281,56 +308,9 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
     if (privatePaths.some(privatePath => overlaps(path, privatePath))) return fail("Workspace must be separate from private application storage.");
   }
   const scope = <T>(action: (scope: Scope, root: FileHandle) => Promise<T>) => io(async scope => action(scope, await absoluteDirectory(scope, root)));
-  const activeGitImports = new Set<string>();
   return {
-    async withGitImport<T>(input: GitItem, key: string, consume: (dir: string, repository: string) => Promise<T>): Promise<T> {
-      if (!input.dir.startsWith("/")) throw new AuthorError("invalid", "Expected an absolute repository");
-      const from = workspaceDirectory(input.dir);
-      external(from);
-      // Keep the routed arguments stable and prevent another call from cleaning up a live transfer.
-      const target = digest(JSON.stringify([key, from, input.commit]));
-      if (activeGitImports.has(target)) throw new AuthorError("conflict", "This Git import is already in progress. Check the original receipt for a submission.");
-      activeGitImports.add(target);
-      let staged: BigIntStats | undefined;
-      try {
-        staged = await scope(async (scope, root) => {
-          const parent = await directory(scope, root, ["git-imports"], true);
-          const existing = await lstat(child(parent, target), { bigint: true }).catch(error => {
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-          });
-          // A completed transfer can survive an interrupted Author call. The kernel still verifies the commit.
-          if (existing) {
-            if (!existing.isDirectory()) throw new AuthorError("unsafe_source", "Invalid Git import directory.");
-            return existing;
-          }
-          await absoluteDirectory(scope, from);
-          return publish(scope, parent, target, async temporary => {
-            const repository = await realpath(`/proc/self/fd/${temporary.fd}`);
-            await importGitCommit(repository, from, input.commit);
-          });
-        });
-        return await consume(`git-imports/${target}`, resolve(root, "git-imports", target));
-      } finally {
-        if (staged) {
-          const { ino, dev } = staged;
-          await scope(async (scope, root) => {
-            const parent = await directory(scope, root, ["git-imports"]);
-            const path = child(parent, target);
-            const current = await lstat(path, { bigint: true });
-            if (current.isDirectory() && current.ino === ino && current.dev === dev) {
-              const discarded = child(parent, `.author-git-cleanup-${randomUUID()}`);
-              await rename(path, discarded);
-              await rm(discarded, { recursive: true });
-            }
-          }).catch(error => {
-            console.error(JSON.stringify({ component: "author", event: "git.import_cleanup_failed", error: String(error) }));
-          });
-        }
-        activeGitImports.delete(target);
-      }
-    },
     async workspacePath(path: string): Promise<string> {
-      const parts = submitDir(path).split("/");
+      const parts = materialDir(path).split("/");
       return scope(async (scope, rootHandle) => {
         const workspace = await directory(scope, rootHandle, parts);
         const actual = await realpath(`/proc/self/fd/${workspace.fd}`);
@@ -426,7 +406,7 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
     },
     ...materialTransfers(scope, external),
     /** Whole-stage atomic publication; no existing destination is ever replaced. */
-    async stage(path: string, files: MaterialFile[], metadata: string) {
+    async stage(path: string, files: MaterialFile[], metadata: string, project?: MaterialFile[]) {
       const parts = visible(path);
       if (parts.length !== 2 || parts[0] !== "packages") return fail("Expected a package stage.");
       for (const file of files) relative(`${path}/source/${file.path}`);
@@ -438,6 +418,10 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
           await mkdir(child(temporary, "source"), { mode: 0o700 });
           const source = await directory(scope, temporary, ["source"]);
           await copyFiles(scope, source, files);
+          if (project) {
+            await mkdir(child(temporary, "project"), { mode: 0o700 });
+            await copyFiles(scope, await directory(scope, temporary, ["project"]), project);
+          }
           await put(temporary, "provenance.json", { path: "provenance.json", bytes: Buffer.from(metadata) });
         });
       });

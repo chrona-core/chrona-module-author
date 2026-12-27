@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { dirname, join, relative as relativePath, sep } from "node:path";
-import { AuthorError, relative, submitDir, type Validate } from "./contracts";
+import { AuthorError, relative, materialDir, type Validate } from "./contracts";
 import type { MaterialFile, SourceFiles } from "./files";
 import { digest, MATERIAL_RECORD, materialSummary, parseMaterialRecord } from "./material";
 import { buildObservationInventory, OBSERVATION_DECLARATIONS, OBSERVATION_INVENTORY } from "./observation";
@@ -585,7 +585,7 @@ export async function validateWorkspace(
   input: Validate,
   options: { call?: (target: string, args: Record<string, unknown>) => Promise<unknown> } = {},
 ): Promise<ValidationResult<string | null>> {
-  const path = submitDir(input.path);
+  const path = materialDir(input.path);
   let material: MaterialFile[];
   try {
     material = await files.snapshot(path);
@@ -606,7 +606,7 @@ export async function validateSnapshot(
 ): Promise<ValidationResult> {
   const { materialDigest } = materialSummary(material);
   if (options.expectedMaterialDigest !== undefined && options.expectedMaterialDigest !== materialDigest) {
-    throw new AuthorError("conflict", "Submission material changed during preparation.");
+    throw new AuthorError("conflict", "Selected material changed during preparation.");
   }
   const { checks, declaredTests, tsEntry, manifest } = checkMaterial(material, options.expectedName);
   if (options.call && manifest && checks.every(check => check.ok)) {

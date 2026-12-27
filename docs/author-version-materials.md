@@ -1,6 +1,6 @@
 # Author 通用版本材料与运行产物
 
-现行 Git 安装以提交固定源码和构建输入，由内核保留历史。需要时可从该提交重新构建运行产物。现行 Git 和旧材料的工具操作见 [Author 开发流程](../README.md#current-conversation-git-workflow)。构建与回滚细节见 [SDK 构建合同](../../Chrona/packages/app-sdk/build-contract.md)。
+Store 可通过 Author 从指定 Git 提交构建运行产物。Git 和材料的工具操作见 [Author 开发流程](../README.md#current-conversation-git-workflow)。构建与回滚细节见 [SDK 构建合同](../../Chrona/packages/app-sdk/build-contract.md)。
 
 > 以下保留旧材料工作流、发布记录和验收背景。Coding 与 coding-web 已退役，包含旧 work-v2。当前 Chat 独立拥有会话与执行记录。详见 [Coding 退役说明](coding-retirement.md)。
 
@@ -64,7 +64,7 @@ Author 导入明确选定的源码和运行产物，计算文件摘要，形成�
 
 ## 后续修改与权限
 
-当前真实入口为已批准的 Author 身份、完整目标集合及准确活动基线申请固定 admission。Author 获取准确基线、导出到新工作目录；Agent 修改源码、重建产物后再导入提交。提交不表示检查通过或激活；不确定响应使用原请求键和固定回执核对。
+Author 获取准确基线、导出到新工作目录；Agent 修改源码、重建并检查产物后，按[当前对话交付流程](author-current-conversation.md)提供配置声明供用户审核。
 
 候选材料的真实调用者、目标和基线校验、既有数据保护、审批、凭据及实际停止规则保持有效。没有新增公共内核工具或语言专用编译服务。
 

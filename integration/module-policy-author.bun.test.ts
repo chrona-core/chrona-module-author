@@ -11,10 +11,7 @@ test("Author publishes only foreground authoring tools for general agent discove
   expect(manifest.uses).toEqual(["modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
   expect(manifest.tools.every(tool => tool.output)).toBe(true);
   expect(manifest.tools.filter(tool => tool.agentTool).map(tool => tool.name).sort())
-    .toEqual(["checkout", "receipt", "submit", "template", "validate"]);
-  const admitted = manifest.tools.find(tool => tool.name === "submit-admitted")!;
-  expect(admitted).toMatchObject({ visibility: ["modules", "owner"], agentTool: false, agentCallable: false,
-    parameters: { required: ["admissionId", "requestKey", "item"] } });
+    .toEqual(["checkout", "receipt", "template", "validate"]);
 });
 
 test("Author receipt forwarding preserves generated candidate states through the declared JSON output", async () => {

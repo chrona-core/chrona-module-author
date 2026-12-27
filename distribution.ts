@@ -19,9 +19,10 @@ export function packageMaterial(expectedName: string, material: MaterialFile[], 
   if (Buffer.byteLength(metadataText) > MATERIAL_LIMITS.recordBytes) throw new AuthorError("too_large", "Package provenance exceeds 1 MiB.");
   return { files, metadata, metadataText, checks };
 }
-export async function stagePackage(files: SourceFiles, input: Stage, expectedDigest?: string) {
+export async function stagePackage(files: SourceFiles, input: Stage, expectedDigest?: string, project?: MaterialFile[]) {
   const material = packageMaterial(input.name, await files.snapshot(input.from), input.provenance);
   if (expectedDigest !== undefined && material.metadata.materialDigest !== expectedDigest) throw new AuthorError("conflict", "Imported material changed before staging.");
-  await files.stage(input.to, material.files, material.metadataText);
+  const metadata = project ? JSON.stringify({ ...material.metadata, projectDigest: materialSummary(project).materialDigest }) : material.metadataText;
+  await files.stage(input.to, material.files, metadata, project);
   return { name: input.name, dir: `${input.to}/source`, metadata: `${input.to}/provenance.json`, files: material.files.length, bytes: material.metadata.bytes, materialDigest: material.metadata.materialDigest, checks: material.checks };
 }

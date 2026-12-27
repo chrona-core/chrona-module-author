@@ -2,6 +2,8 @@
 
 应用页面优先组合 `@chrona/web-ui` 的高阶槽位组件。在 `module.config.ts` 的 `page` 中声明 `entry: "src/App.tsx"`，有自定义布局 CSS 时用 `styles` 列出路径并使用语义主题变量。标准构建器调用 `buildChronaPage`。构建生成 `dist/page.js` 和可选的 `dist/page.css`，自写 CSS 上限为 64 KiB。共享浮层继承模块容器。
 
+`host.openSettings?.()` 是可选的轻量偏好入口，只用于开关、数值、枚举、短列表等简单配置。账号管理、授权、连接检查和复杂规则由应用用 `@chrona/web-ui` 在业务页组织，不为这些流程扩展通用抽屉。可按字段嵌入 `ModuleSettings` 复用校验和受控凭据操作；若无需工作页齿轮，在 `settings` 工具返回的视图顶层声明 `pageSettings: false`，不影响系统应用详情。
+
 ## 两套前台页面骨架
 
 1. **列表管理页（`layout: "document"`，默认模板 `src/App.tsx`）**
@@ -31,7 +33,7 @@
 
 在 `module.config.ts` 的 `data.storage` 字段声明资源，通过 `chrona/storage` 的 `storage.resource(name, kind)` 访问。Blob 和 content 树须声明 `content: true`。凭据走专用密钥接口。具名文件、源码树或专用库等例外说明原因和恢复方法。保留旧数据和连接语义，格式升级声明 `data.schema` 和根目录 `data.migrate`，提交转换依赖并测试旧副本升级、失败及重启。前端经模块工具访问，禁止在浏览器包导入宿主存储。
 
-## 构建与提交
+## 构建与测试
 
-- 按 README 构建独立包并运行包内测试。前台 Git 交付用 `author.submit` 指定包含声明和全部输入的精确提交。Mind 协调任务按该阶段要求暂存运行包，不直接提交。
+- 按 README 构建独立包并运行包内测试。Mind 协调任务按该阶段要求暂存运行包。
 - `preview.ts` 和浏览器截图可用于本地布局调试，例如检查手机视口的主操作和横向溢出。

@@ -2,17 +2,14 @@ import { strict as assert } from "node:assert";
 import { link, mkdir, mkdtemp, open, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AuthorError, parseReceipt, parseStage, parseSubmit } from "./contracts";
+import { AuthorError, parseReceipt, parseStage } from "./contracts";
 import { packageMaterial, stagePackage } from "./distribution";
 import { createSourceFiles, SOURCE_LIMITS } from "./files";
-import { digest, materialSummary } from "./material";
 import { authorTool, type AuthorContext } from "./workflow";
 // @ts-expect-error Chrona supplies the isolated test kernel.
 import { paths, startModule } from "chrona/testing";
 
 const version = "a".repeat(64), materialDigest = "b".repeat(64);
-const intent = { changes: ["Create a fixture"], preserves: ["No network"] };
-const submission = { admissionId: "admission-1", requestKey: "material-1", item: { name: "fixture", dir: "packages/release/source", intent } };
 const source = { admissionId: "admission-1", moduleId: "fixture-id", hash: version, to: "sources/imported" };
 const stage = { name: "fixture", from: "sources/work", to: "packages/release", provenance: { kind: "local", label: "Offline fixture" } };
 const manifestText = JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "fixture", entry: "index.ts", tools: [], keepAlive: true, effects: [] });
@@ -32,10 +29,6 @@ try {
   await assert.rejects(files.list("sources"), { code: "not_found" });
   assert.throws(() => parseReceipt({ receiptId: "r", admissionId: "a", requestKey: "k" }), AuthorError);
   assert.throws(() => parseReceipt({ latest: true }), AuthorError);
-  assert.throws(() => parseSubmit({ ...submission, root: "/host" }), AuthorError);
-  assert.throws(() => parseSubmit({ admissionId: submission.admissionId, requestKey: submission.requestKey, items: [submission.item] }), AuthorError);
-  assert.throws(() => parseSubmit({ ...submission, item: { ...submission.item, dir: "../elsewhere" } }), AuthorError);
-  assert.throws(() => parseSubmit({ ...submission, item: [submission.item] }), AuthorError);
   await files.write("sources/work/module.json", manifestText);
   await files.write("sources/work/index.ts", "export const fixture = true;\n");
   await files.write("sources/work/lib/note.txt", "quote: \"\\\n😀".repeat(300));
@@ -135,12 +128,9 @@ try {
   assert.equal(validation.tests.ran, false);
   assert.deepEqual(calls, [], "validation makes no publication calls");
   await assert.rejects(authorTool(context, "validate", { path: "sources/work", runTests: "no" }, owner), AuthorError);
-  await assert.rejects(authorTool(context, "submit-admitted", submission, owner), error => error === upstreamError);
-  const { requestKey: _requestKey, ...submittedArgs } = submission;
-  assert.deepEqual(calls, [{ target: "modules.submit", args: submittedArgs, options: { key: submission.requestKey } }]);
-  await assert.rejects(authorTool(context, "submit-admitted", submission, provider), { code: "forbidden" });
   await assert.rejects(authorTool(context, "write", { path: "sources/work/new.ts", content: "x" }, undefined), { code: "forbidden" });
-  assert.equal(calls.length, 1, "unknown delivery never retries");
+  await assert.rejects(authorTool(context, "receipt", { receiptId: "receipt-1" }, owner), error => error === upstreamError);
+  assert.deepEqual(calls, [{ target: "modules.receipt", args: { receiptId: "receipt-1" }, options: undefined }]);
 } finally { await rm(root, { recursive: true, force: true }); }
 
 // Real SDK protocol, fake kernel, own temporary content only. No model, network or live database.
@@ -165,27 +155,9 @@ const runtime = await startModule("index.ts", { stubs: {
     await writeFile(join(target, "index.ts"), "export const imported = true;\n");
     return sourceResult;
   },
-  "modules.list": (args: Record<string, unknown>) => {
-    assert.deepEqual(args, { name: "fixture", limit: 1 });
-    return { items: [{ name: "fixture", id: "fixture-id", activeHash: null }] };
-  },
-  "modules.submit": async (args: Record<string, unknown>) => {
-    if (!("target" in args)) {
-      const { requestKey: _key, ...submitted } = submission;
-      assert.deepEqual(args, { ...submitted, item: { ...submitted.item, dir: workspacePrefix + submitted.item.dir } });
-      return receipt;
-    }
-    const target = { name: "fixture", moduleId: "fixture-id", expectedActiveHash: null };
-    const dir = workspacePrefix + "sources/direct";
-    const snapshot = await createSourceFiles(join(paths.content, workspacePrefix)).snapshot("sources/direct");
-    const { materialDigest } = materialSummary(snapshot);
-    assert.deepEqual(snapshot.map(file => file.path), ["chrona-material.json", "index.ts", "module.json"]);
-    assert.deepEqual(args, { target, item: { name: "fixture", dir, intent, materialDigest } });
-    return { ...receipt, requestKey: digest(JSON.stringify([target, materialDigest])) };
-  },
   "modules.receipt": (args: Record<string, unknown>) => {
-    assert.ok([{ receiptId: receipt.receiptId }, { admissionId: submission.admissionId, key: submission.requestKey },
-      { requestKey: submission.requestKey }].some(selector => JSON.stringify(args) === JSON.stringify(selector)));
+    assert.ok([{ receiptId: receipt.receiptId }, { admissionId: receipt.admissionId, key: receipt.requestKey },
+      { requestKey: receipt.requestKey }].some(selector => JSON.stringify(args) === JSON.stringify(selector)));
     return receipt;
   },
 } });
@@ -218,7 +190,6 @@ try {
   const entry = { kind: "module" as const, module: "web", moduleId: "web-id", hash: version };
   assert.ok((await tool("stage", input(stage), provider)).error);
   assert.ok((await tool("validate", {}, provider)).error);
-  assert.ok((await tool("submit-admitted", submission, provider)).error);
   assert.ok((await tool("receipt", { receiptId: receipt.receiptId }, provider)).error);
   assert.ok((await tool("source", input(source), provider)).error);
   assert.ok((await tool("import", {}, provider)).error);
@@ -228,38 +199,48 @@ try {
     const binary = Buffer.from([0, 255, 128, 42]);
     await writeFile(join(workspace, "module.json"), manifestText);
     await writeFile(join(workspace, "index.ts"), "export const fixture = true;\n");
+    // AUTHOR-025: no publication until the selected bytes match and the suite passes.
+    const testedMaterial = { from: workspace, source: ["module.json", "index.ts", "test.sh"], build: { commands: [], toolchain: "bun", target: "host" } };
+    const testedSelection = { name: "fixture", material: testedMaterial };
+    await writeFile(join(workspace, "module.config.ts"), "export default {};\n");
+    const review = async () => {
+      const { materialDigest } = await result("validate", { ...testedSelection, path: "sources/fixture" }, entry) as { materialDigest: string };
+      return { ...testedSelection, project: { from: workspace, files: ["module.config.ts", "index.ts"] }, materialDigest, to: "packages/tested" };
+    };
+    await writeFile(join(workspace, "test.sh"), "exit 1\n");
+    await writeFile(join(workspace, "module.json"), JSON.stringify({ ...JSON.parse(manifestText), tests: ["test.sh"] }));
+    const failed = await review();
+    assert.ok((await tool("deliver", failed, entry)).error);
+    await writeFile(join(workspace, "test.sh"), "exit 0\n");
+    assert.equal((await tool("deliver", failed, entry)).errorCode, "conflict");
+    const reviewed = await review();
+    const delivered = await result("deliver", reviewed, entry) as { materialDigest: string; moduleConfig: { source: { package: string } } };
+    assert.equal(delivered.materialDigest, reviewed.materialDigest);
+    assert.equal(await readFile(join(delivered.moduleConfig.source.package, "test.sh"), "utf8"), "exit 0\n");
+    await writeFile(join(workspace, "module.json"), manifestText);
     await writeFile(join(workspace, "payload.bin"), binary);
     await writeFile(join(workspace, ".gitignore"), "payload.bin\n");
     await result("import", input({ from: workspace, to: "sources/binary", source: ["module.json", "index.ts", ".gitignore"], artifacts: [{ path: "payload.bin" }], build: { commands: ["existing build"], toolchain: "existing tools", target: "fixture" } }), entry);
-    const binaryStage = await result("stage", input({ ...stage, from: "sources/binary", to: "packages/binary" }), entry) as { dir: string };
+    const binaryStage = await result("stage", input({ ...stage, project: reviewed.project, from: "sources/binary", to: "packages/binary" }), entry) as { dir: string };
     await result("export", input({ path: binaryStage.dir, to: join(workspace, "exported") }), entry);
     assert.deepEqual(await readFile(join(workspace, "exported/payload.bin")), binary);
     assert.ok((await tool("export", input({ path: binaryStage.dir, to: join(workspace, "exported") }), entry)).error);
     await writeFile(join(workspace, "exported/payload.bin"), "changed locally");
     await result("export", input({ path: binaryStage.dir, to: join(workspace, "exported"), overwrite: true }), entry);
     assert.deepEqual(await readFile(join(workspace, "exported/payload.bin")), binary, "overwrite reaches the source file exporter");
-    const direct = await result("submit", { item: { name: "fixture", dir: "sources/direct", intent },
-      material: { from: workspace, source: ["module.json", "index.ts"], build: { commands: [], toolchain: "Bun", target: "fixture" } } }, entry);
-    assert.equal(direct.receiptId, receipt.receiptId);
-    assert.match(direct.requestKey, /^[0-9a-f]{64}$/);
-    assert.equal(runtime.calls.at(-1)?.params.key, direct.requestKey);
-
     const path = "sources/rejected";
     const property = `required_${"long_".repeat(28)}field`;
     const diagnosticsSource = Array.from({ length: 12 }, (_, i) => `const count${i}: { ${property}: number } = {};`).join("\n");
     await writeFile(join(workspace, "index.ts"), diagnosticsSource);
     const material = { from: workspace, source: ["module.json", "index.ts"], build: { commands: [], toolchain: "Bun", target: "fixture" } };
-    const selection = { item: { name: "fixture", dir: path, intent }, material };
-    const rejected = await result("submit", { ...selection, wait: 1 }, entry);
-    assert.equal(rejected.status, "validation_failed");
-    assert.ok(!Object.hasOwn(rejected, "receiptId"));
+    const selection = { name: "fixture", path, material };
+    const rejected = await result("validate", selection, entry);
+    assert.equal(rejected.ok, false);
     assert.ok(JSON.stringify(rejected).length > 2000, "structured diagnostics can exceed the SDK error message limit");
-    assert.deepEqual(rejected.checks.map(({ name, ok }: { name: string; ok: boolean }) => ({ name, ok })), [{ name: "typecheck", ok: false }]);
+    assert.deepEqual(rejected.checks.filter(({ ok }: { ok: boolean }) => !ok).map(({ name, ok }: { name: string; ok: boolean }) => ({ name, ok })), [{ name: "typecheck", ok: false }]);
     const { items: first, ...firstPage } = rejected.diagnostics;
     assert.deepEqual(firstPage, { total: 12, shown: 8, omitted: 4, offset: 0, nextOffset: 8 });
-    const admitted = await result("submit-admitted", { ...selection, admissionId: submission.admissionId, requestKey: submission.requestKey }, entry);
-    assert.deepEqual(admitted, rejected);
-    const continuation = { path, name: selection.item.name, material, materialDigest: rejected.materialDigest, diagnosticOffset: firstPage.nextOffset };
+    const continuation = { ...selection, materialDigest: rejected.materialDigest, diagnosticOffset: firstPage.nextOffset };
     const rest = await result("validate", continuation, entry);
     assert.equal(rest.ok, false);
     assert.equal(rest.materialDigest, rejected.materialDigest);
@@ -290,16 +271,12 @@ try {
   assert.equal(validation.path, "sources/work");
   assert.equal(validation.tests.ran, false);
   await result("write", { path: "sources/work/chrona-material.json", content: JSON.stringify({ schema: 1, source: ["module.json", "index.ts"], artifacts: [], build: { commands: [], toolchain: "bun", target: "host" } }) }, owner);
-  const staged = await result("stage", input({ ...stage, requestKey: "" })) as { dir: string; files: number };
-  assert.equal(staged.dir, submission.item.dir);
+  const staged = await result("stage", input(stage)) as { dir: string; files: number };
+  assert.equal(staged.dir, "packages/release/source");
   assert.equal(staged.files, 3);
-  assert.deepEqual(await result("submit-admitted", submission, entry), receipt);
-  // Replay must still reach kernel even if local staged files changed or disappeared.
-  await rm(join(paths.content, workspacePrefix, staged.dir), { recursive: true });
-  assert.deepEqual(await result("submit-admitted", submission), receipt);
   assert.deepEqual(await result("receipt", { receiptId: receipt.receiptId }, entry), receipt);
-  assert.deepEqual(await result("receipt", { admissionId: submission.admissionId, requestKey: submission.requestKey }), receipt);
-  assert.deepEqual(await result("receipt", { requestKey: submission.requestKey }, entry), receipt);
+  assert.deepEqual(await result("receipt", { admissionId: receipt.admissionId, requestKey: receipt.requestKey }), receipt);
+  assert.deepEqual(await result("receipt", { requestKey: receipt.requestKey }, entry), receipt);
   await result("write", { path: "sources/from-agent/note.txt", content: "current Agent material" }, entry);
   assert.equal((await result("read", { path: "sources/from-agent/note.txt" }, entry) as { content: string }).content, "current Agent material", "current Agent-selected file tools accept the originating owner-entry module identity");
   const mind = { kind: 'module' as const, module: 'mind', moduleId: 'mind-id', hash: version };
@@ -310,7 +287,7 @@ try {
   assert.deepEqual(runtime.calls.at(-1)?.params.expectedTarget, { moduleId: 'qq', hash: version });
   const targets = runtime.calls.map((call: { params: { target?: string } }) => targetName(call.params.target));
   assert.ok(targets.includes("workspace-local.calls"));
-  assert.deepEqual(targets.filter(target => target !== "modules.compatibility" && target !== "web.catalog" && target !== "workspace-local.calls"), ["modules.list", "modules.submit", "modules.list", "modules.source", "modules.describe", "modules.admit", "modules.source", "modules.submit", "modules.submit", "modules.receipt", "modules.receipt", "modules.receipt", "qq.observation-points"]);
+  assert.deepEqual(targets.filter(target => target !== "modules.compatibility" && target !== "web.catalog" && target !== "workspace-local.calls"), ["modules.source", "modules.describe", "modules.admit", "modules.source", "modules.receipt", "modules.receipt", "modules.receipt", "qq.observation-points"]);
   assert.ok(!targets.some((target: string) => target.startsWith("agent.") || target.startsWith("secrets.")));
   await writeFile(join(paths.data, "output-examples.json"), JSON.stringify(outputExamples));
   console.log("author: bounded files, distribution, exact forwarding, caller visibility and unknown receipts passed");
