@@ -384,7 +384,7 @@ test("validateWorkspace passes a valid module and discovers a passing local test
 }));
 
 test("[AUTHOR-023] validation catches missing migration material", async () => validationFixture(async (files, path) => {
-  await files.write(`${path}/module.json`, JSON.stringify({ manifestVersion: 1, version: "1.0.0", name: "fixture", entry: "index.ts", register: true, data: { schema: 2, migrate: "migrate.ts" } }));
+  await files.write(`${path}/module.json`, JSON.stringify({ manifestVersion: 1, version: "1.0.0", name: "fixture", entry: "index.ts", requires: { "kernel.lifecycle": "^1.1.0" }, register: true, data: { schema: 2, migrate: "migrate.ts" } }));
   const result = await validateWorkspace(files, { path });
   expect(result.ok).toBe(false);
   expect(result.checks.find(check => !check.ok)?.detail).toContain("data.migrate");
@@ -397,7 +397,7 @@ test("[AUTHOR-023] validateWorkspace preloads the host SDK in the snapshot witho
   process.env.CHRONA_MODULE = "/different-application";
   process.env.CHRONA_IPC_TOKEN = "parent-token";
   try {
-    await files.write(`${path}/module.json`, JSON.stringify({ manifestVersion: 1, version: "1.0.0", name: "fixture", entry: "index.ts", activated: true, storage: { state: { kind: "kv" } } }));
+    await files.write(`${path}/module.json`, JSON.stringify({ manifestVersion: 1, version: "1.0.0", name: "fixture", entry: "index.ts", requires: { "kernel.lifecycle": "^1.1.0" }, register: true, storage: { state: { kind: "kv" } } }));
     await files.write(`${path}/index.ts`, `import { storage } from 'chrona/storage';
       export const save = () => storage.resource('state', 'kv').set('key', 42);`);
     await files.write(`${path}/sdk.bun.test.ts`, `import { save } from './index'; import { storage } from 'chrona/storage';

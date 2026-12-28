@@ -268,8 +268,9 @@ test("[AUTHOR-016] validate rejects invalid output schemas and accepts correctio
     const results = (term: object) => ({ type: "object", properties: { entries: { type: "array", items: entry(term) } }, required: ["entries"], additionalProperties: false });
     const manifestPath = join(workspace, "module.json");
     for (const [output, issue] of [
-      [results({ type: "string", minLength: 1, maxLength: 80 }), /output\.properties\.entries\.items\.properties\.term uses unsupported keyword.*minLength/],
-      [results({ type: "string", maxLength: 80 }), /output\.properties\.entries\.items\.properties\.term uses unsupported keyword.*maxLength/],
+      [results({ type: "string", minLength: -1 }), /output\.properties\.entries\.items\.properties\.term\.minLength must be a nonnegative integer/],
+      [results({ type: "string", maxLength: 1.5 }), /output\.properties\.entries\.items\.properties\.term\.maxLength must be a nonnegative integer/],
+      [results({ type: "string", pattern: "[" }), /output\.properties\.entries\.items\.properties\.term\.pattern must be a valid regular expression/],
       [{ type: "object", required: ["entries"] }, /output\.required must list only keys declared in properties/],
       [{ type: "object", additionalProperties: { anyOf: [{ $ref: "#/$defs/term" }] } }, /output\.additionalProperties\.anyOf\[0\] uses unsupported keyword/],
       [{ description: "x".repeat(8000) }, /output schema exceeds 8000 characters/],
@@ -281,7 +282,11 @@ test("[AUTHOR-016] validate rejects invalid output schemas and accepts correctio
         checks: expect.arrayContaining([expect.objectContaining({ name: "module.json", ok: false, detail: expect.stringMatching(issue) })]) });
       expect(await readdir(content)).toEqual([]);
     }
-    const corrected = JSON.stringify(manifestWithOutput(results({ type: "string" })));
+    const output = results({ type: "string", minLength: 1, maxLength: 80, pattern: "^[a-z]*$" });
+    const corrected = JSON.stringify(moduleManifestSchema.parse(manifestWithOutput(output)));
+    const compiled = compileModuleOutput(output);
+    for (const term of ["", "a".repeat(81), "A"]) expect(compiled.safeParse({ entries: [{ term }] }).success).toBe(false);
+    expect(compiled.safeParse({ entries: [{ term: "a".repeat(80) }] }).success).toBe(true);
     await writeFile(manifestPath, corrected);
     expect(await validate()).toMatchObject({ ok: true });
     expect(await readdir(content)).toEqual([]);
@@ -324,7 +329,7 @@ test("[AUTHOR-025] deliver accepts a tested official tool build and retains its 
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 60000);
 
-test("ordinary author material workflow passes the offline SDK author harness", async () => {
+test("[AUTHOR-011] [AUTHOR-025] ordinary author material workflow passes the offline SDK author harness", async () => {
   const dataDir = await mkdtemp("/tmp/chrona-author-harness-");
   try {
     const code = join(dataDir, "platform", "store", "author");

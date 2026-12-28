@@ -52,8 +52,10 @@ async function fixture() {
       const run = await db.run.create({ data: { workspaceId, sessionId: session.id, lane: "foreground", trigger: "message", status: "running", provider: "offline-fixture", tokenHash: createHash("sha256").update(token).digest("hex"), cwd: root, prompt: "No model execution", deadlineAt: expires, leaseUntil: expires } });
       await db.agentRunAdmission.create({ data: { runId: run.id, moduleId: entry.id, hash: session.hash, targets: targets.map(target => ({ target, moduleId: author.id })), attachments: [] } });
       const tools = createTools(runtime.ports);
+      // Keyless calls only retain Run events; use distinct keys to inspect every durable invocation.
+      let sequence = 0;
       const request = (tool: string, args: unknown, capability = token) =>
-        tools.call(capability, `m_author_${tool}`, args, { timeoutSeconds: 10 });
+        tools.call(capability, `m_author_${tool}`, args, { key: `file-${++sequence}`, timeoutSeconds: 10 });
       return { entry, run, request };
     }
     const owner = { ...kernelOrigin(workspaceId), caller: { kind: "owner" as const, via: null } };

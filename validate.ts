@@ -19,7 +19,7 @@ export function explainValidation(name: string, detail: string): string {
       return "Remove the named keyword. String parameters allow enum and numeric parameters allow minimum, maximum, exclusiveMinimum and exclusiveMaximum. Enforce string length, patterns and defaults in the handler.";
     }
     if (detail.startsWith("Tool ") && detail.includes(" output")) {
-      return "Use an output schema object up to 8000 characters with type, title, description, properties, required, additionalProperties, items, enum, const, anyOf and allOf. Declare each required key in the same properties object. Enforce length and patterns in the handler.";
+      return "Use an output schema object up to 8000 characters with type, minLength, maxLength, pattern, title, description, properties, required, additionalProperties, items, enum, const, anyOf and allOf. Declare each required key in the same properties object.";
     }
   }
   if (name === "typecheck" && /TS2558: Expected 0 type arguments/.test(detail)) {
@@ -140,6 +140,18 @@ function checkOutputSchema(tool: string, output: unknown) {
         case "type":
           if (!isOutputType(value) && !(Array.isArray(value) && value.length && value.every(isOutputType))) {
             invalid(field, "must name a JSON type or a nonempty array of JSON types");
+          }
+          break;
+        case "minLength":
+        case "maxLength":
+          if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) invalid(field, "must be a nonnegative integer");
+          break;
+        case "pattern":
+          if (typeof value !== "string") invalid(field, "must be a string");
+          try { new RegExp(value); }
+          catch (error) {
+            if (error instanceof SyntaxError) invalid(field, "must be a valid regular expression");
+            throw error;
           }
           break;
         case "title":

@@ -8,10 +8,11 @@ import { authorTool, type AuthorContext } from "../workflow";
 test("Author publishes only foreground authoring tools for general agent discovery", async () => {
   const manifest = moduleManifestSchema.parse(JSON.parse(await readFile(join(import.meta.dirname, "../../release/author/module.json"), "utf8")));
   expect(manifest.admin).toBe(true);
-  expect(manifest.uses).toEqual(["modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
+  expect([...manifest.uses].sort()).toEqual(["agent.skill-set", "modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
   expect(manifest.tools.every(tool => tool.output)).toBe(true);
-  expect(manifest.tools.filter(tool => tool.agentTool).map(tool => tool.name).sort())
-    .toEqual(["checkout", "receipt", "template", "validate"]);
+  expect(manifest.tools.filter(tool => tool.agentCallable !== false && tool.agentTool !== false).map(tool => tool.name).sort())
+    .toEqual(["checkout", "deliver", "receipt", "template", "validate"]);
+  expect(manifest.tools.find(tool => tool.name === "build")).toMatchObject({ agentCallable: false });
 });
 
 test("Author receipt forwarding preserves generated candidate states through the declared JSON output", async () => {
