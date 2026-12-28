@@ -1,5 +1,14 @@
+---
+name: chrona-testing
+description: "构建、隔离预览和逐项验收"
+---
+
 # 构建、隔离预览和逐项验收
 
-按模板 next 及项目锁文件在当前 Run 的工程执行类型检查。在工程目录运行 chrona package prepare . --cache ../cache，再用 chrona package build . ../release --cache ../cache 输出到新目录。页面构建追加 --web-sdk .chrona/web-ui/build-page.js。按项目命令测试构建包，不只测试源码。author.validate({path,runTests:true}) 检查 Author 工作区材料；本地包按工具契约补 name 和 material，选中全部源文件及产物，检查 ok、tests.ran、tests.ok 和 diagnostics.nextOffset。跳过不等于通过。
+根据对话核对用户选择的版本，有方案时用 author.proposal({id,version}) 读取原文。按约定逐项运行使用样例，核实返回值、保存结果和明确不应发生的动作。实现偏差应修复重测；承诺需要改变时提出修订，不得降低标准。区分隔离验证、尚待授权、真实投递和激活后验证。
+
+把测试列入 build.tests。按项目锁文件执行类型检查。在工程目录运行 chrona package prepare . --cache ../cache，再用 chrona package build . ../release --cache ../cache 输出到新目录。页面构建追加 --web-sdk .chrona/web-ui/build-page.js。按项目命令测试构建包，不只测试源码。author.validate({path,runTests:true}) 检查 Author 工作区材料；本地包按工具契约补 name 和 material，选中全部源文件及产物，检查 ok、tests.ran、tests.ok 和 diagnostics.nextOffset。跳过不等于通过。
+
+从构建包 module.json 核对工具的 required、枚举、嵌套 anyOf 和参数说明。仅凭公开声明构造典型调用，验证返回或保存状态；对互斥参数测试各合法分支和非法混用（如预设周期另传 end），确认非法组合在处理器执行前被拒绝。业务限制另测失败且无意外写入。
 
 页面按 preview.ts 和匹配的 CHRONA_WEB_ASSETS 在本地执行 bun run dev。使用隔离数据和模拟外部服务，验证聊天写入、页面读取与反向更新、重启持久化、错误和空态。记录未覆盖项；结束自己启动的预览。

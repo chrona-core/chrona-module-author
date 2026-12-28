@@ -82,21 +82,22 @@ test("fresh Author returns bounded missing-source errors through the production 
     // Before the fix source_io was rejected by the event-reply schema and became Module event timeout.
     await failure(request("list", { path: "sources" }), "not_found");
     expect(await readdir(f.content)).toEqual([]);
-    await success(request("list", { path: "" }), { path: "", entries: [] });
-    await success(request("list", { path: "." }), { path: "", entries: [] });
+    const empty = { path: "", entries: [], offset: 0, nextOffset: null, total: 0 };
+    await success(request("list", { path: "" }), empty);
+    await success(request("list", { path: "." }), empty);
     await failure(request("list", { path: "packages" }), "not_found");
     await failure(request("read", { path: "sources/missing/index.ts" }), "not_found");
     await failure(request("list", { path: "../outside" }), "invalid");
     await failure(request("read", { path: "" }), "invalid");
     await failure(request("write", { path: "", content: "no" }), "invalid");
     await success(request("write", { path: "sources/work/index.ts", content: "explicit offline material" }), { path: "sources/work/index.ts", size: 25 });
-    await success(request("list", { path: "sources/work" }), { path: "sources/work", entries: [{ name: "index.ts", kind: "file" }] });
+    await success(request("list", { path: "sources/work" }), { path: "sources/work", offset: 0, nextOffset: null, total: 1, entries: [{ name: "index.ts", kind: "file" }] });
     // ENOTDIR remains a sanitized failure; source_io must never cross the SDK wire.
     const ioFailure = await failure(request("read", { path: "sources/work/index.ts/child" }), "failed");
     expect(JSON.stringify(ioFailure)).not.toContain(f.root);
     // Root only reveals the two public namespaces, never other private content.
     await writeFile(join(f.content, "private-state.json"), "private");
-    await success(request("list", { path: "" }), { path: "", entries: [{ name: "sources", kind: "directory" }] });
+    await success(request("list", { path: "" }), { path: "", offset: 0, nextOffset: null, total: 1, entries: [{ name: "sources", kind: "directory" }] });
     await symlink(f.root, join(f.content, "sources/work/escape"));
     await failure(request("list", { path: "sources/work" }), "invalid");
     await symlink(f.root, join(f.content, "packages"));

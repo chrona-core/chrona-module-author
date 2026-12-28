@@ -13,17 +13,14 @@ import { createSourceFiles } from "./files";
 
 const workspaceCalls = { declaration: "export interface ChronaCalls {}\n" };
 
-function checkGuidance(steps: string[]) {
-  expect(steps[0]).toContain("latest request and corrections");
-  expect(steps[0]).toContain("explicit exclusions");
-  expect(steps.join(" ")).toContain("defineHandlers<typeof config>");
-  expect(steps.join(" ")).toContain("chrona/storage");
-  expect(steps.join(" ")).toContain("data.migrate");
-  expect(steps.join(" ")).toContain("ctx.params");
-  const test = steps.findIndex(step => step.includes("bun test.ts"));
-  const review = steps.findIndex(step => step.includes("returned values or saved state"));
-  expect(test).toBeGreaterThan(0);
-  expect(review).toBeGreaterThan(test);
+function checkGuidance(steps: string[], page = false, saved = false) {
+  expect(steps).toHaveLength(saved ? 4 : 5);
+  expect(steps.join(" ").includes("Write the returned files")).toBe(!saved);
+  expect(steps.at(-4)).toContain(page ? "src/pages.ts" : "echo");
+  expect(steps.at(-3)).toContain("chrona package prepare");
+  expect(steps.at(-2)).toContain("chrona package build");
+  expect(steps.at(-2)?.includes("--web-sdk")).toBe(page);
+  expect(steps.at(-1)).toContain("bun test.ts");
 }
 
 async function templateDeclaration(files: Map<string, string>) {
@@ -59,10 +56,7 @@ test("[AUTHOR-023] [AUTHOR-001] [CONFIG-004] template returns a deterministic va
     output: { properties: { json: { type: "string" } }, required: ["json"], additionalProperties: false } }]);
   expect(build.map(step => step.outputs)).toEqual([["index.ts"], ["test.ts"]]);
   checkGuidance(output.next);
-  expect(output.next.join(' ')).toContain('Do not register a page');
-  expect(output.next.join(" ")).toContain('"<module>.<tool>", "<module>.*" or "*"');
-  expect(output.next.join(" ")).toContain('agent: "never"');
-  expect(output.next.join(" ")).toContain("Omit the declaration when there are no points.");
+
   await expect(authorTool(context, "template", { name: "read_later", description: "A reading list" }, { kind: "owner" }))
     .rejects.toThrow("Use a lowercase application name like read-later");
 });
@@ -93,10 +87,7 @@ test("[AUTHOR-023] [AUTHOR-001] [CONFIG-004] [WEB-073] page template ships the a
   expect(files.has("vite.config.ts")).toBe(false);
   expect(files.has("PLAN.md")).toBe(false);
   expect(files.has("observation-declarations.json")).toBe(false);
-  checkGuidance(output.next);
-  expect(output.next.join(' ')).toContain('both Chat and Web');
-  expect(output.next.join(' ')).toContain('chrona package build');
-  expect(output.next.join(' ')).toContain('Optional local debugging');
+  checkGuidance(output.next, true);
   expect(files.get("AGENTS.md")).toContain("截图可用于本地布局调试");
   await expect(authorTool(context, "template", { ...request, variant: "invalid" }, { kind: "owner" })).rejects.toThrow("Expected template variant");
 });
@@ -122,7 +113,7 @@ test("[AUTHOR-023] page template writes the same bytes to a new workspace and re
     const inline = await authorTool(context, "template", input, { kind: "owner" }) as { files: { path: string; content: string }[] };
     const saved = await authorTool(context, "template", { ...input, to }, { kind: "owner" });
     expect(saved).toMatchObject({ path: to, files: inline.files.map(({ path }) => ({ path })) });
-    checkGuidance(saved.next);
+    checkGuidance(saved.next, true, true);
     expect(saved.files.every(file => Object.keys(file).length === 1 && "path" in file)).toBe(true);
     for (const file of inline.files) expect(await readFile(join(to, file.path), "utf8")).toEqual(file.content);
     expect(await readFile(join(to, "bunfig.toml"), "utf8")).toContain(".chrona/preload.ts");
@@ -165,6 +156,14 @@ test("validation guidance translates common material errors into the next edit",
   expect(explainValidation("typecheck", "TypeScript errors (1): index.ts:1:1 TS2558: Expected 0 type arguments, but got 2.")).toContain("workspace SDK declarations");
 });
 
+test("[AUTHOR-001] page metadata shortening is visible and preserves the complete module description", async () => {
+  const description = "a".repeat(159) + "😀tail";
+  const template = await authorTool({} as AuthorContext, "template", { name: "notes", variant: "page", description }, { kind: "owner" }) as { files: { content: string }[]; next: string[] };
+  expect(template.files[0].content).toContain(JSON.stringify(description));
+  expect(template.files[0].content).toContain(`description: "${"a".repeat(159)}", icon:`);
+  expect(template.next.join(" ")).toContain("shortened");
+});
+
 test("[AUTHOR-016] validate installs locked JSX types before checking a page snapshot", async () => {
   const root = await mkdtemp("/tmp/chrona-author-page-validate-");
   try {
@@ -194,7 +193,9 @@ test("[AUTHOR-016] validate installs locked JSX types before checking a page sna
     const input = { name: "reading", path: "sources/reading",
       material: { from: workspace, source: ["module.json", "index.ts", "test.ts", "src/App.tsx", "package.json", "bun.lock", "deps/react/package.json", "deps/react/jsx-runtime.d.ts"],
         artifacts: [{ path: "dist/page.js" }], build: { commands: [], toolchain: "bun", target: "runtime" } } };
-    expect(await authorTool(context, "validate", input, { kind: "owner" })).toMatchObject({ ok: true, tests: { ran: false } });
+    expect(await authorTool(context, "validate", { ...input, runTests: false }, { kind: "owner" })).toMatchObject({ ok: false,
+      checks: expect.arrayContaining([{ name: "typecheck", ok: true }]), tests: { ran: false, reason: "not_requested" } });
+    expect(await authorTool(context, "validate", input, { kind: "owner" })).toMatchObject({ ok: false, tests: { ran: true, ok: false, reason: "failed" } });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -222,9 +223,7 @@ test("[AUTHOR-016] validate rejects unsupported nested parameter keywords", asyn
     const input = { name: "folders", path: "sources/folders",
       material: { from: workspace, source: ["module.json", "index.ts", "test.ts"], build: { commands: [], toolchain: "bun", target: "runtime" } } };
     for (const [key, parameter] of Object.entries({
-      minLength: { type: "string", minLength: 1, maxLength: 80 },
-      maxLength: { type: "string", maxLength: 80 },
-      pattern: { type: "string", pattern: "[A-Z]+" },
+      format: { type: "string", format: "email" },
       default: { type: "integer", minimum: 1, default: 10 },
     })) {
       manifest.tools[0].parameters.properties.options = { type: "object", properties: { value: parameter } };
@@ -235,9 +234,10 @@ test("[AUTHOR-016] validate rejects unsupported nested parameter keywords", asyn
       expect(await readdir(content)).toEqual([]);
     }
     manifest.tools[0].parameters.properties.options = { type: "object", properties: {
-      label: { type: "string", enum: ["all"] }, limit: { type: "integer", minimum: 1, maximum: 20 },
+      label: { type: "string", enum: ["all"], minLength: 1, maxLength: 80, pattern: "[a-z]+" }, limit: { type: "integer", minimum: 1, maximum: 20 },
     }, additionalProperties: false };
     await writeFile(manifestPath, JSON.stringify(manifest));
+    expect(moduleManifestSchema.safeParse(manifest).success).toBe(true);
     expect(await authorTool(context, "validate", input, owner)).toMatchObject({ ok: true });
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -288,14 +288,14 @@ test("[AUTHOR-016] validate rejects invalid output schemas and accepts correctio
     for (const term of ["", "a".repeat(81), "A"]) expect(compiled.safeParse({ entries: [{ term }] }).success).toBe(false);
     expect(compiled.safeParse({ entries: [{ term: "a".repeat(80) }] }).success).toBe(true);
     await writeFile(manifestPath, corrected);
-    expect(await validate()).toMatchObject({ ok: true });
+    expect(await validate()).toMatchObject({ ok: false, checks: expect.arrayContaining([{ name: "module.json", ok: true }]), tests: { reason: "no_tests" } });
     expect(await readdir(content)).toEqual([]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 });
 
-test("[AUTHOR-025] deliver accepts a tested official tool build and retains its skill", async () => {
+test("[AUTHOR-026] [AUTHOR-025] deliver accepts a tested official tool build and retains its skill", async () => {
   const root = await mkdtemp("/tmp/chrona-delivery-");
   try {
     const project = join(root, "project"), release = join(root, "release"), cache = join(root, "cache");
@@ -307,10 +307,65 @@ test("[AUTHOR-025] deliver accepts a tested official tool build and retains its 
         if (target === "web.catalog") return { runtime: "react" };
         throw Error(target);
       } };
+    const content = '# 记账\n\n```mermaid\nflowchart TD\n输入 --> 金额明确吗{金额明确吗}\n金额明确吗 -->|是| 保存\n金额明确吗 -->|否| 询问\n```\n午饭 25 元 → 本周合计增加 25。周日开始，缺少金额先询问，补充后再保存；打算购买不入账。';
     const owner = { kind: "owner" }, name = "review-app";
+    await expect(authorTool(context,'template',{name:'failed-name', description:'Occupied', to:join(root,'private')},owner)).rejects.toThrow();
     await authorTool(context, "template", { name, description: "Review fixture", variant: "tool", to: project }, owner);
     const config = join(project, "module.config.ts");
-    await writeFile(config, (await readFile(config, "utf8")).replace("defineModule({", 'defineModule({ skills: [{ name: "review-guide", description: "Review", entry: "SKILL.md" }],'));
+    await writeFile(config, (await readFile(config, "utf8")).replace("defineModule({", 'defineModule({ data: {schema:1, storage:{ledger:{kind:"sqlite"}}}, skills: [{ name: "review-guide", description: "Review", entry: "SKILL.md" }],').replace('Echo the input as JSON.', '记录消费或查询合计。').replace('readOnly: true,','').replace('idempotent: true','idempotent: false'));
+    await writeFile(join(project,'index.ts'), `import { defineHandlers } from 'chrona';
+import { storage } from 'chrona/storage';
+import type config from './module.config';
+const ledger = storage.resource('ledger','sqlite')();
+ledger.exec('CREATE TABLE IF NOT EXISTS expenses (request TEXT PRIMARY KEY, time INTEGER, label TEXT, amount INTEGER)');
+let question = '';
+export default defineHandlers<typeof config>({
+  execute(args, {call}) {
+    if (!args || typeof args !== 'object' || !('input' in args) || typeof args.input !== 'string') throw Error('缺少输入');
+    const {input} = args;
+    const day = new Date(input.slice(0,10) + 'T00:00:00Z');
+    const start = day.getTime() - day.getUTCDay() * 86400000;
+    const text = input.slice(11);
+    if (text === '查询') {
+      const result = ledger.query<{total:number},[number,number]>('SELECT coalesce(sum(amount),0) AS total FROM expenses WHERE time>=? AND time<?').get(start,start+7*86400000)!;
+      return {json:String(result.total)};
+    }
+    if (text.includes('打算')) return {json:'未记账'};
+    const amount = text.match(/([0-9]+) 元/);
+    if (!amount) { question = text; return {json:'金额是多少？'}; }
+    const label = text.slice(0,amount.index).trim() || question;
+    if (!call) throw Error('缺少请求编号');
+    ledger.run('INSERT INTO expenses VALUES (?,?,?,?) ON CONFLICT(request) DO NOTHING',[call.id, day.getTime(), label, Number(amount[1])]);
+    question = '';
+    return {json:'已保存：'+label};
+  },
+});`);
+    await writeFile(join(project,'test.ts'), `import assert from 'node:assert/strict';
+import { startModule } from 'chrona/testing';
+import { storage } from 'chrona/storage';
+const runtime = await startModule('index.ts',{stubs:{}});
+function send(input:string,id = String(crypto.randomUUID())) {
+  const now = new Date().toISOString();
+  return runtime.send({trigger:{kind:'tool',id:'execute',firedAt:now,args:{input},caller:{kind:'owner',via:null},call:{id,key:null,attempt:1,chain:[]}},now,params:{}});
+}
+try {
+  for (const [input,json] of [['2026-12-26 车票 7 元','已保存：车票'],['2026-12-27 午饭 25 元','已保存：午饭'],
+    ['2026-12-28 查询','25'],['2026-12-28 咖啡','金额是多少？'],['2026-12-28 查询','25'],
+    ['2026-12-28 10 元','已保存：咖啡'],['2026-12-28 查询','35'],
+    ['2026-12-28 明天打算买 200 元的鞋','未记账'],['2026-12-28 查询','35'],['2026-12-26 查询','7']]) {
+    const id = crypto.randomUUID();
+    assert.deepEqual((await send(input,id)).result?.result,{json});
+    if (input.includes('午饭')) assert.deepEqual((await send(input,id)).result?.result,{json});
+  }
+  using db = storage.resource('ledger','sqlite')();
+  db.exec("CREATE TRIGGER unavailable BEFORE INSERT ON expenses BEGIN SELECT raise(ABORT, 'write failed'); END");
+  assert.ok((await send('2026-12-28 早餐 5 元')).error);
+  assert.deepEqual((await send('2026-12-28 查询')).result?.result,{json:'35'});
+  db.exec('ALTER TABLE expenses RENAME TO offline');
+  assert.ok((await send('2026-12-28 查询')).error);
+  db.exec('ALTER TABLE offline RENAME TO expenses');
+  assert.deepEqual((await send('2026-12-28 查询')).result?.result,{json:'35'});
+} finally { await runtime.stop(); }`);
     await writeFile(join(project, "SKILL.md"), "Review guide");
     await prepareModule(project, cache);
     await buildModule(project, release, { cache });
@@ -318,11 +373,28 @@ test("[AUTHOR-025] deliver accepts a tested official tool build and retains its 
     const material = { from: release, source, artifacts: artifacts.map(({ path }: { path: string }) => ({ path })), build };
     const report = await authorTool(context, "validate", { name, path: "sources/review-app", material }, owner) as { ok: boolean; materialDigest: string };
     expect(report, JSON.stringify(report).slice(0, 1400)).toMatchObject({ ok: true });
-    const result = await authorTool(context, "deliver", { name, material, project: { from: project, files: ["module.config.ts", "SKILL.md"] }, materialDigest: report.materialDigest, to: "packages/review-app" }, owner);
+    await writeFile(join(project, 'README.md'), content);
+    const deliver = (to: string, files: string[]) => authorTool(context, 'deliver', {
+      name, material, materialDigest: report.materialDigest, project: {from: project, files}, to,
+    }, owner);
+    const restore = (release: string, to: string) => authorTool(context, 'restore', {release, to, materialDigest: report.materialDigest}, owner);
+    const files = ['README.md','module.config.ts','SKILL.md','test.ts','bun.lock','package.json'];
+    const incomplete = join(root, 'incomplete');
+    await deliver('packages/incomplete', files);
+    await restore('packages/incomplete', incomplete);
+    await prepareModule(incomplete, cache);
+    await expect(buildModule(incomplete, join(root, 'missing-entry'), {cache})).rejects.toThrow();
+    const result = await deliver('packages/review-app', [...files,'index.ts']);
     expect(result).toMatchObject({ tested: true, materialDigest: report.materialDigest });
-    const restored = join(root, "restored");
-    await context.files.export("packages/review-app/source", restored, false, report.materialDigest, "packages/review-app");
+    const restored = join(root, 'restored');
+    await restore('packages/review-app', restored);
+    expect(await readFile(join(restored,'README.md'),'utf8')).toBe(content);
     expect(await readFile(join(restored, "module.config.ts"), "utf8")).toBe(await readFile(config, "utf8"));
+    const rebuilt = join(root, 'rebuilt');
+    await prepareModule(restored, cache);
+    await buildModule(restored, rebuilt, { cache });
+    const retest = await authorTool(context, 'validate', {name, path:'sources/review-app', material:{...material,from:rebuilt},runTests:true}, owner);
+    expect(retest).toMatchObject({ok:true, tests:{ran:true,ok:true}});
     await writeFile(join(root, "private/packages/review-app/project/SKILL.md"), "changed");
     await expect(context.files.export("packages/review-app/source", restored + "2", false, report.materialDigest, "packages/review-app")).rejects.toThrow("Stored project changed");
     expect(await readFile(join(root, "private/packages/review-app/source/SKILL.md"), "utf8")).toBe("Review guide");
@@ -345,8 +417,13 @@ test("[AUTHOR-011] [AUTHOR-025] ordinary author material workflow passes the off
       to: { type: "string", description: expect.stringContaining("sources/mail-review") },
       workspace: { type: "string", description: expect.stringContaining("Optional new absolute host workspace") },
     } });
-    expect([...manifest.uses].sort()).toEqual(["agent.skill-set", "modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
-    for (const tool of manifest.tools) expect(tool.visibility).toEqual(["write", "read", "list"].includes(tool.name) ? ["modules", "owner"] : ['observation-points', 'build'].includes(tool.name) ? ['modules'] : ['owner']);
+    const plan = manifest.tools.find(tool => tool.name === 'plan')!;
+    const draft = {title:'记账',content:'问金额后保存'};
+    expect(validateToolArgs(plan,draft)).toEqual(draft);
+    expect(() => validateToolArgs(plan,{...draft,base:{id:'00000000-0000-0000-0000-000000000000',version:1},feedback:'',changes:''})).toThrow();
+    expect(normalizedToolInputSchema(plan).required).toEqual(['title','content']);
+    expect([...manifest.uses].sort()).toEqual(["agent.skill-set", "chat.proposal-context", "chat.proposal-saved", "modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
+    for (const tool of manifest.tools) expect(tool.visibility).toEqual(["write", "read", "list"].includes(tool.name) ? ["modules", "owner"] : ['observation-points', 'build', 'review'].includes(tool.name) ? ['modules'] : ['owner']);
     const sandbox = createScriptSandbox({ dataDir, executionMode: "trusted-local" });
     const contentDir = join(dataDir, "content"), moduleData = join(dataDir, "module-data");
     await mkdir(contentDir); await mkdir(moduleData);

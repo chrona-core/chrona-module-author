@@ -1,15 +1,12 @@
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { promisify } from "node:util";
 import { AuthorError } from "./contracts";
 import { git, importGitCommit } from "./git-import";
 import { MATERIAL_RECORD, materialSummary, parseMaterialRecord } from "./material";
 import { resolveWebSdk } from "./workspace-sdk";
 import type { AuthorContext } from "./workflow";
-
-const run = promisify(execFile);
 
 /** Build only a detached copy of the requested commit, never the contributor's worktree. */
 export async function buildGit(repository: string, commit: string, output: string, call: AuthorContext["call"], web?: string) {
@@ -26,7 +23,15 @@ export async function buildGit(repository: string, commit: string, output: strin
     await git(repo, [`--work-tree=${source}`, "checkout", "--force", commit, "--", "."]);
     const cli = command.endsWith(".ts") ? [process.execPath, command] : [command];
     const env = { PATH: process.env.PATH, HOME: process.env.HOME, CHRONA_PROCESS_HELPER: process.env.CHRONA_PROCESS_HELPER };
-    const invoke = (args: string[]) => run(cli[0]!, [...cli.slice(1), "package", ...args, "--cache", cache], { cwd: temp, env, timeout: 120_000 });
+    const invoke = (args: string[]) => new Promise<void>((resolve, reject) => {
+      const child = spawn(cli[0]!, [...cli.slice(1), "package", ...args, "--cache", cache], { cwd: temp, env, timeout: 120_000, stdio: "ignore" });
+      child.once("error", () => reject(new AuthorError("failed", `Could not start package ${args[0]}.`)));
+      child.once("exit", (code: number | null) => {
+        if (code === 0) return resolve();
+        if (child.killed) return reject(new AuthorError("unavailable", `Package ${args[0]} exceeded its 120s command deadline.`));
+        reject(new AuthorError("failed", `Package ${args[0]} failed (exit ${code}).`));
+      });
+    });
     await invoke(["prepare", source]);
     const args = ["build", source, output];
     const sdk = web ? (await call("modules.compatibility", { webSdk: web }) as { webSdk: string }).webSdk

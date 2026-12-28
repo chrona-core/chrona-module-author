@@ -54,7 +54,8 @@ export function parseTemplate(value: unknown): { name: string; description: stri
   const row = object(value, ["name", "description", "variant", "to"], ["name", "description"]);
   const variant = row.variant;
   if (variant !== undefined && variant !== "tool" && variant !== "page") return fail("Expected template variant tool or page.");
-  return { name: name(row.name), description: text(row.description, 500), variant, ...(row.to === undefined ? {} : { to: text(row.to, 1000) }) };
+  if (typeof row.description === "string" && row.description.length > 300) return fail("Module manifest description exceeds 300 UTF-16 units.");
+  return { name: name(row.name), description: text(row.description, 300), variant, ...(row.to === undefined ? {} : { to: text(row.to, 4096) }) };
 }
 export function parseCheckout(row: Record<string, unknown>): Omit<Source, "admissionId"> {
   return { moduleId: text(row.moduleId), hash: hash(row.hash), to: row.to === "git" ? "git" : sourceDir(row.to) };

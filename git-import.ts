@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { AuthorError } from "./contracts";
 
 const disabled = process.platform === "win32" ? "NUL" : "/dev/null";
@@ -12,14 +12,16 @@ const gitEnvironment = {
 
 export function git(directory: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
-    execFile("git", ["--no-replace-objects", "-c", `core.hooksPath=${disabled}`, "-c", "core.fsmonitor=false",
+    const child = spawn("git", ["--no-replace-objects", "-c", `core.hooksPath=${disabled}`, "-c", "core.fsmonitor=false",
       "-c", "maintenance.auto=false", "-c", "protocol.allow=never", "-c", "protocol.file.allow=always",
-      "-C", directory, ...args], { env: gitEnvironment, timeout: 30_000, maxBuffer: 64 * 1024 },
-    (error: (Error & { code?: string | number | null; killed?: boolean }) | null) => {
-      if (!error) return resolve();
-      console.error(JSON.stringify({ component: "author", event: "git.import_failed", operation: args[0], code: error.code, timedOut: error.killed }));
-      if (error.code === "ENOENT") return reject(new AuthorError("not_found", "Git is required to import an external repository."));
-      if (error.killed) return reject(new AuthorError("unavailable", "Git import exceeded its deadline."));
+      "-C", directory, ...args], { env: gitEnvironment, timeout: 30_000, stdio: "ignore" });
+    child.once("error", (error: NodeJS.ErrnoException) => reject(error.code === "ENOENT"
+      ? new AuthorError("not_found", "Git is required to import an external repository.")
+      : new AuthorError("failed", "Could not start Git.")));
+    child.once("exit", (code: number | null) => {
+      if (code === 0) return resolve();
+      console.error(JSON.stringify({ component: "author", event: "git.import_failed", operation: args[0], code, timedOut: child.killed }));
+      if (child.killed) return reject(new AuthorError("unavailable", "Git import exceeded its 30s command deadline."));
       reject(args[0] === "fetch"
         ? new AuthorError("invalid", "Could not fetch the exact commit from the local Git repository. Check the commit and its complete history.")
         : new AuthorError("failed", "Could not prepare the Git import."));

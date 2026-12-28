@@ -3,7 +3,6 @@ import { fail, object, text } from "./contracts";
 export const OBSERVATION_DECLARATIONS = "observation-declarations.json";
 export const OBSERVATION_INVENTORY = "observation-points.json";
 
-export const observationReviewStep = `If another application needs to verify an outcome, reuse a suitable read-only tool or test a narrow status tool with an explicit caller boundary. For implemented reporting points, select ${OBSERVATION_DECLARATIONS} as source. Use schema 1 and include id, operation, trigger, source, symbol, fields, windowMs and maxCount for each point. Author generates the version inventory. Omit the declaration when there are no points.`;
 
 // These fields are the shared structured report envelope accepted by Mind.
 const requiredFields = ["pointId", "eventId", "count", "firstAt"];

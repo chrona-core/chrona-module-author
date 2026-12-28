@@ -1,4 +1,4 @@
-import { constants, type BigIntStats } from "node:fs";
+import { closeSync, constants, openSync, writeSync, type BigIntStats } from "node:fs";
 import { lstat, mkdir, open, realpath, rename, unlink, opendir, rm, type FileHandle } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, resolve, sep } from "node:path";
@@ -16,6 +16,24 @@ const boundedOutput = <T>(value: T): T => {
   if (Buffer.byteLength(JSON.stringify(value)) > SOURCE_LIMITS.outputBytes) throw new AuthorError("too_large", "Source result exceeds the output limit; select a smaller directory or read range.");
   return value;
 };
+type Entry = { name: string; kind: "file" | "directory" };
+function listPage(path: string, all: Entry[], offset: number, limit: number) {
+  const total = all.length;
+  if (offset > total) return fail("List offset exceeds directory length.");
+  all.sort((a, b) => a.name.localeCompare(b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const entries: Entry[] = [];
+  const page = { path, entries, offset, total, nextOffset: null as number | null };
+  let bytes = Buffer.byteLength(JSON.stringify(page));
+  for (let i = offset; i < total && entries.length < limit; i++) {
+    const next = i + 1 < total ? i + 1 : null;
+    bytes += Buffer.byteLength(JSON.stringify(all[i])) + (entries.length ? 1 : 0);
+    if (bytes + JSON.stringify(next).length - "null".length > SOURCE_LIMITS.outputBytes) break;
+    entries.push(all[i]);
+    page.nextOffset = next;
+  }
+  if (offset < total && !entries.length) throw new AuthorError("too_large", "Directory path and one entry exceed the output budget.");
+  return boundedOutput(page);
+}
 const child = (parent: FileHandle, part: string) => `/proc/self/fd/${parent.fd}/${part}`;
 const fingerprint = (stat: BigIntStats) => [stat.dev, stat.ino, stat.mode, stat.nlink, stat.size, stat.mtimeNs, stat.ctimeNs].join(":");
 type Scope = { handles: FileHandle[]; checks: (() => Promise<void>)[] };
@@ -36,6 +54,8 @@ async function absoluteDirectory(scope: Scope, path: string): Promise<FileHandle
   if (await realpath(path) !== path) throw new AuthorError("unsafe_source", "Material root must have no symlink components.");
   const root = await open(sep, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
   scope.handles.push(root);
+  try { await lstat(`/proc/self/fd/${root.fd}`); }
+  catch { throw new AuthorError("source_io", "Descriptor-anchored file access requires /proc/self/fd."); }
   return directory(scope, root, path.split(sep).filter(Boolean));
 }
 async function directory(scope: Scope, start: FileHandle, parts: string[], create = false): Promise<FileHandle> {
@@ -47,6 +67,7 @@ async function directory(scope: Scope, start: FileHandle, parts: string[], creat
   return current;
 }
 async function io<T>(action: (scope: Scope) => Promise<T>): Promise<T> {
+  if (process.platform !== "linux") throw new AuthorError("source_io", "Descriptor-anchored file access requires Linux /proc/self/fd.");
   const scope: Scope = { handles: [], checks: [] };
   try { return await action(scope); }
   catch (error) {
@@ -115,11 +136,10 @@ async function snapshotFiles(scope: Scope, root: FileHandle): Promise<MaterialFi
   const limits = record ? MATERIAL_LIMITS : SOURCE_LIMITS;
   const artifacts = new Set(record?.artifacts.map(file => file.path));
   const files: MaterialFile[] = [];
-  let entries = 0, total = 0;
+  let total = 0;
   async function visit(parent: FileHandle, prefix: string) {
     const before = fingerprint(await parent.stat({ bigint: true }));
     for await (const item of await opendir(`/proc/self/fd/${parent.fd}`)) {
-      if (++entries > limits.entries) throw new AuthorError("too_large", "Material tree exceeds the entry limit.");
       const path = relative(prefix + item.name);
       const stat = await lstat(child(parent, item.name));
       if (stat.isDirectory()) {
@@ -308,7 +328,54 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
     if (privatePaths.some(privatePath => overlaps(path, privatePath))) return fail("Workspace must be separate from private application storage.");
   }
   const scope = <T>(action: (scope: Scope, root: FileHandle) => Promise<T>) => io(async scope => action(scope, await absoluteDirectory(scope, root)));
+  // Reports never enter the public sources/packages tree. Bind random references to the routed caller.
+  const reportName = (owner: string, id: string) => digest(JSON.stringify([owner, id]));
   return {
+    async withReport<T>(owner: string, action: (append: (bytes: Buffer) => string) => Promise<T>) {
+      return scope(async (scope, root) => {
+        const id = randomUUID();
+        let fd: number | undefined;
+        try {
+          const result = await action(bytes => {
+            fd ??= openSync(child(root, `.validation-${reportName(owner, id)}`), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+            for (let offset = 0; offset < bytes.length;) {
+              const written = writeSync(fd, bytes, offset, bytes.length - offset);
+              if (!written) throw new AuthorError("source_io", "Could not save validation report.");
+              offset += written;
+            }
+            return id;
+          });
+          await unchanged(scope);
+          return result;
+        } finally { if (fd !== undefined) closeSync(fd); }
+      });
+    },
+    async readReport(owner: string, id: string, offset = 0) {
+      if (!Number.isSafeInteger(offset) || offset < 0) return fail("Expected a nonnegative report byte offset.");
+      return scope(async (scope, root) => {
+        const path = child(root, `.validation-${reportName(owner, id)}`);
+        const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        scope.handles.push(file);
+        const before = await file.stat({ bigint: true });
+        safeFile(before);
+        const size = Number(before.size);
+        if (offset > size) return fail("Report offset exceeds output length.");
+        const bytes = Buffer.alloc(Math.min(size - offset, SOURCE_LIMITS.readCharacters));
+        let length = 0;
+        while (length < bytes.length) {
+          const { bytesRead } = await file.read(bytes, length, bytes.length - length, offset + length);
+          if (!bytesRead) throw new AuthorError("conflict", "Report changed during read.");
+          length += bytesRead;
+        }
+        if (fingerprint(await file.stat({ bigint: true })) !== fingerprint(before)) throw new AuthorError("conflict", "Report changed during read.");
+        await unchanged(scope);
+        let content: string;
+        try { content = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes, { stream: offset + length < size }); }
+        catch { return fail("Expected a UTF-8 report boundary."); }
+        const next = offset + Buffer.byteLength(content);
+        return boundedOutput({ id, size, offset, nextOffset: next < size ? next : null, content });
+      });
+    },
     async workspacePath(path: string): Promise<string> {
       const parts = materialDir(path).split("/");
       return scope(async (scope, rootHandle) => {
@@ -353,13 +420,22 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
         const { bytes } = await readBytes(scope, parent, parts.at(-1)!);
         await unchanged(scope);
         let text: string;
-        try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return fail("Source is not UTF-8 text."); }
-        if (offset > text.length) return fail("Read offset exceeds source length.");
-        const content = text.slice(offset, offset + limit), nextOffset = offset + content.length;
-        return boundedOutput({ path, size: bytes.length, offset, nextOffset, eof: nextOffset === text.length, content });
+        try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); } catch { return fail("Source is not UTF-8 text."); }
+        if (offset > text.length || /[\uDC00-\uDFFF]/.test(text.charAt(offset))) return fail("Read offset must be a UTF-16 character boundary within the source.");
+        // Long paths and escaped control characters share the serialized page budget.
+        for (;;) {
+          let nextOffset = Math.min(text.length, offset + limit);
+          // A one-unit request at a supplementary character still has to advance.
+          if (/[\uDC00-\uDFFF]/.test(text.charAt(nextOffset))) nextOffset += limit === 1 ? 1 : -1;
+          const page = { path, size: bytes.length, offset, nextOffset, eof: nextOffset === text.length, content: text.slice(offset, nextOffset) };
+          if (limit === 1) return boundedOutput(page);
+          if (Buffer.byteLength(JSON.stringify(page)) <= SOURCE_LIMITS.outputBytes) return page;
+          limit = Math.floor(limit / 2);
+        }
       });
     },
-    async list(path: string) {
+    async list(path: string, offset = 0, limit = Number.MAX_SAFE_INTEGER) {
+      if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1) return fail("Expected a nonnegative offset and a positive list limit.");
       const parts = path === "" || path === "." ? [] : visible(path);
       return scope(async (scope, root) => {
         if (!parts.length) {
@@ -372,21 +448,20 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
             entries.push({ name, kind: "directory" });
           }
           await unchanged(scope);
-          return boundedOutput({ path: "", entries });
+          return listPage("", entries, offset, limit);
         }
         const dir = await directory(scope, root, parts);
-        const entries: { name: string; kind: "file" | "directory" }[] = [];
+        const entries: Entry[] = [];
         for await (const item of await opendir(`/proc/self/fd/${dir.fd}`)) {
           // Operation-owned hidden staging directories are never public material.
           if (item.name.startsWith(".author-material-")) continue;
           relative(item.name);
-          if (entries.length >= SOURCE_LIMITS.files) throw new AuthorError("too_large", "Directory exceeds 200 entries.");
           const stat = await lstat(child(dir, item.name));
           if (!stat.isDirectory()) safeFile(stat);
           entries.push({ name: item.name, kind: stat.isDirectory() ? "directory" : "file" });
         }
         await unchanged(scope);
-        return boundedOutput({ path, entries: entries.sort((a, b) => a.name.localeCompare(b.name)) });
+        return listPage(path, entries, offset, limit);
       });
     },
     async snapshot(path: string): Promise<MaterialFile[]> {
@@ -411,7 +486,7 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
       if (parts.length !== 2 || parts[0] !== "packages") return fail("Expected a package stage.");
       for (const file of files) relative(`${path}/source/${file.path}`);
       validateMaterial(files);
-      if (Buffer.byteLength(metadata) > MATERIAL_LIMITS.recordBytes) throw new AuthorError("too_large", "Package provenance exceeds 1 MiB.");
+      if (Buffer.byteLength(metadata) > MATERIAL_LIMITS.recordBytes) throw new AuthorError("too_large", "Package provenance exceeds 2 MiB.");
       return scope(async (scope, root) => {
         const parent = await directory(scope, root, ["packages"], true);
         await publish(scope, parent, parts[1], async temporary => {

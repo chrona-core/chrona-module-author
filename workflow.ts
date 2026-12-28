@@ -1,4 +1,4 @@
-import { AuthorError, hash, name, integer, limitInputBytes, structuredInput, object, parseCheckout, parseGitSource, parseReceipt, parseSource, parseStage, parseTemplate, parseValidate, text } from "./contracts";
+import { AuthorError, hash, name, integer, limitInputBytes, structuredInput, object, parseCheckout, parseGitSource, parseReceipt, parseSource, parseStage, parseTemplate, parseValidate, relative, text } from "./contracts";
 import { packageMaterial, stagePackage } from "./distribution";
 import type { SourceFiles } from "./files";
 import { MATERIAL_LIMITS, SOURCE_LIMITS, digest, materialSummary, parseExport, parseImport } from "./material";
@@ -14,14 +14,15 @@ async function admit(context: AuthorContext, requestKey: string, target: { name:
   }
   return result as { admissionId: string; requestKey: string; target: typeof target; submitter: { moduleId: string; hash: string } };
 }
-export type AuthorCaller = { kind: string } | undefined;
+export type AuthorCaller = { kind: string; moduleId?: string } | undefined;
+const reportOwner = (caller: AuthorCaller) => caller?.kind === "module" ? `module:${caller.moduleId}` : "owner";
 function authorizeAuthorTool(caller: AuthorCaller) {
   if (caller?.kind !== "owner" && caller?.kind !== "module") throw new AuthorError("forbidden", "This author action requires a routed owner or application caller.");
 }
 function writeSource(context: AuthorContext, args: Record<string, unknown>) {
   object(args, ["path", "content"]);
   if (typeof args.content !== "string") throw new AuthorError("invalid", "Expected source text.");
-  return context.files.write(text(args.path, 1000), args.content);
+  return context.files.write(relative(args.path), args.content);
 }
 function snapshotProject(files: SourceFiles, selection: unknown) {
   const project = object(selection, ["from", "files"]);
@@ -46,38 +47,51 @@ export async function authorTool(context: AuthorContext, id: string, args: Recor
       const path = await context.files.writeTemplate(input.to, template.files);
       await writeWorkspaceShims(path, { uses: input.variant === "page" ? ["web.page-set"] : [], call: (target, callArgs) => context.call(target, callArgs) });
       return { kind: template.kind, name: template.name, path, files: template.files.map(({ path }) => ({ path })),
-        next: template.next.map(step => step.replace("Write the returned files to the application workspace. ", "")) };
+        next: template.next };
     }
     case "write": return writeSource(context, args);
     case "read": {
       object(args, ["path", "offset", "limit"], ["path"]);
-      return context.files.read(text(args.path, 1000), integer(args.offset, 0, SOURCE_LIMITS.fileBytes), integer(args.limit, SOURCE_LIMITS.readCharacters, SOURCE_LIMITS.readCharacters));
+      return context.files.read(relative(args.path), integer(args.offset, 0, SOURCE_LIMITS.fileBytes), integer(args.limit, SOURCE_LIMITS.readCharacters, SOURCE_LIMITS.readCharacters));
     }
     case "list": {
-      object(args, ["path"]);
-      return context.files.list(args.path === "" ? "" : text(args.path, 1000));
+      object(args, ["path", "offset", "limit"], ["path"]);
+      return context.files.list(args.path === "" || args.path === "." ? args.path : relative(args.path),
+        integer(args.offset, 0, Number.MAX_SAFE_INTEGER), integer(args.limit, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER));
     }
     case "import": return context.files.import(parseImport(structuredInput(args, MATERIAL_LIMITS.recordBytes)));
+    case "restore": {
+      const release = text(args.release);
+      const to = text(args.to, 4096);
+      await context.files.export(release + "/source", to, false, hash(args.materialDigest), release);
+      await writeWorkspaceShims(to, { call: (target, callArgs) => context.call(target, callArgs) });
+      return { release, to, next: "Build and test this copy. Report any missing source; export alone does not verify a rebuild." };
+    }
     case "export": {
       const input = parseExport(structuredInput(args));
       const exported = await context.files.export(input.path, input.to, input.overwrite);
       await writeWorkspaceShims(exported.to, { call: (target, callArgs) => context.call(target, callArgs) });
       return exported;
     }
+    case "validation-report": {
+      object(args, ["id", "offset"], ["id"]);
+      return context.files.readReport(reportOwner(caller), text(args.id), integer(args.offset, 0, Number.MAX_SAFE_INTEGER));
+    }
     case "validate": {
       const { material, name: targetName, materialDigest, ...fields } = args;
       const input = parseValidate(fields);
       const call = (target: string, callArgs: Record<string, unknown>) => context.call(target, callArgs);
+      const expectedMaterialDigest = materialDigest === undefined ? undefined : hash(materialDigest);
+      const owner = reportOwner(caller);
       if (material === undefined) {
-        if (targetName !== undefined || materialDigest !== undefined) throw new AuthorError("invalid", "Supply material with name or materialDigest.");
-        return validateWorkspace(context.files, input, { call });
+        if (targetName !== undefined) throw new AuthorError("invalid", "Supply material with name.");
+        return validateWorkspace(context.files, input, { call, owner, expectedMaterialDigest });
       }
       limitInputBytes(args, MATERIAL_LIMITS.recordBytes);
       const expectedName = name(targetName);
-      const expectedMaterialDigest = materialDigest === undefined ? undefined : hash(materialDigest);
       const files = await context.files.snapshotSelection(parseAuthoringMaterial(material, input.path));
-      return validateSnapshot(files, { ...input, runTests: input.runTests ?? false }, {
-        expectedName, expectedMaterialDigest, installTypecheckDependencies: true, call,
+      return validateSnapshot(files, input, {
+        expectedName, expectedMaterialDigest, installTypecheckDependencies: true, call, reports: { files: context.files, owner },
       });
     }
     case "deliver": {
@@ -99,7 +113,7 @@ export async function authorTool(context: AuthorContext, id: string, args: Recor
       await context.files.stage(input.to, frozen.files, JSON.stringify({ ...frozen.metadata, projectDigest }), sources);
       return { name: target, projectDigest, release: input.to, materialDigest: frozen.metadata.materialDigest, tested: true,
         moduleConfig: { source: { package: await context.files.workspacePath(input.to + "/source") } },
-        next: "For requested installation or update, read config.read({pending:true}), then config.stage({revision,baseline,pendingRevision,intent:{op:'delivery',name,package:moduleConfig.source.package,materialDigest}}). Check conflict and items. Ask the user to review and confirm in Web. Nothing has been activated." };
+        next: "Runtime tested, not activated. Rebuild and test an author.restore copy to verify source recovery. See chrona-delivery for review." };
     }
     case "stage": {
       const { material, project, ...fields } = object(structuredInput(args, MATERIAL_LIMITS.recordBytes), ["name", "from", "to", "provenance", "material", "project"], ["name", "from", "to", "provenance"]);
@@ -112,7 +126,8 @@ export async function authorTool(context: AuthorContext, id: string, args: Recor
       return {
         ...staged, receipt: { name, dir, materialDigest },
         moduleConfig: { source: { package: await context.files.workspacePath(dir) } },
-        next: `Review the package and materialDigest. Merge moduleConfig into modules["${name}"] without replacing existing settings, then run chrona apply. Nothing has been applied.`,
+        tested: false, activated: false,
+        next: `Staged with structural checks only. Tests have not run and nothing has been applied. Validate ${dir} before review. Only after user review, merge moduleConfig into modules["${name}"] without replacing existing settings and let the user run chrona apply.`,
       };
     }
     case "checkout": {

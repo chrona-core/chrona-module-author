@@ -1,5 +1,6 @@
 // Host APIs used by Author that older workspace type shims do not declare.
 declare module "node:fs" {
+  function writeSync(fd: number, buffer: Uint8Array, offset: number, length: number): number;
   interface BigIntStats {
     dev: bigint;
     ino: bigint;

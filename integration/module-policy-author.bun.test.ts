@@ -5,18 +5,21 @@ import { candidateReceiptSchema, compileModuleOutput, moduleManifestSchema } fro
 import fc from "fast-check";
 import { authorTool, type AuthorContext } from "../workflow";
 
-test("Author publishes only foreground authoring tools for general agent discovery", async () => {
-  const manifest = moduleManifestSchema.parse(JSON.parse(await readFile(join(import.meta.dirname, "../../release/author/module.json"), "utf8")));
+const manifestPath = join(process.env.CHRONA_TEST_RELEASE ?? join(import.meta.dirname, "../../release"), "author/module.json");
+
+test("[AUTHOR-016] Author publishes only foreground authoring tools for general agent discovery", async () => {
+  const manifest = moduleManifestSchema.parse(JSON.parse(await readFile(manifestPath, "utf8")));
   expect(manifest.admin).toBe(true);
-  expect([...manifest.uses].sort()).toEqual(["agent.skill-set", "modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
+  expect([...manifest.uses].sort()).toEqual(["agent.skill-set", "chat.proposal-context", "chat.proposal-saved", "modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
   expect(manifest.tools.every(tool => tool.output)).toBe(true);
   expect(manifest.tools.filter(tool => tool.agentCallable !== false && tool.agentTool !== false).map(tool => tool.name).sort())
-    .toEqual(["checkout", "deliver", "receipt", "template", "validate"]);
+    .toEqual(["checkout", "deliver", "plan", "proposal", "proposals", "receipt", "restore", "revise", "template", "validate", "validation-report"]);
+  expect(manifest.tools.find(tool => tool.name === "validation-report")).toMatchObject({ readOnly: true, visibility: ["owner"] });
   expect(manifest.tools.find(tool => tool.name === "build")).toMatchObject({ agentCallable: false });
 });
 
 test("Author receipt forwarding preserves generated candidate states through the declared JSON output", async () => {
-  const manifest = moduleManifestSchema.parse(await Bun.file(new URL("../../release/author/module.json", import.meta.url)).json());
+  const manifest = moduleManifestSchema.parse(await Bun.file(manifestPath).json());
   const output = compileModuleOutput(manifest.tools.find(tool => tool.name === "receipt")!.output!);
   const id = fc.stringMatching(/^[a-z0-9]{1,40}$/);
   const hash = fc.stringMatching(/^[a-f0-9]{64}$/);
