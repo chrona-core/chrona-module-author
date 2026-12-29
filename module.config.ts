@@ -90,7 +90,7 @@ export default defineModule({
       input: z.strictObject({
         to: z.string().describe("New absolute directory in the task workspace").optional(),
         name: z.string().describe("Lowercase application name such as read-later. Use 2–41 letters, digits or hyphens, starting with a letter."),
-        description: z.string().describe("Module description (up to 300 UTF-16 units). Page metadata uses a preview up to 160 units and reports any shortening in next."),
+        description: z.string().describe("Non-empty module description. The page template also uses it as the page description."),
         variant: z.enum(["tool", "page"]).optional(),
       }),
       output: z.strictObject({

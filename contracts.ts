@@ -1,3 +1,5 @@
+import { isAbsolute, normalize } from "node:path";
+
 /** Ordinary application contracts. None of these values confer kernel authority. */
 export class AuthorError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
@@ -34,6 +36,12 @@ export function hash(value: unknown): string {
   if (!/^[a-f0-9]{64}$/.test(result)) return fail("Expected an immutable version hash.");
   return result;
 }
+export function workspaceDirectory(path: unknown): string {
+  if (typeof path !== "string" || !isAbsolute(path) || normalize(path) !== path || path === "/" || path.includes("\\") || hasControl(path)) {
+    return fail("Expected an explicit normalized absolute workspace directory.");
+  }
+  return path;
+}
 export function relative(value: unknown): string {
   const result = text(value, 4096);
   const parts = result.split("/");
@@ -54,8 +62,8 @@ export function parseTemplate(value: unknown): { name: string; description: stri
   const row = object(value, ["name", "description", "variant", "to"], ["name", "description"]);
   const variant = row.variant;
   if (variant !== undefined && variant !== "tool" && variant !== "page") return fail("Expected template variant tool or page.");
-  if (typeof row.description === "string" && row.description.length > 300) return fail("Module manifest description exceeds 300 UTF-16 units.");
-  return { name: name(row.name), description: text(row.description, 300), variant, ...(row.to === undefined ? {} : { to: text(row.to, 4096) }) };
+  if (typeof row.description !== "string" || !row.description.length) return fail("Module description must be a non-empty string.");
+  return { name: name(row.name), description: row.description, variant, ...(row.to === undefined ? {} : { to: workspaceDirectory(row.to) }) };
 }
 export function parseCheckout(row: Record<string, unknown>): Omit<Source, "admissionId"> {
   return { moduleId: text(row.moduleId), hash: hash(row.hash), to: row.to === "git" ? "git" : sourceDir(row.to) };

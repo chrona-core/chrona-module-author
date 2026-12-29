@@ -593,7 +593,7 @@ test("[AUTHOR-016] local manifest checks catch common kernel entry/tool/lock mis
     { entry: "lib/index.ts" }, { entry: { path: "index.ts" } }, { entry: { path: "index.ts", runtime: "bun --no-install" } },
     { entry: { path: "index.ts", runtime: "bun", args: [12] } },
     { effects: ["network", "network"] }, { effects: ["filesystem"] }, { name: "modules" }, { pages: [] },
-    { scopes: [] }, { description: "x".repeat(301) }, { admin: "true" }, { uses: null }, { uses: ["modules."] }, { uses: ["*.read"] }, { uses: ["files.*", "files.*"] },
+    { scopes: [] }, { description: "" }, { admin: "true" }, { uses: null }, { uses: ["modules."] }, { uses: ["*.read"] }, { uses: ["files.*", "files.*"] },
     { tools: [{ ...original.tools[0], parameters: { type: "object", required: ["missing"] } }] },
     { tools: [{ ...original.tools[0], parameters: { type: "object", properties: { inner: { type: "object", properties: {}, required: ["missing"] } } } }] },
     { tools: [{ ...original.tools[0], agentCallable: "false" }] },
@@ -691,7 +691,7 @@ test("[AUTHOR-016] long logs preserve later failures and page privately without 
 }));
 
 test("[AUTHOR-016] long diagnostics remain readable after the source changes", async () => validationFixture(async (files, path) => {
-  const key = "field_" + "x".repeat(1200);
+  const key = "field_" + "x".repeat(13000);
   await files.write(`${path}/index.ts`, `const value: { ${key}: number } = {};`);
   const result = await validateWorkspace(files, { path });
   expect(result.diagnostics.items[0]).toMatchObject({ code: 2741, messageTruncated: true });
@@ -702,7 +702,9 @@ test("[AUTHOR-016] long diagnostics remain readable after the source changes", a
     json += page.content;
     if (page.nextOffset === null) break;
   }
-  expect(JSON.parse(json)[0].message).toContain(key);
+  const message = `Property '${key}' is missing in type '{}' but required in type '{ ${key}: number; }'.`;
+  expect(result.diagnostics.items[0].message).toBe(message.slice(0, 1024));
+  expect(JSON.parse(json)[0].message).toBe(message);
 }));
 
 test("malformed UTF-8 test output stays within the returned byte limit", async () => validationFixture(async (files, path) => {
@@ -854,3 +856,20 @@ test("[SDK-083] [AUTHOR-009] selected binary descriptor and schema artifacts ret
   descriptor.bytes[0] ^= 1;
   expect(() => validateMaterial(snapshot)).toThrow("Artifact bytes");
 }));
+
+test("[AUTHOR-018] material selection preserves workspace paths and enforces record field limits", () => {
+  const from = "/dir".repeat(1025);
+  const input = { from, to: "sources/check", source: ["module.json"], artifacts: [], build };
+  const notes = { commands: Array(100).fill("x".repeat(8192)), toolchain: "x".repeat(4096), target: "y".repeat(1024) };
+  expect(parseImport({ ...input, build: notes })).toEqual({ ...input, build: notes });
+  expect(() => parseImport({ ...input, from: `${from}/../other` })).toThrow(/normalized absolute/);
+  for (const length of [1025, 4097]) {
+    expect(() => parseImport({ ...input, source: ["module.json", "x".repeat(length)] })).toThrow(/path exceeds 1024/);
+  }
+  for (const [patch, error] of [
+    [{ commands: Array(101).fill("ok") }, /build.commands.*100/],
+    [{ commands: ["x".repeat(8193)] }, /build.commands\[0\].*8192/],
+    [{ toolchain: "x".repeat(4097) }, /build.toolchain.*4096/],
+    [{ target: "x".repeat(1025) }, /build.target.*1024/],
+  ] as const) expect(() => parseImport({ ...input, build: { ...build, ...patch } })).toThrow(error);
+});

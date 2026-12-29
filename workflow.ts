@@ -1,4 +1,4 @@
-import { AuthorError, hash, name, integer, limitInputBytes, structuredInput, object, parseCheckout, parseGitSource, parseReceipt, parseSource, parseStage, parseTemplate, parseValidate, relative, text } from "./contracts";
+import { AuthorError, hash, name, integer, limitInputBytes, structuredInput, object, parseCheckout, parseGitSource, parseReceipt, parseSource, parseStage, parseTemplate, parseValidate, relative, text, workspaceDirectory } from "./contracts";
 import { packageMaterial, stagePackage } from "./distribution";
 import type { SourceFiles } from "./files";
 import { MATERIAL_LIMITS, SOURCE_LIMITS, digest, materialSummary, parseExport, parseImport } from "./material";
@@ -27,7 +27,7 @@ function writeSource(context: AuthorContext, args: Record<string, unknown>) {
 function snapshotProject(files: SourceFiles, selection: unknown) {
   const project = object(selection, ["from", "files"]);
   if (!Array.isArray(project.files)) throw new AuthorError("invalid", "Select explicit project files.");
-  return files.snapshotProject(text(project.from, 4096), project.files);
+  return files.snapshotProject(workspaceDirectory(project.from), project.files);
 }
 function parseAuthoringMaterial(value: unknown, to: string) {
   const selection = object(value, ["from", "source", "artifacts", "build"], ["from", "source", "build"]);
@@ -62,7 +62,7 @@ export async function authorTool(context: AuthorContext, id: string, args: Recor
     case "import": return context.files.import(parseImport(structuredInput(args, MATERIAL_LIMITS.recordBytes)));
     case "restore": {
       const release = text(args.release);
-      const to = text(args.to, 4096);
+      const to = workspaceDirectory(args.to);
       await context.files.export(release + "/source", to, false, hash(args.materialDigest), release);
       await writeWorkspaceShims(to, { call: (target, callArgs) => context.call(target, callArgs) });
       return { release, to, next: "Build and test this copy. Report any missing source; export alone does not verify a rebuild." };

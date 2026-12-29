@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { isAbsolute, normalize } from "node:path";
-import { AuthorError, fail, object, relative, sourceDir, materialDir, text } from "./contracts";
+import { AuthorError, fail, object, relative, sourceDir, materialDir, workspaceDirectory } from "./contracts";
 export type MaterialFile = { path: string; bytes: Buffer; executable?: boolean };
 
 export const MATERIAL_RECORD = "chrona-material.json";
@@ -14,11 +13,7 @@ export type MaterialRecord = { schema: 1; source: string[]; artifacts: (Artifact
 export type ImportMaterial = { from: string; to: string; source: string[]; artifacts: Artifact[]; build: Build; overwrite?: boolean };
 export type ExportMaterial = { path: string; to: string; overwrite?: boolean };
 export const digest = (value: Buffer | string) => createHash("sha256").update(value).digest("hex");
-export function workspaceDirectory(value: unknown): string {
-  const path = text(value, 4096);
-  if (!isAbsolute(path) || normalize(path) !== path || path === "/" || path.includes("\\") || Array.from(path).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) return fail("Expected an explicit normalized absolute workspace directory.");
-  return path;
-}
+export { workspaceDirectory };
 function checkPaths(paths: string[]) {
   const files = new Set(paths);
   if (files.size !== paths.length) return fail("Duplicate material paths.");
@@ -29,8 +24,9 @@ function checkPaths(paths: string[]) {
   }
 }
 function materialPath(value: unknown) {
+  if (typeof value === "string" && value.length > 1024) return fail("Material path exceeds 1024 UTF-16 units.");
   const path = relative(value);
-  if (path.length > 1024 || ["node_modules", ".venv", ".chrona"].includes(path.split("/")[0]!)) return fail("Expected a bounded material path outside installed dependencies.");
+  if (["node_modules", ".venv", ".chrona"].includes(path.split("/")[0]!)) return fail("Expected a material path outside installed dependencies.");
   return path;
 }
 function selection(source: unknown, artifacts: unknown, recorded: boolean) {
@@ -51,8 +47,13 @@ function selection(source: unknown, artifacts: unknown, recorded: boolean) {
 }
 function build(value: unknown): Build {
   const row = object(value, ["commands", "toolchain", "target"]);
-  if (!Array.isArray(row.commands) || row.commands.length > 100) return fail("Expected bounded build command notes.");
-  return { commands: row.commands.map(command => text(command, 8192)), toolchain: text(row.toolchain, 4096), target: text(row.target, 1024) };
+  if (!Array.isArray(row.commands) || row.commands.length > 100) return fail("build.commands must be an array of at most 100 commands.");
+  function note(field: string, value: unknown, max: number) {
+    if (typeof value !== "string" || !value.length || value.length > max) return fail(`build.${field} must be a string of 1..${max} UTF-16 units.`);
+    return value;
+  }
+  return { commands: row.commands.map((command, i) => note(`commands[${i}]`, command, 8192)),
+    toolchain: note("toolchain", row.toolchain, 4096), target: note("target", row.target, 1024) };
 }
 export function parseImport(value: unknown): ImportMaterial {
   const row = object(value, ["from", "to", "source", "artifacts", "build", "overwrite"], ["from", "to", "source", "artifacts", "build"]);

@@ -72,8 +72,6 @@ const pageFiles = [
 ];
 
 function pageTemplate(input: TemplateInput) {
-  // Web page metadata is shorter than the full module description.
-  const description = input.description.slice(0, 160).replace(/[\uD800-\uDBFF]$/, "");
   const config = `import { defineModule } from 'chrona';
 import { z } from 'zod';
 import { registrations } from './src/pages';
@@ -95,7 +93,7 @@ export default defineModule({
   },
   page: {
     entry: 'src/App.tsx', title: ${JSON.stringify(input.name)},
-    description: ${JSON.stringify(description)}, icon: 'folder', registrations,
+    description: ${JSON.stringify(input.description)}, icon: 'folder', registrations,
   },
   build: { tests: ['test.ts'] },
 });
@@ -106,7 +104,6 @@ export default defineModule({
       { path: "module.config.ts", content: config },
       ...pageFiles.map(path => ({ path, content: readFileSync(new URL(`./templates/page/${path}`, import.meta.url), "utf8") })),
     ],
-    next: [...nextSteps(input), ...(description !== input.description
-      ? ["Web page description shortened to fit 160 UTF-16 units. Review page.description; the full module description is in module.config.ts."] : [])],
+    next: nextSteps(input),
   };
 }

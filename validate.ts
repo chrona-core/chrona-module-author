@@ -22,7 +22,7 @@ export function explainValidation(name: string, detail: string): string {
       return "Remove the named keyword. String parameters allow enum, minLength, maxLength and pattern. For numeric bounds use minimum, maximum, exclusiveMinimum or exclusiveMaximum. Describe defaults and apply them in the handler.";
     }
     if (detail.startsWith("Tool ") && detail.includes(" output")) {
-      return "Use an output schema object up to 8000 characters with type, minLength, maxLength, pattern, title, description, properties, required, additionalProperties, items, enum, const, anyOf and allOf. Declare each required key in the same properties object.";
+      return "Use an output schema object with type, minLength, maxLength, pattern, title, description, properties, required, additionalProperties, items, enum, const, anyOf and allOf. Declare each required key in the same properties object.";
     }
   }
   if (name === "typecheck" && /TS2558: Expected 0 type arguments/.test(detail)) {
@@ -131,14 +131,13 @@ function checkOutputSchema(tool: string, output: unknown) {
   function invalid(path: string, reason: string): never {
     throw new Error(`Tool ${tool} ${path} ${reason}.`);
   }
-  // Match the JSON record, size limit and recursive keyword subset of the kernel's module-output contract.
+  // Match the JSON record and recursive keyword subset of the kernel's module-output contract.
   if (!isObject(output)) throw new Error(`Tool ${tool} needs an output schema object.`);
-  const encoded = JSON.stringify(output, (key, value: unknown) => {
+  JSON.stringify(output, (key, value: unknown) => {
     if (key === "__proto__") return undefined; // The kernel's JSON record parser drops this key.
     if (typeof value === "number" && !Number.isFinite(value)) invalid("output", "must contain only finite JSON numbers");
     return value;
   });
-  if (encoded.length > 8000) invalid("output", "schema exceeds 8000 characters");
 
   function visit(schema: unknown, path: string) {
     if (!isObject(schema)) invalid(path, "must be a schema object");
@@ -287,7 +286,7 @@ export function checkMaterial(
   check("module.json", () => {
     manifest = json("module.json");
     if (typeof manifest.name !== "string" || !slug.test(manifest.name) || ["agent", "approvals", "modules", "settings", "secrets", "activity", "timers"].includes(manifest.name)) throw new Error("Invalid or reserved module name.");
-    if (manifest.description !== undefined && (typeof manifest.description !== "string" || !manifest.description.length || manifest.description.length > 300)) throw new Error("Module description must be 1..300 characters.");
+    if (manifest.description !== undefined && (typeof manifest.description !== "string" || !manifest.description.length)) throw new Error("Module description must be a non-empty string.");
     if (expectedName !== undefined && manifest.name !== expectedName) throw new Error("Package manifest name does not match the selected target.");
     if ("run" in manifest || "pages" in manifest) throw new Error("Use entry instead of run; register pages through web.page-set in the register handler.");
     if ("scopes" in manifest) throw new Error("Top-level scopes is obsolete.");
@@ -312,17 +311,17 @@ export function checkMaterial(
       if (!script.test(declared)) throw new Error("String entry must be a root .ts/.py/.sh script; use {path,runtime?,args?} for other entries.");
       if (declared.endsWith(".ts")) tsEntry = declared;
     } else if (isObject(declared)) {
-      if (Object.keys(declared).some(key => !["path", "args", "runtime"].includes(key)) || entry.length > 1024) throw new Error("Invalid entry object.");
-      if (declared.args !== undefined && (!Array.isArray(declared.args) || declared.args.length > 32 || declared.args.some(arg => typeof arg !== "string" || arg.length > 2048 || arg.includes("\0")))) throw new Error("Entry args must be at most 32 literal strings, each at most 2048 characters.");
-      if (declared.runtime !== undefined && (typeof declared.runtime !== "string" || declared.runtime.length > 128 || !/^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(declared.runtime))) throw new Error("Invalid entry runtime.");
+      if (Object.keys(declared).some(key => !["path", "args", "runtime"].includes(key)) || /\p{Cc}/u.test(entry) || entry.split("/").some(part => part.toLowerCase() === ".git")) throw new Error("Invalid entry object.");
+      if (declared.args !== undefined && (!Array.isArray(declared.args) || declared.args.some(arg => typeof arg !== "string" || arg.includes("\0")))) throw new Error("Entry args must be an array of literal strings without NUL.");
+      if (declared.runtime !== undefined && (typeof declared.runtime !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(declared.runtime))) throw new Error("Invalid entry runtime. Use a program name without paths, spaces or arguments.");
       if (declared.runtime && /\.tsx?$/.test(entry)) tsEntry = entry;
       if (declared.runtime === undefined && !file.executable) throw new Error("Native entry must be executable; import it as an executable artifact or declare a runtime.");
     }
     if (manifest.effects !== undefined && (!Array.isArray(manifest.effects) || manifest.effects.some(effect => effect !== "network") || new Set(manifest.effects).size !== manifest.effects.length)) {
       throw new Error("effects must be an array of unique supported effects (network), or [].");
     }
-    const tools = manifest.tools ?? [];
-    if (!Array.isArray(tools) || tools.length > 64) throw new Error("tools must be an array of at most 64 tools.");
+    const tools = manifest.tools === undefined ? [] : manifest.tools;
+    if (!Array.isArray(tools)) throw new Error("tools must be an array.");
     if (!tools.length && !manifest.keepAlive && !manifest.activated && !manifest.register) throw new Error("A module needs a tool or lifecycle handler.");
     // Verify the complete release before interpreting any method, including for offline staging.
     let methods: Record<string, unknown> = {};
@@ -361,7 +360,7 @@ export function checkMaterial(
       if (tool.visibility !== undefined && (!Array.isArray(tool.visibility) || !tool.visibility.length || new Set(tool.visibility).size !== tool.visibility.length || tool.visibility.some(value => !["owner", "modules", "kernel"].includes(value)))) throw new Error(`Tool ${tool.name} has invalid visibility.`);
     }
     if (manifest.tests !== undefined) {
-      if (!Array.isArray(manifest.tests) || manifest.tests.length > 10 || manifest.tests.some(test => typeof test !== "string" || !script.test(test) || !indexed.has(test))) throw new Error("tests must name up to ten existing root .ts/.py/.sh scripts.");
+      if (!Array.isArray(manifest.tests) || manifest.tests.some(test => typeof test !== "string" || !script.test(test) || !indexed.has(test))) throw new Error("tests must name existing root .ts/.py/.sh scripts.");
       declaredTests = manifest.tests as string[];
     }
   });

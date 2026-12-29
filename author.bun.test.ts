@@ -8,7 +8,7 @@ import { createScriptSandbox } from "../Chrona/packages/host/src/runtime/script-
 import { normalizedToolInputSchema } from "../Chrona/packages/kernel/src/modules/module-tool-input";
 import { validateToolArgs } from "../Chrona/packages/kernel/src/modules/module-tool-contract";
 import { authorTool, type AuthorContext } from "./workflow";
-import { explainValidation } from "./validate";
+import { checkMaterial, explainValidation } from "./validate";
 import { previewMaterials } from "./templates/page/preview-tools";
 import { toolAssets } from "./tool-assets";
 import { createSourceFiles } from "./files";
@@ -162,12 +162,11 @@ test("validation guidance translates common material errors into the next edit",
   expect(explainValidation("typecheck", "TypeScript errors (1): index.ts:1:1 TS2558: Expected 0 type arguments, but got 2.")).toContain("workspace SDK declarations");
 });
 
-test("[AUTHOR-001] page metadata shortening is visible and preserves the complete module description", async () => {
-  const description = "a".repeat(159) + "😀tail";
+test("[AUTHOR-001] page and module descriptions preserve long Unicode text", async () => {
+  const description = "a".repeat(159) + "😀" + "长描述".repeat(200) + "tail";
   const template = await authorTool({} as AuthorContext, "template", { name: "notes", variant: "page", description }, { kind: "owner" }) as { files: { content: string }[]; next: string[] };
-  expect(template.files[0].content).toContain(JSON.stringify(description));
-  expect(template.files[0].content).toContain(`description: "${"a".repeat(159)}", icon:`);
-  expect(template.next.join(" ")).toContain("shortened");
+  expect(template.files[0].content.split(JSON.stringify(description))).toHaveLength(3);
+  expect(template.next.join(" ")).not.toContain("shortened");
 });
 
 test("[AUTHOR-016] validate installs locked JSX types before checking a page snapshot", async () => {
@@ -280,7 +279,6 @@ test("[AUTHOR-016] validate rejects invalid output schemas and accepts correctio
       [results({ type: "string", pattern: "[" }), /output\.properties\.entries\.items\.properties\.term\.pattern must be a valid regular expression/],
       [{ type: "object", required: ["entries"] }, /output\.required must list only keys declared in properties/],
       [{ type: "object", additionalProperties: { anyOf: [{ $ref: "#/$defs/term" }] } }, /output\.additionalProperties\.anyOf\[0\] uses unsupported keyword/],
-      [{ description: "x".repeat(8000) }, /output schema exceeds 8000 characters/],
     ] as const) {
       const manifest = manifestWithOutput(output);
       expect(moduleManifestSchema.safeParse(manifest).success).toBe(false);
@@ -289,7 +287,7 @@ test("[AUTHOR-016] validate rejects invalid output schemas and accepts correctio
         checks: expect.arrayContaining([expect.objectContaining({ name: "module.json", ok: false, detail: expect.stringMatching(issue) })]) });
       expect(await readdir(content)).toEqual([]);
     }
-    const output = results({ type: "string", minLength: 1, maxLength: 80, pattern: "^[a-z]*$" });
+    const output = results({ type: "string", description: "x".repeat(8001), minLength: 1, maxLength: 80, pattern: "^[a-z]*$" });
     const corrected = JSON.stringify(moduleManifestSchema.parse(manifestWithOutput(output)));
     const compiled = compileModuleOutput(output);
     for (const term of ["", "a".repeat(81), "A"]) expect(compiled.safeParse({ entries: [{ term }] }).success).toBe(false);
@@ -475,3 +473,26 @@ test("[SDK-084] [AUTHOR-011] [AUTHOR-025] ordinary author material workflow pass
     }
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 }, 120_000);
+
+test("[AUTHOR-016] [SDK-036] [SDK-041] [SDK-042] long manifests retain literal arguments, schemas and declaration order", () => {
+  const tests = Array.from({ length: 11 }, (_, i) => `check-${i}.sh`);
+  const entry = { path: "main.sh", runtime: "r".repeat(129), args: ["", "a b", "字".repeat(2049), ...tests, ...tests, ...tests] };
+  const tools = Array.from({ length: 65 }, (_, i) => ({ name: `tool-${i}`, description: `Tool ${i}`,
+    parameters: { type: "object" }, output: i === 64 ? { type: "string", description: "😀".repeat(4001) + "end" } : {} }));
+  const manifest = { manifestVersion: 1, name: "sample", version: "1.0.0", description: "  应用".repeat(100), entry, tests, tools };
+  const check = (patch = {}) => checkMaterial([
+    { path: "module.json", bytes: Buffer.from(JSON.stringify({ ...manifest, ...patch })) },
+    ...[entry.path, ...tests].map(path => ({ path, bytes: Buffer.from("exit 0") })),
+  ]);
+  const result = check();
+  expect(result.checks).toContainEqual({ name: "module.json", ok: true });
+  expect(result.manifest).toEqual(manifest);
+  expect(result.declaredTests).toEqual(tests);
+  expect(moduleManifestSchema.parse(manifest).entry).toEqual(entry);
+  for (const [patch, error] of [
+    [{ entry: { ...entry, args: [...entry.args, "bad\0arg"] } }, /NUL/],
+    [{ entry: { ...entry, runtime: "sh -c" } }, /runtime/],
+    [{ tests: [...tests, "missing.sh"] }, /existing root/],
+    [{ tools: [...tools, tools[0]] }, /unique valid names/],
+  ] as const) expect(check(patch).checks).toContainEqual(expect.objectContaining({ name: "module.json", ok: false, detail: expect.stringMatching(error) }));
+});
