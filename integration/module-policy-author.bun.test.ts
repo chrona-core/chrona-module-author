@@ -1,10 +1,18 @@
 import { expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { loadModuleProtobuf, moduleManifestSchema } from "@chrona/contracts/steward";
+import { KERNEL_MODULE_NAMES, LOCAL_CAPABILITY_NAMES, loadModuleProtobuf, moduleManifestSchema } from "@chrona/contracts/steward";
+import { name as moduleName } from "../contracts";
 import { previewMaterials } from "../templates/page/preview-tools";
 
 const manifestPath = join(process.env.CHRONA_TEST_RELEASE ?? join(import.meta.dirname, "../../release"), "author/module.json");
+
+test("[AUTHOR-016] Author rejects every identity reserved by the current kernel", () => {
+  for (const reserved of [...KERNEL_MODULE_NAMES, ...LOCAL_CAPABILITY_NAMES]) {
+    expect(() => moduleName(reserved)).toThrow("Reserved module name.");
+    expect(moduleName(`${reserved}-app`)).toBe(`${reserved}-app`);
+  }
+});
 
 test("[AUTHOR-016] Author publishes only foreground authoring tools for general agent discovery", async () => {
   const manifest = moduleManifestSchema.parse(JSON.parse(await readFile(manifestPath, "utf8")));

@@ -3,7 +3,7 @@ import fc from "fast-check";
 import { parseStage, relative, structuredInput } from "./contracts";
 
 const requestKey = fc.stringMatching(/^[a-z0-9-]{1,64}$/);
-const name = requestKey.map(suffix => `a-${suffix.slice(0, 39)}`);
+const name = requestKey.map(suffix => `a-${suffix}`);
 const hash = fc.stringMatching(/^[a-f0-9]{64}$/);
 const id = requestKey;
 const dir = fc.oneof(name.map(value => `sources/${value}`), name.map(value => `packages/${value}/source`));

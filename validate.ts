@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { dirname, join, relative as relativePath, sep } from "node:path";
-import { AuthorError, relative, materialDir, type Validate } from "./contracts";
+import { AuthorError, name as moduleName, slug, relative, materialDir, type Validate } from "./contracts";
 import type { MaterialFile, SourceFiles } from "./files";
 import { digest, MATERIAL_RECORD, materialSummary, parseMaterialRecord, validateMaterial } from "./material";
 import { buildObservationInventory, OBSERVATION_DECLARATIONS, OBSERVATION_INVENTORY } from "./observation";
@@ -69,8 +69,12 @@ type ValidationResult<Digest extends string | undefined = string> = {
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const message = (error: unknown) => error instanceof AggregateError ? `${error.message}: ${error.errors.map(item => String(item)).join('; ')}` : error instanceof Error ? error.message : String(error);
 const script = /^[A-Za-z0-9_-]+\.(ts|py|sh)$/;
-const slug = /^[a-z][a-z0-9-]{1,40}$/;
-const useTarget = /^(?:\*|[a-z][a-z0-9-]{1,40}\.(?:[a-z][a-z0-9-]{1,40}|\*))$/;
+function validUse(target: unknown): boolean {
+  if (typeof target !== "string") return false;
+  if (target === "*") return true;
+  const [module, tool, extra] = target.split(".");
+  return extra === undefined && slug.test(module) && tool !== undefined && (tool === "*" || slug.test(tool));
+}
 const suite = /(?:^|\/)[^/]+(?:\.test|_test|\.spec|_spec)\.[jt]sx?$/;
 const skipped = (reason: string): Tests => ({ ran: false, output: "", reason });
 
@@ -128,9 +132,10 @@ export function verifyBindings(material: MaterialFile[]) {
   try {
     if (!file) throw Error("Missing module.json");
     const manifest = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(file.bytes));
-    if (!isObject(manifest) || typeof manifest.name !== "string") throw Error("Invalid manifest");
+    if (!isObject(manifest)) throw Error("Invalid manifest");
+    const name = moduleName(manifest.name);
     verifyMethods(manifest, material);
-    return { name: manifest.name };
+    return { name };
   } catch (error) {
     throw new AuthorError("invalid", `Cannot verify module bindings: ${message(error)}`);
   }
@@ -185,7 +190,7 @@ export function checkMaterial(
   let declaredTests: string[] = [];
   check("module.json", () => {
     manifest = json("module.json");
-    if (typeof manifest.name !== "string" || !slug.test(manifest.name) || ["agent", "approvals", "modules", "settings", "secrets", "activity", "timers"].includes(manifest.name)) throw new Error("Invalid or reserved module name.");
+    moduleName(manifest.name);
     if (manifest.description !== undefined && (typeof manifest.description !== "string" || !manifest.description.length)) throw new Error("Module description must be a non-empty string.");
     if (expectedName !== undefined && manifest.name !== expectedName) throw new Error("Package manifest name does not match the selected target.");
     if ("run" in manifest || "pages" in manifest) throw new Error("Use entry instead of run; register pages through web.page-set in the register handler.");
@@ -193,7 +198,7 @@ export function checkMaterial(
     if (manifest.admin !== undefined && typeof manifest.admin !== "boolean") throw new Error("admin must be a boolean.");
     const { uses } = manifest;
     if (uses !== undefined && (!Array.isArray(uses) ||
-      uses.some(target => typeof target !== "string" || !useTarget.test(target)) || new Set(uses).size !== uses.length)) {
+      uses.some(target => !validUse(target)) || new Set(uses).size !== uses.length)) {
       throw new Error("uses must be an array of unique routed targets.");
     }
     if (isObject(manifest.data) && manifest.data.migrate !== undefined) {
@@ -408,7 +413,7 @@ async function runSnapshotChecks(
     while ((output[start] & 0xc0) === 0x80) start++;
     const outputTruncated = outputBytes > output.length;
     return { output: output.toString("utf8", start), outputBytes, outputTruncated,
-      ...(reportId ? { reportId } : {}), ...(writeFailed ? { reportError: "Complete output could not be stored." } : {}) };
+      ...(reportId ? { reportId } : {}), ...(outputTruncated && !reportId ? { reportError: "Complete output could not be stored." } : {}) };
   };
   const skipTests = (reason: Parameters<typeof skipped>[0]) => ({ ...skipped(reason), ...evidence() });
   const vendorFailure = (cause: unknown): { tests: Tests } => {
@@ -626,9 +631,12 @@ export async function validateSnapshot(
   }
   const all = typecheck?.diagnostics ?? [];
   const diagnostics: ValidationResult["diagnostics"] = diagnosticPage(all, diagnosticOffset);
-  if (reports && (diagnostics.omitted || diagnostics.items.some(item => item.messageTruncated))) {
-    try { diagnostics.reportId = await reports.files.withReport(reports.owner, async save => save(Buffer.from(JSON.stringify(all))), "diagnostics"); }
-    catch { diagnostics.reportError = "Complete diagnostics could not be stored."; }
+  if (diagnostics.omitted || diagnostics.items.some(item => item.messageTruncated)) {
+    if (!reports) diagnostics.reportError = "Complete diagnostics storage is unavailable.";
+    else {
+      try { diagnostics.reportId = await reports.files.withReport(reports.owner, async save => save(Buffer.from(JSON.stringify(all))), "diagnostics"); }
+      catch { diagnostics.reportError = "Complete diagnostics could not be stored."; }
+    }
   }
   return { ok: checks.every(check => check.ok) && tests.ran && tests.ok === true, path, materialDigest, checks, tests, diagnostics };
 }

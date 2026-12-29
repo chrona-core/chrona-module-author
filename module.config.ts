@@ -19,7 +19,7 @@ export default defineModule({
   provides: { workspace: "1.0.0", proposals: "3.0.0" },
 
   dependencies: {
-    "chat.conversations": { version: "^1.3.0", optional: true, feature: "当前对话方案", uses: ["chat.proposal-context", "chat.proposal-saved"] },
+    "chat.conversations": { version: "^2.0.0", optional: true, feature: "当前对话方案", uses: ["chat.proposal-context", "chat.proposal-saved"] },
     "kernel.modules": { version: "^1.0.0" },
     "qq.channels": { version: "^1.0.0", optional: true, feature: "QQ 观察点查询", uses: ["qq.observation-points"] },
     "web.pages": { version: "^1.0.0", optional: true, feature: "Web 页面目录查询", uses: ["web.catalog"] },

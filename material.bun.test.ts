@@ -2,14 +2,14 @@ import { expect, test } from "bun:test";
 import { chmod, link, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { AuthorError, parseStage, parseValidate } from "./contracts";
+import { AuthorError, parseTemplate, parseStage, parseValidate } from "./contracts";
 import { previewMaterials } from "./templates/page/preview-tools";
 import { stagePackage } from "./distribution";
 import { createSourceFiles } from "./files";
 import { git } from "./git-import";
 import { digest, MATERIAL_RECORD, materialSummary, parseExport, parseImport, parseMaterialRecord, validateMaterial } from "./material";
 import { authorTool } from "./workflow";
-import { checkMaterial, validateWorkspace } from "./validate";
+import { checkMaterial, validateSnapshot, validateWorkspace, verifyBindings } from "./validate";
 
 const build = { commands: ["existing compiler --offline", "existing test command"], toolchain: "host tools already installed", target: "host fixture" };
 const manifest = JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "fixture", entry: { path: "bin/runtime", args: [] }, tools: [], keepAlive: true, effects: [] });
@@ -266,6 +266,29 @@ async function validationFixture(action: (files: ReturnType<typeof createSourceF
     await action(files, path, root);
   } finally { await rm(root, { recursive: true, force: true }); }
 }
+
+test("[AUTHOR-016] application names and routed uses follow the same slug syntax", () => {
+  for (const name of ["x", "x".repeat(42), "x".repeat(100)]) {
+    const description = "  多行\n".repeat(300) + "尾  ";
+    expect(parseTemplate({ name, description })).toEqual({ name, description, variant: undefined });
+    const release = { ...JSON.parse(manifest), name, uses: [`${name}.y`, `x.${name}`, `${name}.*`, "config.read"] };
+    const material = [{ path: "module.json", bytes: Buffer.from(JSON.stringify(release)) },
+      { path: "bin/runtime", bytes: Buffer.from("fixture"), executable: true }];
+    expect(checkMaterial(material).checks).toContainEqual({ name: "module.json", ok: true });
+    expect(verifyBindings(material)).toEqual({ name });
+  }
+});
+
+test("[AUTHOR-016] reserved identities cannot be selected, imported or staged", () => {
+  for (const name of ["config", "agent", "modules", "approvals", "settings", "activity", "timers", "secrets",
+    "runtime-callback", "tool-delegation", "workspace-local", "module-callback", "x.y", "-x", "X"]) {
+    const material = [{ path: "module.json", bytes: Buffer.from(JSON.stringify({ ...JSON.parse(manifest), name })) },
+      { path: "bin/runtime", bytes: Buffer.from("fixture"), executable: true }];
+    expect(() => parseTemplate({ name, description: "app" })).toThrow();
+    expect(() => verifyBindings(material)).toThrow();
+    expect(checkMaterial(material).checks).toContainEqual(expect.objectContaining({ name: "module.json", ok: false }));
+  }
+});
 
 test("[SDK-083] [AUTHOR-016] reject unverified protobuf declarations even alongside a valid legacy schema", () => {
   const tool = { name: "rank", description: "Rank folders", parameters: { type: "object" }, output: { type: "object" } };
@@ -629,6 +652,15 @@ test("[AUTHOR-016] locked local JS without declarations fails typechecking befor
   expect(result.diagnostics.items).toContainEqual(expect.objectContaining({ code: 7016, file: "index.ts" }));
 }));
 
+test("[AUTHOR-016] truncated test output signals unavailable report storage", async () => validationFixture(async (files, path) => {
+  const release = JSON.parse((await files.read(`${path}/module.json`)).content);
+  await files.write(`${path}/module.json`, JSON.stringify({ ...release, tests: ["log.ts"] }));
+  await files.write(`${path}/log.ts`, 'process.stdout.write("x".repeat(9000)); process.exitCode = 7;');
+  const result = await validateSnapshot(await files.snapshot(path), { path, runTests: true });
+  expect(result.tests).toMatchObject({ exitCode: 7, outputTruncated: true, outputBytes: 9000, reportError: expect.any(String) });
+  expect(result.tests.reportId).toBeUndefined();
+}));
+
 test("[AUTHOR-016] long logs preserve later failures and page privately without rerunning tests", async () => validationFixture(async (files, path) => {
   const manifest = JSON.parse((await files.read(`${path}/module.json`)).content);
   await files.write(`${path}/module.json`, JSON.stringify({ ...manifest, tests: ["first.ts", "last.sh"] }));
@@ -665,6 +697,9 @@ test("[AUTHOR-016] long diagnostics remain readable after the source changes", a
   await files.write(`${path}/index.ts`, `const value: { ${key}: number } = {};`);
   const result = await validateWorkspace(files, { path });
   expect(result.diagnostics.items[0]).toMatchObject({ code: 2741, messageTruncated: true });
+  const standalone = await validateSnapshot(await files.snapshot(path), { path, runTests: false });
+  expect(standalone.diagnostics.reportError).toBeTruthy();
+  await expect(files.readReport("other", result.diagnostics.reportId!)).rejects.toThrow();
   await files.write(`${path}/index.ts`, "export {};");
   const page = await files.readReport("owner", result.diagnostics.reportId!);
   const message = `Property '${key}' is missing in type '{}' but required in type '{ ${key}: number; }'.`;
@@ -787,10 +822,21 @@ test("[SDK-083] [AUTHOR-009] selected binary descriptor and schema artifacts ret
     const data = await readFile(join(generated, path));
     return Buffer.concat([Buffer.from(`${prefix}${path}\0${data.length}\0`), data, Buffer.from("\0")]);
   }));
-  const release = { ...JSON.parse(manifest), manifestVersion: 2, tools: [{ name: "execute", description: "Echo", method }],
-    protobuf: { id: "starter", sha256: digest(Buffer.concat(bytes)), methods: { execute: method } } };
+  const description = "  多行\né".repeat(300) + "尾  ";
+  const names = ["x", "x".repeat(42), "x".repeat(100), ...Array.from({ length: 64 }, (_, i) => `tool-${i}`)];
+  const release = { ...JSON.parse(manifest), manifestVersion: 2, description,
+    entry: { path: "bin/runtime", runtime: "r".repeat(129), args: [...Array(33).fill(""), " a ", " a ", description] },
+    uses: ["config.read", "x.*"], settingsSchema: { label: { title: "Label", description, scope: "module", apply: "reload", schema: { type: "string", default: description } } },
+    tools: names.map(name => ({ name, description, method, visibility: ["modules"], agentCallable: false })),
+    protobuf: { id: "starter", sha256: digest(Buffer.concat(bytes)), methods: Object.fromEntries(names.map(name => [name, method])) } };
   await writeFile(join(input.from, "module.json"), JSON.stringify(release));
   const imported = await files.import(input);
+  const calls: unknown[] = [];
+  const validation = await validateWorkspace(files, { path: input.to, runTests: false }, {
+    call: async (target, args) => { calls.push({ target, args }); return { blockers: [] }; },
+  });
+  expect(validation.checks).toContainEqual({ name: "module.json", ok: true });
+  expect(calls).toEqual([{ target: "modules.compatibility", args: { manifest: release, offline: true } }]);
   const out = join(root, "exported");
   expect((await files.export(input.to, out)).materialDigest).toEqual(imported.materialDigest);
   const record = parseMaterialRecord(await readFile(join(out, MATERIAL_RECORD)));
@@ -802,6 +848,7 @@ test("[SDK-083] [AUTHOR-009] selected binary descriptor and schema artifacts ret
     expect(record.artifacts.find(file => file.path === prefix + path)?.sha256).toBe(digest(bytes));
   }
   expect((await files.import({ ...input, from: out, to: "sources/again" })).materialDigest).toEqual(imported.materialDigest);
+  expect(JSON.parse(await readFile(join(out, "module.json"), "utf8"))).toEqual(release);
   const loaded = await previewMaterials(out, "starter");
   for (const path of paths) expect(Buffer.from(loaded.read(prefix + path))).toEqual(await readFile(join(generated, path)));
   await expect(previewMaterials(out, "../starter")).rejects.toThrow("Invalid Protobuf material id");

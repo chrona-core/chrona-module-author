@@ -24,10 +24,17 @@ export function text(value: unknown): string {
   if (typeof value !== "string" || !value.trim() || hasControl(value, true)) return fail("Expected non-empty text.");
   return value;
 }
+export const slug = /^[a-z][a-z0-9-]*$/;
+// Mirror the kernel and local capability identities. They remain legal routed targets.
+const reservedNames = new Set([
+  "modules", "approvals", "settings", "config", "secrets", "activity", "timers", "agent",
+  "runtime-callback", "tool-delegation", "workspace-local", "module-callback",
+]);
 export function name(value: unknown): string {
-  if (typeof value !== "string" || !/^[a-z][a-z0-9-]{1,40}$/.test(value) || value === "agent") {
-    return fail("Use a lowercase application name like read-later (2–41 letters, digits or hyphens, starting with a letter). The name agent is reserved.");
+  if (typeof value !== "string" || !slug.test(value)) {
+    return fail("Use a lowercase application name like read-later (letters, digits or hyphens, starting with a letter).");
   }
+  if (reservedNames.has(value)) return fail("Reserved module name.");
   return value;
 }
 export function hash(value: unknown): string {
