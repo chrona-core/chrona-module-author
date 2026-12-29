@@ -12,17 +12,8 @@ import { defaultRuntimeImports, workspaceCompilerOptions, writeWorkspaceShims } 
 export type Check = { name: string; ok: boolean; detail?: string; guidance?: string };
 export function explainValidation(name: string, detail: string): string {
   if (name === "module.json") {
-    if (detail.startsWith("Protobuf")) {
+    if (detail.includes("Protobuf")) {
       return "Rebuild the module from proto/ with the matching Chrona SDK. Check the generated method names, descriptor, schemas and digest together.";
-    }
-    if (detail.endsWith("additionalProperties is not supported here.")) {
-      return "Remove additionalProperties from the tool's parameters object. Use type: object, properties and required at its root.";
-    }
-    if (detail.includes(" parameter ") && detail.includes("uses unsupported keyword")) {
-      return "Remove the named keyword. String parameters allow enum, minLength, maxLength and pattern. For numeric bounds use minimum, maximum, exclusiveMinimum or exclusiveMaximum. Describe defaults and apply them in the handler.";
-    }
-    if (detail.startsWith("Tool ") && detail.includes(" output")) {
-      return "Use an output schema object with type, minLength, maxLength, pattern, title, description, properties, required, additionalProperties, items, enum, const, anyOf and allOf. Declare each required key in the same properties object.";
     }
   }
   if (name === "typecheck" && /TS2558: Expected 0 type arguments/.test(detail)) {
@@ -39,7 +30,7 @@ export function explainValidation(name: string, detail: string): string {
     ["Missing tests", "Declare a root script in build.tests and rebuild. Use runTests:false only if you ran the application checks separately."],
     ["package.json requires bun.lock", "Include bun.lock with package.json before importing the material."],
     ["pyproject.toml requires uv.lock", "Include uv.lock with pyproject.toml before importing the material."],
-    ["Tool", "Give every tool a unique valid name, description, parameter object and output schema."],
+    ["Tool", "Give each tool a unique name and bind a generated unary method. Define request and response fields in proto/."],
     ["tests must name", "Check build.tests and include each declared root .ts, .py or .sh script in the package."],
     ["tests failed", "Read tests.output, fix the reported application error, then run validate again."],
     ["TypeScript", "Fix the reported TypeScript type or contract mismatch in the module source, then run validate again."],
@@ -47,11 +38,11 @@ export function explainValidation(name: string, detail: string): string {
   ];
   return rules.find(([prefix]) => detail.startsWith(prefix))?.[1] ?? `Inspect the ${name} check, correct the material named in the error, then run validate again.`;
 }
-type Tests = { ran: boolean; ok: boolean | null; exitCode: number | null; output: string; reason: string | null;
+type Tests = { ran: boolean; ok?: boolean; exitCode?: number; output: string; reason?: string;
   outputBytes?: number; outputTruncated?: boolean; reportId?: string; reportError?: string; failedStep?: string };
 type Reports = { files: SourceFiles; owner: string };
-type TypeScriptDiagnostic = {
-  file: string | null; line: number | null; column: number | null; code: number; message: string; messageTruncated?: true;
+export type TypeScriptDiagnostic = {
+  file?: string; line?: number; column?: number; code: number; message: string; messageTruncated?: true;
 };
 type Typecheck = { check: Check; diagnostics: TypeScriptDiagnostic[] };
 
@@ -68,10 +59,10 @@ function diagnosticPage(diagnostics: TypeScriptDiagnostic[], offset: number) {
   }
   const next = offset + items.length;
   return { total: diagnostics.length, shown: items.length, omitted: diagnostics.length - items.length,
-    offset, nextOffset: next < diagnostics.length ? next : null, items };
+    offset, nextOffset: next < diagnostics.length ? next : undefined, items };
 }
 
-type ValidationResult<Digest extends string | null = string> = {
+type ValidationResult<Digest extends string | undefined = string> = {
   ok: boolean; path: string; materialDigest: Digest; checks: Check[]; tests: Tests;
   diagnostics: ReturnType<typeof diagnosticPage> & { reportId?: string; reportError?: string };
 };
@@ -81,126 +72,11 @@ const script = /^[A-Za-z0-9_-]+\.(ts|py|sh)$/;
 const slug = /^[a-z][a-z0-9-]{1,40}$/;
 const useTarget = /^(?:\*|[a-z][a-z0-9-]{1,40}\.(?:[a-z][a-z0-9-]{1,40}|\*))$/;
 const suite = /(?:^|\/)[^/]+(?:\.test|_test|\.spec|_spec)\.[jt]sx?$/;
-const skipped = (reason: string): Tests => ({ ran: false, ok: null, exitCode: null, output: "", reason });
+const skipped = (reason: string): Tests => ({ ran: false, output: "", reason });
 
 const pageImports = new Set([...Object.keys(defaultRuntimeImports), "react/jsx-dev-runtime"]);
 const inlineReactPattern = /__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE|reconcilerVersion/;
 
-const numericParameterFields = ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"];
-const parameterFields: Readonly<Record<string, readonly string[]>> = {
-  string: ["enum", "minLength", "maxLength", "pattern"],
-  number: numericParameterFields,
-  integer: numericParameterFields,
-  array: ["items"],
-  object: ["properties", "required", "additionalProperties"],
-};
-
-function checkParameterKeywords(tool: string, properties: unknown) {
-  // Check the keyword sets from the kernel's module-input schema before staging selected files.
-  const pending = isObject(properties) ? Object.entries(properties) : [];
-  while (pending.length) {
-    const [path, parameter] = pending.pop()!;
-    if (!isObject(parameter)) continue;
-    const allowed = ["description"];
-    if (Object.hasOwn(parameter, "anyOf")) allowed.push("anyOf");
-    else {
-      allowed.push("type");
-      if (typeof parameter.type === "string" && Object.hasOwn(parameterFields, parameter.type)) {
-        allowed.push(...parameterFields[parameter.type]!);
-      }
-    }
-    const unsupported = Object.keys(parameter).find(keyword => !allowed.includes(keyword));
-    if (unsupported !== undefined) throw new Error(`Tool ${tool} parameter ${path} uses unsupported keyword "${unsupported}".`);
-    if (parameter.required !== undefined && (!Array.isArray(parameter.required) || parameter.required.some(key => typeof key !== "string" || !isObject(parameter.properties) || !Object.hasOwn(parameter.properties, key)))) {
-      throw new Error(`Tool ${tool} parameter ${path} required fields must be declared in properties.`);
-    }
-    if (isObject(parameter.properties)) {
-      for (const [key, child] of Object.entries(parameter.properties)) pending.push([`${path}.${key}`, child]);
-    }
-    if (parameter.items !== undefined) pending.push([`${path}.items`, parameter.items]);
-    if (Array.isArray(parameter.anyOf)) {
-      for (const [index, child] of parameter.anyOf.entries()) pending.push([`${path}.anyOf[${index}]`, child]);
-    }
-  }
-}
-
-const outputTypes = new Set(["object", "array", "string", "number", "integer", "boolean", "null"]);
-const isOutputType = (value: unknown) => typeof value === "string" && outputTypes.has(value);
-
-function checkOutputSchema(tool: string, output: unknown) {
-  function invalid(path: string, reason: string): never {
-    throw new Error(`Tool ${tool} ${path} ${reason}.`);
-  }
-  // Match the JSON record and recursive keyword subset of the kernel's module-output contract.
-  if (!isObject(output)) throw new Error(`Tool ${tool} needs an output schema object.`);
-  JSON.stringify(output, (key, value: unknown) => {
-    if (key === "__proto__") return undefined; // The kernel's JSON record parser drops this key.
-    if (typeof value === "number" && !Number.isFinite(value)) invalid("output", "must contain only finite JSON numbers");
-    return value;
-  });
-
-  function visit(schema: unknown, path: string) {
-    if (!isObject(schema)) invalid(path, "must be a schema object");
-    for (const [key, value] of Object.entries(schema)) {
-      const field = `${path}.${key}`;
-      switch (key) {
-        case "__proto__":
-        case "const":
-          break;
-        case "type":
-          if (!isOutputType(value) && !(Array.isArray(value) && value.length && value.every(isOutputType))) {
-            invalid(field, "must name a JSON type or a nonempty array of JSON types");
-          }
-          break;
-        case "minLength":
-        case "maxLength":
-          if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) invalid(field, "must be a nonnegative integer");
-          break;
-        case "pattern":
-          if (typeof value !== "string") invalid(field, "must be a string");
-          try { new RegExp(value); }
-          catch (error) {
-            if (error instanceof SyntaxError) invalid(field, "must be a valid regular expression");
-            throw error;
-          }
-          break;
-        case "title":
-        case "description":
-          if (typeof value !== "string") invalid(field, "must be a string");
-          break;
-        case "properties":
-          if (!isObject(value)) invalid(field, "must map names to output schemas");
-          for (const [name, child] of Object.entries(value)) if (name !== "__proto__") visit(child, `${field}.${name}`);
-          break;
-        case "required":
-          if (!Array.isArray(value) || !value.every(name => typeof name === "string" && name !== "__proto__"
-            && isObject(schema.properties) && Object.hasOwn(schema.properties, name))) {
-            invalid(field, "must list only keys declared in properties at the same level");
-          }
-          break;
-        case "additionalProperties":
-          if (typeof value !== "boolean") visit(value, field);
-          break;
-        case "items":
-          visit(value, field);
-          break;
-        case "anyOf":
-        case "allOf":
-          if (!Array.isArray(value) || !value.length) invalid(field, "must be a nonempty array of output schemas");
-          value.forEach((child, index) => visit(child, `${field}[${index}]`));
-          break;
-        case "enum":
-          if (!Array.isArray(value) || !value.length) invalid(field, "must be a nonempty array of JSON values");
-          break;
-        default:
-          invalid(path, `uses unsupported keyword "${key}"`);
-      }
-    }
-  }
-  visit(output, "output");
-}
-
-/** Local checks run on the exact staged bytes. The kernel checks the full manifest and activation. */
 const pageArtifacts = [
   ["dist/page.js", "dist/page.css"],
   ["dist/ui.js", "dist/ui.css"],
@@ -209,8 +85,6 @@ const pageArtifacts = [
 ] as const;
 const vendorJavascriptPath = /^dist\/vendor-(?:0|[1-9]\d*)\.js$/;
 export const hasPageDependencies = (material: MaterialFile[]) => material.some(file => file.path === 'dist/page.vendor.css' || vendorJavascriptPath.test(file.path));
-
-// Operate only on the frozen selection. Never open a path supplied by a candidate.
 function preflightProtobuf(manifest: Record<string, unknown>, material: MaterialFile[]) {
   const ref = manifest.protobuf;
   if (!isObject(ref) || !isObject(ref.methods) || typeof ref.id !== "string" || ref.id.includes("/") ||
@@ -246,6 +120,32 @@ function preflightProtobuf(manifest: Record<string, unknown>, material: Material
   if (!contracts) throw new Error("Missing contracts.");
   for (const method of Object.values(ref.methods)) contracts.method(method);
   return ref.methods;
+}
+
+/** Verify the captured release before publishing it, without running user code. */
+export function verifyBindings(material: MaterialFile[]) {
+  const file = material.find(f => f.path === "module.json");
+  try {
+    if (!file) throw Error("Missing module.json");
+    const manifest = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(file.bytes));
+    if (!isObject(manifest) || typeof manifest.name !== "string") throw Error("Invalid manifest");
+    verifyMethods(manifest, material);
+    return { name: manifest.name };
+  } catch (error) {
+    throw new AuthorError("invalid", `Cannot verify module bindings: ${message(error)}`);
+  }
+}
+
+function verifyMethods(manifest: Record<string, unknown>, material: MaterialFile[]) {
+  const tools = manifest.tools ?? [];
+  if (!Array.isArray(tools)) throw Error("Expected tools array");
+  if (manifest.manifestVersion === 1 && !tools.length && !("protobuf" in manifest) &&
+      !material.some(f => f.path.startsWith("contracts/protobuf/"))) return;
+  if (manifest.manifestVersion !== 2) throw Error("Public tools require manifest v2 Protobuf methods");
+  const methods = preflightProtobuf(manifest, material);
+  if (Object.keys(methods).length !== tools.length || tools.some(tool => !isObject(tool) || typeof tool.name !== "string" ||
+      typeof tool.method !== "string" || !Object.hasOwn(methods, tool.name) || methods[tool.name] !== tool.method ||
+      "parameters" in tool || "input" in tool || "output" in tool)) throw Error("Expected only matching Protobuf methods");
 }
 
 export function checkMaterial(
@@ -324,37 +224,13 @@ export function checkMaterial(
     if (!Array.isArray(tools)) throw new Error("tools must be an array.");
     if (!tools.length && !manifest.keepAlive && !manifest.activated && !manifest.register) throw new Error("A module needs a tool or lifecycle handler.");
     // Verify the complete release before interpreting any method, including for offline staging.
-    let methods: Record<string, unknown> = {};
-    if (manifest.manifestVersion === 2) {
-      try {
-        methods = preflightProtobuf(manifest, material);
-      } catch (error) {
-        throw new Error(`Protobuf preflight failed: ${message(error)}`);
-      }
-    } else if (manifest.manifestVersion !== 1 || "protobuf" in manifest) {
-      throw new Error("Unsupported manifest version or unexpected Protobuf material.");
-    }
+    verifyMethods(manifest, material);
     const seen = new Set<string>();
     for (const tool of tools) {
       if (!isObject(tool) || typeof tool.name !== "string" || !slug.test(tool.name) || seen.has(tool.name)) throw new Error("Tools require unique valid names.");
       seen.add(tool.name);
       if (typeof tool.description !== "string" || !tool.description.length) {
         throw new Error(`Tool ${tool.name} needs a non-empty description.`);
-      }
-      if ("method" in tool && manifest.manifestVersion !== 2) {
-        throw new Error("Protobuf method bindings require manifestVersion 2.");
-      }
-      if (Object.hasOwn(methods, tool.name)) {
-        if ("parameters" in tool || "output" in tool) throw new Error(`Protobuf tool ${tool.name} repeats a legacy contract.`);
-      } else {
-        const params = tool.parameters;
-        if (!isObject(params) || params.type !== "object" || (params.properties !== undefined && !isObject(params.properties)) || (params.required !== undefined && (!Array.isArray(params.required) || params.required.some(key => typeof key !== "string")))) throw new Error(`Tool ${tool.name} parameters must use type: object with optional properties and required.`);
-        if (Object.hasOwn(params, "additionalProperties")) throw new Error(`Tool ${tool.name} parameters root additionalProperties is not supported here.`);
-        const unsupported = Object.keys(params).find(key => !["type", "properties", "required"].includes(key));
-        if (unsupported !== undefined) throw new Error(`Tool ${tool.name} parameters root uses unsupported keyword "${unsupported}". Keep only type, properties and required.`);
-        if (params.required?.some(key => typeof key !== "string" || !isObject(params.properties) || !Object.hasOwn(params.properties, key))) throw new Error(`Tool ${tool.name} required fields must be declared in properties.`);
-        checkParameterKeywords(tool.name, params.properties);
-        checkOutputSchema(tool.name, tool.output);
       }
       if (tool.agentCallable !== undefined && typeof tool.agentCallable !== "boolean") throw new Error(`agentCallable for ${tool.name} must be a boolean.`);
       if (tool.visibility !== undefined && (!Array.isArray(tool.visibility) || !tool.visibility.length || new Set(tool.visibility).size !== tool.visibility.length || tool.visibility.some(value => !["owner", "modules", "kernel"].includes(value)))) throw new Error(`Tool ${tool.name} has invalid visibility.`);
@@ -470,8 +346,8 @@ async function typecheckSnapshot(
   function addDiagnostic(code: number, text: string, file?: import("typescript").SourceFile, start?: number) {
     const pos = file && start !== undefined ? file.getLineAndCharacterOfPosition(start) : undefined;
     const message = text.replaceAll(workspace + sep, "");
-    diagnostics.push({ file: file ? relativePath(workspace, file.fileName) : null,
-      line: pos ? pos.line + 1 : null, column: pos ? pos.character + 1 : null, code, message });
+    diagnostics.push({ ...(file ? { file: relativePath(workspace, file.fileName) } : {}),
+      ...(pos ? { line: pos.line + 1, column: pos.character + 1 } : {}), code, message });
   }
   for (const diagnostic of tsModule.getPreEmitDiagnostics(program)) {
     const flat = tsModule.flattenDiagnosticMessageText(diagnostic.messageText, " ");
@@ -537,7 +413,7 @@ async function runSnapshotChecks(
   const skipTests = (reason: Parameters<typeof skipped>[0]) => ({ ...skipped(reason), ...evidence() });
   const vendorFailure = (cause: unknown): { tests: Tests } => {
     append(message(cause));
-    return { tests: { ran: false, ok: false, exitCode: null, ...evidence(), reason: "vendor_artifact_mismatch" } };
+    return { tests: { ran: false, ok: false, ...evidence(), reason: "vendor_artifact_mismatch" } };
   };
   try {
     // Execute the checked bytes without letting test outputs rewrite source or staged provenance.
@@ -605,7 +481,7 @@ async function runSnapshotChecks(
         if (state.timedOut || exitCode !== 0) {
           if (state.timedOut) append(`\n${preparing ? "Dependency installation" : "Snapshot test"} deadline exceeded (${deadlineMs / 1000}s).\n`);
           return { ok: false, result: {
-            ran: started, ok: false, exitCode, ...evidence(), failedStep: stepName,
+            ran: started, ok: false, ...(exitCode === null ? {} : { exitCode }), ...evidence(), failedStep: stepName,
             reason: preparing ? (state.timedOut ? "dependency_install_timeout" : "dependency_install_failed") : state.timedOut ? "timeout" : "failed",
           } };
         }
@@ -615,7 +491,7 @@ async function runSnapshotChecks(
       } catch (error) {
         if (!preparing) throw error;
         append(message(error));
-        return { ok: false, result: { ran: false, ok: false, exitCode: null, ...evidence(), failedStep: stepName, reason: "dependency_install_failed" } };
+        return { ok: false, result: { ran: false, ok: false, ...evidence(), failedStep: stepName, reason: "dependency_install_failed" } };
       } finally { clearTimeout(timer); stop(); }
     };
 
@@ -675,10 +551,10 @@ async function runSnapshotChecks(
       const step = await runStep(command, false);
       if (!step.ok) return { typecheck, tests: step.result };
     }
-    return { typecheck, tests: { ran: true, ok: true, exitCode: 0, ...evidence(), reason: null } };
+    return { typecheck, tests: { ran: true, ok: true, exitCode: 0, ...evidence() } };
   } catch (error) {
     append(message(error));
-    return { tests: { ran: started, ok: false, exitCode: null, ...evidence(), failedStep: stepName, reason: "runner_error" } };
+    return { tests: { ran: started, ok: false, ...evidence(), failedStep: stepName, reason: "runner_error" } };
   } finally {
     if (workspace !== undefined) await rm(workspace, { recursive: true, force: true });
   }
@@ -688,14 +564,14 @@ export async function validateWorkspace(
   files: SourceFiles,
   input: Validate,
   options: { call?: (target: string, args: Record<string, unknown>) => Promise<unknown>; owner?: string; expectedMaterialDigest?: string } = {},
-): Promise<ValidationResult<string | null>> {
+): Promise<ValidationResult<string | undefined>> {
   const path = materialDir(input.path);
   let material: MaterialFile[];
   try {
     material = await files.snapshot(path);
   } catch (error) {
     const detail = message(error);
-    return { ok: false, path, materialDigest: null, checks: [{ name: "workspace", ok: false, detail, guidance: explainValidation("workspace", detail) }],
+    return { ok: false, path, materialDigest: undefined, checks: [{ name: "workspace", ok: false, detail, guidance: explainValidation("workspace", detail) }],
       tests: skipped("checks_failed"), diagnostics: diagnosticPage([], input.diagnosticOffset ?? 0) };
   }
   const validation = await validateSnapshot(material, { ...input, path }, { ...options, reports: { files, owner: options.owner ?? "owner" } });
@@ -751,7 +627,7 @@ export async function validateSnapshot(
   const all = typecheck?.diagnostics ?? [];
   const diagnostics: ValidationResult["diagnostics"] = diagnosticPage(all, diagnosticOffset);
   if (reports && (diagnostics.omitted || diagnostics.items.some(item => item.messageTruncated))) {
-    try { diagnostics.reportId = await reports.files.withReport(reports.owner, async save => save(Buffer.from(JSON.stringify(all)))); }
+    try { diagnostics.reportId = await reports.files.withReport(reports.owner, async save => save(Buffer.from(JSON.stringify(all))), "diagnostics"); }
     catch { diagnostics.reportError = "Complete diagnostics could not be stored."; }
   }
   return { ok: checks.every(check => check.ok) && tests.ran && tests.ok === true, path, materialDigest, checks, tests, diagnostics };

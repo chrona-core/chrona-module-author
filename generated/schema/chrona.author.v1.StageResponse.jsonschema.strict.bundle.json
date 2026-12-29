@@ -1,0 +1,127 @@
+{
+  "$defs": {
+    "chrona.author.v1.Check.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "guidance": {
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "ok"
+      ],
+      "title": "Check",
+      "type": "object"
+    },
+    "chrona.author.v1.ModuleConfig.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/chrona.author.v1.PackageSource.jsonschema.strict.json"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "Module Config",
+      "type": "object"
+    },
+    "chrona.author.v1.PackageSource.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "package": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "package"
+      ],
+      "title": "Package Source",
+      "type": "object"
+    },
+    "chrona.author.v1.StageResponse.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "activated": {
+          "type": "boolean"
+        },
+        "bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/chrona.author.v1.Check.jsonschema.strict.json"
+          },
+          "type": "array"
+        },
+        "dir": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "files": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        },
+        "materialDigest": {
+          "minLength": 1,
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "metadata": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "moduleConfig": {
+          "$ref": "#/$defs/chrona.author.v1.ModuleConfig.jsonschema.strict.json"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "next": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "tested": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "dir",
+        "metadata",
+        "files",
+        "bytes",
+        "materialDigest",
+        "moduleConfig",
+        "tested",
+        "activated",
+        "next"
+      ],
+      "title": "Stage Response",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.StageResponse.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.StageResponse.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

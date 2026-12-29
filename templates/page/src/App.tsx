@@ -105,10 +105,10 @@ function Checklist({ workspace }: { workspace: boolean }) {
         event.preventDefault();
         if (title.trim() && !pending) {
           addId.current ??= crypto.randomUUID();
-          add.mutate({ id: addId.current, title: title.trim() });
+          add.mutate({ id: addId.current, title });
         }
       }}>
-        <Input label={t('事项标题', 'Item title')} value={title} maxLength={160} required disabled={pending} onChange={event => {
+        <Input label={t('事项标题', 'Item title')} value={title} required disabled={pending} onChange={event => {
           addId.current = undefined;
           add.reset();
           setTitle(event.target.value);
@@ -124,9 +124,9 @@ function Checklist({ workspace }: { workspace: boolean }) {
     <Dialog open={Boolean(editing)} title={t('编辑事项', 'Edit item')} closeLabel={t('关闭', 'Close')} onClose={() => void closeEdit()}>
       {editing && <form className="ui-stack" onSubmit={event => {
         event.preventDefault();
-        if (editDirty && editing.draft.trim() && !pending) rename.mutate({ id: editing.record.id, title: editing.draft.trim() });
+        if (editDirty && editing.draft.trim() && !pending) rename.mutate({ id: editing.record.id, title: editing.draft });
       }}>
-        <Input label={t('事项标题', 'Item title')} value={editing.draft} maxLength={160} required disabled={pending}
+        <Input label={t('事项标题', 'Item title')} value={editing.draft} required disabled={pending}
           onChange={event => setEditing({ ...editing, draft: event.target.value })} />
         {rename.isError && <Alert>{t('无法保存，修改已保留。', 'Could not save. Your edits are still here.')}</Alert>}
         <Stack row className="ui-dialog-actions">

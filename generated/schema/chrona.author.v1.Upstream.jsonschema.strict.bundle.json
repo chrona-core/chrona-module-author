@@ -1,0 +1,27 @@
+{
+  "$defs": {
+    "chrona.author.v1.Upstream.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "url": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "branch"
+      ],
+      "title": "Upstream",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.Upstream.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.Upstream.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

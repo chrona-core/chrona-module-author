@@ -1,0 +1,206 @@
+{
+  "$defs": {
+    "chrona.author.v1.Check.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "guidance": {
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "ok"
+      ],
+      "title": "Check",
+      "type": "object"
+    },
+    "chrona.author.v1.Diagnostic.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "type": "integer"
+        },
+        "column": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        },
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        },
+        "message": {
+          "type": "string"
+        },
+        "messageTruncated": {
+          "description": "True only for a shortened preview. Read the stored report for the full text.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "Diagnostic",
+      "type": "object"
+    },
+    "chrona.author.v1.Diagnostics.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/chrona.author.v1.Diagnostic.jsonschema.strict.json"
+          },
+          "type": "array"
+        },
+        "nextOffset": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        },
+        "offset": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        },
+        "omitted": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        },
+        "reportError": {
+          "description": "Explains why the full report is unavailable.",
+          "type": "string"
+        },
+        "reportId": {
+          "description": "Read complete diagnostics from this snapshot, starting at offset zero.",
+          "type": "string"
+        },
+        "shown": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        },
+        "total": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "total",
+        "shown",
+        "omitted",
+        "offset"
+      ],
+      "title": "Diagnostics",
+      "type": "object"
+    },
+    "chrona.author.v1.TestRun.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "exitCode": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "type": "integer"
+        },
+        "failedStep": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "output": {
+          "description": "Test log preview. Use reportId for complete output.",
+          "type": "string"
+        },
+        "outputBytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        },
+        "outputTruncated": {
+          "type": "boolean"
+        },
+        "ran": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "reportError": {
+          "type": "string"
+        },
+        "reportId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ran",
+        "output"
+      ],
+      "title": "Test Run",
+      "type": "object"
+    },
+    "chrona.author.v1.ValidateResponse.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/chrona.author.v1.Check.jsonschema.strict.json"
+          },
+          "type": "array"
+        },
+        "diagnostics": {
+          "$ref": "#/$defs/chrona.author.v1.Diagnostics.jsonschema.strict.json"
+        },
+        "materialDigest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "path": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "tests": {
+          "$ref": "#/$defs/chrona.author.v1.TestRun.jsonschema.strict.json"
+        }
+      },
+      "required": [
+        "ok",
+        "path",
+        "tests",
+        "diagnostics"
+      ],
+      "title": "Validate Response",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.ValidateResponse.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.ValidateResponse.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

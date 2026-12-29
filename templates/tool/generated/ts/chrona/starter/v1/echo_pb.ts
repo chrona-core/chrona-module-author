@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file chrona/starter/v1/echo.proto.
  */
 export const file_chrona_starter_v1_echo: GenFile = /*@__PURE__*/
-  fileDesc("ChxjaHJvbmEvc3RhcnRlci92MS9lY2hvLnByb3RvEhFjaHJvbmEuc3RhcnRlci52MSI2Cg5FeGVjdXRlUmVxdWVzdBIaCgVpbnB1dBgBIAEoCUIGukgDyAEBSACIAQFCCAoGX2lucHV0IjUKD0V4ZWN1dGVSZXNwb25zZRIZCgRqc29uGAEgASgJQga6SAPIAQFIAIgBAUIHCgVfanNvbjJfCgtFY2hvU2VydmljZRJQCgdFeGVjdXRlEiEuY2hyb25hLnN0YXJ0ZXIudjEuRXhlY3V0ZVJlcXVlc3QaIi5jaHJvbmEuc3RhcnRlci52MS5FeGVjdXRlUmVzcG9uc2ViBnByb3RvMw", [file_buf_validate_validate]);
+  fileDesc("ChxjaHJvbmEvc3RhcnRlci92MS9lY2hvLnByb3RvEhFjaHJvbmEuc3RhcnRlci52MSI2Cg5FeGVjdXRlUmVxdWVzdBIaCgVpbnB1dBgBIAEoCUIGukgDyAEBSACIAQFCCAoGX2lucHV0IkEKD0V4ZWN1dGVSZXNwb25zZRIZCgR0ZXh0GAIgASgJQga6SAPIAQFIAIgBAUIHCgVfdGV4dEoECAEQAlIEanNvbjJfCgtFY2hvU2VydmljZRJQCgdFeGVjdXRlEiEuY2hyb25hLnN0YXJ0ZXIudjEuRXhlY3V0ZVJlcXVlc3QaIi5jaHJvbmEuc3RhcnRlci52MS5FeGVjdXRlUmVzcG9uc2ViBnByb3RvMw", [file_buf_validate_validate]);
 
 /**
  * @generated from message chrona.starter.v1.ExecuteRequest
@@ -48,11 +48,9 @@ export const ExecuteRequestSchema: GenMessage<ExecuteRequest, {jsonType: Execute
  */
 export type ExecuteResponse = Message<"chrona.starter.v1.ExecuteResponse"> & {
   /**
-   * JSON representation of the request.
-   *
-   * @generated from field: optional string json = 1;
+   * @generated from field: optional string text = 2;
    */
-  json?: string | undefined;
+  text?: string | undefined;
 };
 
 /**
@@ -60,11 +58,9 @@ export type ExecuteResponse = Message<"chrona.starter.v1.ExecuteResponse"> & {
  */
 export type ExecuteResponseJson = {
   /**
-   * JSON representation of the request.
-   *
-   * @generated from field: optional string json = 1;
+   * @generated from field: optional string text = 2;
    */
-  json?: string;
+  text?: string;
 };
 
 /**
@@ -79,7 +75,7 @@ export const ExecuteResponseSchema: GenMessage<ExecuteResponse, {jsonType: Execu
  */
 export const EchoService: GenService<{
   /**
-   * Echo the input as JSON.
+   * Echo the exact input text.
    *
    * @generated from rpc chrona.starter.v1.EchoService.Execute
    */

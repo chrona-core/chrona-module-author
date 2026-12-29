@@ -3,10 +3,7 @@ import { AuthorError, fail, object, relative, sourceDir, materialDir, workspaceD
 export type MaterialFile = { path: string; bytes: Buffer; executable?: boolean };
 
 export const MATERIAL_RECORD = "chrona-material.json";
-// Mirrors the kernel's module-material contract: the record itself is one source file.
-const sourceBytes = 2 * 1024 * 1024, artifactBytes = 256 * 1024 * 1024, artifacts = 1000;
-export const SOURCE_LIMITS = { fileBytes: sourceBytes, totalBytes: sourceBytes, files: 200, outputBytes: 16384, readCharacters: 2000 } as const;
-export const MATERIAL_LIMITS = { fileBytes: 64 * 1024 * 1024, totalBytes: sourceBytes + artifactBytes, sourceBytes, artifactBytes, files: SOURCE_LIMITS.files + artifacts, artifacts, recordBytes: sourceBytes } as const;
+export const SOURCE_LIMITS = { outputBytes: 16384, readCharacters: 2000 } as const;
 export type Build = { commands: string[]; toolchain: string; target: string };
 export type Artifact = { path: string; executable?: boolean };
 export type MaterialRecord = { schema: 1; source: string[]; artifacts: (Artifact & { sha256: string })[]; build: Build };
@@ -24,15 +21,12 @@ function checkPaths(paths: string[]) {
   }
 }
 function materialPath(value: unknown) {
-  if (typeof value === "string" && value.length > 1024) return fail("Material path exceeds 1024 UTF-16 units.");
   const path = relative(value);
   if (["node_modules", ".venv", ".chrona"].includes(path.split("/")[0]!)) return fail("Expected a material path outside installed dependencies.");
   return path;
 }
 function selection(source: unknown, artifacts: unknown, recorded: boolean) {
   if (!Array.isArray(source) || !source.length || !Array.isArray(artifacts)) return fail("Expected explicit source and artifact file selections.");
-  if (source.length + 1 > SOURCE_LIMITS.files) return fail(`Select at most ${SOURCE_LIMITS.files - 1} sources; ${MATERIAL_RECORD} counts as one source.`);
-  if (artifacts.length > MATERIAL_LIMITS.artifacts) return fail(`Select at most ${MATERIAL_LIMITS.artifacts} artifacts.`);
   const sources = source.map(materialPath);
   if (!sources.includes("module.json")) return fail("Select module.json as source.");
   const outputs = artifacts.map(value => {
@@ -47,13 +41,13 @@ function selection(source: unknown, artifacts: unknown, recorded: boolean) {
 }
 function build(value: unknown): Build {
   const row = object(value, ["commands", "toolchain", "target"]);
-  if (!Array.isArray(row.commands) || row.commands.length > 100) return fail("build.commands must be an array of at most 100 commands.");
-  function note(field: string, value: unknown, max: number) {
-    if (typeof value !== "string" || !value.length || value.length > max) return fail(`build.${field} must be a string of 1..${max} UTF-16 units.`);
+  if (!Array.isArray(row.commands)) return fail("build.commands must be an array of commands.");
+  function note(field: string, value: unknown) {
+    if (typeof value !== "string" || !value.length) return fail(`build.${field} must be a non-empty string.`);
     return value;
   }
-  return { commands: row.commands.map((command, i) => note(`commands[${i}]`, command, 8192)),
-    toolchain: note("toolchain", row.toolchain, 4096), target: note("target", row.target, 1024) };
+  return { commands: row.commands.map((command, i) => note(`commands[${i}]`, command)),
+    toolchain: note("toolchain", row.toolchain), target: note("target", row.target) };
 }
 export function parseImport(value: unknown): ImportMaterial {
   const row = object(value, ["from", "to", "source", "artifacts", "build", "overwrite"], ["from", "to", "source", "artifacts", "build"]);
@@ -66,7 +60,6 @@ export function parseExport(value: unknown): ExportMaterial {
   return { path: materialDir(row.path), to: workspaceDirectory(row.to), ...(overwrite === undefined ? {} : { overwrite }) };
 }
 export function parseMaterialRecord(bytes: Buffer): MaterialRecord {
-  if (bytes.length > MATERIAL_LIMITS.recordBytes) throw new AuthorError("too_large", "Material record exceeds 2 MiB.");
   let value: unknown;
   try { value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); } catch { return fail("Material record must be UTF-8 JSON."); }
   const row = object(value, ["schema", "source", "artifacts", "build"]);
@@ -77,30 +70,24 @@ export function parseMaterialRecord(bytes: Buffer): MaterialRecord {
 export function validateMaterial(files: MaterialFile[]) {
   const recordFile = files.find(file => file.path === MATERIAL_RECORD);
   const record = recordFile ? parseMaterialRecord(recordFile.bytes) : undefined;
-  const limit = record ? MATERIAL_LIMITS : SOURCE_LIMITS;
-  if (!files.length || files.length > limit.files) throw new AuthorError("too_large", "Material exceeds the file count limit.");
+  if (!files.length) return fail("Empty material.");
   const paths = files.map(file => materialPath(file.path));
   checkPaths(paths);
   const sources = new Set(record?.source ?? paths);
   const artifacts = new Map(record?.artifacts.map(file => [file.path, file]));
-  let total = 0, sourceBytes = 0, artifactBytes = 0;
+  let total = 0;
   for (const file of files) {
     const artifact = artifacts.get(file.path);
     const source = sources.has(file.path);
-    const max = source ? (record ? MATERIAL_LIMITS.sourceBytes : SOURCE_LIMITS.fileBytes) : file.path === MATERIAL_RECORD ? MATERIAL_LIMITS.recordBytes : MATERIAL_LIMITS.fileBytes;
     if (record && !source && !artifact && file.path !== MATERIAL_RECORD) return fail("Material contains a file outside its record.");
     total += file.bytes.length;
-    if (source || file.path === MATERIAL_RECORD) sourceBytes += file.bytes.length;
-    if (artifact) artifactBytes += file.bytes.length;
-    if (sourceBytes > MATERIAL_LIMITS.sourceBytes) throw new AuthorError("too_large", `Source byte limits exceeded (${sourceBytes}/${MATERIAL_LIMITS.sourceBytes} bytes${recordFile ? ` including ${recordFile.bytes.length} for ${MATERIAL_RECORD}` : ""}).`);
-    if (file.bytes.length > max || total > limit.totalBytes || artifactBytes > MATERIAL_LIMITS.artifactBytes) throw new AuthorError("too_large", "Material exceeds source or artifact byte limits.");
     if (artifact && (digest(file.bytes) !== artifact.sha256 || Boolean(file.executable) !== Boolean(artifact.executable))) throw new AuthorError("conflict", "Artifact bytes or executable mode differ from the material record.");
   }
   if (record && files.length !== record.source.length + record.artifacts.length + 1) return fail("Material record names missing files.");
   return { bytes: total, record };
 }
 export function materialSummary(files: MaterialFile[]) {
-  // The stage proof and kernel receipt must identify the same frozen bytes.
+  // The stage proof and kernel digest must identify the same frozen bytes.
   const hash = createHash("sha256");
   for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
     hash.update(file.path).update("\0");

@@ -1,0 +1,29 @@
+{
+  "$defs": {
+    "chrona.checklist.v1.RenameRequest.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "title": "Rename Request",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.checklist.v1.RenameRequest.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.checklist.v1.RenameRequest.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

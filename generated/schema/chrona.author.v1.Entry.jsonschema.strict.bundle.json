@@ -1,0 +1,27 @@
+{
+  "$defs": {
+    "chrona.author.v1.Entry.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "title": "Entry",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.Entry.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.Entry.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

@@ -9,6 +9,6 @@ const sidebar = { layout: 'document' as const, surface: 'inline' as const, match
 export const registrations = { main, ...(provideSidebar ? { sidebar } : {}) };
 
 export function pages(app: { name: string; description: string }, javascript: string) {
-  const common = { title: app.name, description: app.description.slice(0, 160), icon: 'folder', javascript };
+  const common = { title: app.name, description: app.description, icon: 'folder', javascript };
   return Object.entries(registrations).map(([id, page]) => ({ id, ...common, ...page }));
 }

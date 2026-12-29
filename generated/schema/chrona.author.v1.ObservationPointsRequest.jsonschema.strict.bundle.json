@@ -5,11 +5,12 @@
       "additionalProperties": false,
       "properties": {
         "hash": {
-          "description": "Active version hash for the exact target check.",
+          "minLength": 1,
+          "pattern": "^[a-f0-9]{64}$",
           "type": "string"
         },
         "moduleId": {
-          "description": "Module ID of the selected QQ dependency.",
+          "minLength": 1,
           "type": "string"
         }
       },

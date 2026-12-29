@@ -1,0 +1,41 @@
+{
+  "$defs": {
+    "chrona.checklist.v1.Item.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "title": "Item",
+      "type": "object"
+    },
+    "chrona.checklist.v1.ListResponse.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/chrona.checklist.v1.Item.jsonschema.strict.json"
+          },
+          "type": "array"
+        }
+      },
+      "title": "List Response",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.checklist.v1.ListResponse.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.checklist.v1.ListResponse.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

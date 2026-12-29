@@ -1,0 +1,33 @@
+{
+  "$defs": {
+    "chrona.author.v1.TemplateFile.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "description": "Omitted when the project was written to disk.",
+          "type": "string"
+        },
+        "encoding": {
+          "description": "Only binary files use base64. Omitted for UTF-8 text.",
+          "enum": [
+            "base64"
+          ],
+          "type": "string"
+        },
+        "path": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "Template File",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.TemplateFile.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.TemplateFile.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

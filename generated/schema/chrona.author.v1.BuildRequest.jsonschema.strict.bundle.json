@@ -1,0 +1,41 @@
+{
+  "$defs": {
+    "chrona.author.v1.BuildRequest.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "description": "Full lowercase Git object ID (SHA-1 or SHA-256).",
+          "minLength": 1,
+          "pattern": "^([a-f0-9]{40}|[a-f0-9]{64})$",
+          "type": "string"
+        },
+        "output": {
+          "description": "Absolute destination for the built package.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "repository": {
+          "description": "Absolute Git repository path selected by Store.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "web": {
+          "description": "Web compatibility identifier passed to modules.compatibility.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "commit",
+        "output"
+      ],
+      "title": "Build Request",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.BuildRequest.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.BuildRequest.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

@@ -5,30 +5,27 @@ import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { moduleManifestSchema } from "../../Chrona/packages/contracts/src/steward";
 import { createTools } from "../../Chrona/packages/kernel/src/tools";
 import { createStewardRuntime } from "../../Chrona/apps/server/src/steward-runtime";
-import { testDb } from "../../Chrona/packages/kernel/src/__testing__/test-db";
+import { createSqliteAdapter } from "../../Chrona/packages/db/src/db";
+import { ensureSqliteDatabase } from "../../Chrona/packages/db/src/sqlite-migrations";
+import { PrismaClient } from "../../Chrona/packages/db/src/generated/prisma/client";
 import { callSync, kernelOrigin } from "../../Chrona/packages/kernel/src/modules/module-calls";
 import { parseMaterialRecord } from "../material";
 
 /** Real router, supervisor, SDK and private content. Author starts from a seeded approved version. */
 async function fixture() {
-  const db = testDb({ injectedAgent: false });
-  const databases = await db.$queryRawUnsafe<{ name: string; file: string }[]>("PRAGMA database_list");
-  const database = databases.find(item => item.name === "main")?.file;
-  if (!database || basename(database) !== "test.db" || !resolve(database).startsWith(join(resolve(tmpdir()), "chrona-steward-test-"))) {
-    await db.$disconnect();
-    throw new Error("Author regression requires its own OS-temp test.db");
-  }
   const root = await mkdtemp(join(tmpdir(), "chrona-author-runtime-"));
+  const databaseUrl = `file:${join(root, "test.db")}`;
+  ensureSqliteDatabase({ databaseUrl });
+  const db = new PrismaClient({ adapter: createSqliteAdapter(databaseUrl) });
   const runtime = createStewardRuntime(db, { dataDir: root });
   async function close() {
     try { await runtime.stop(); } finally {
       await db.$disconnect();
       await rm(root, { recursive: true, force: true });
-      await rm(dirname(database!), { recursive: true, force: true });
     }
   }
   try {
@@ -44,7 +41,7 @@ async function fixture() {
     async function fileCaller() {
       // An ordinary caller has only the selected file tools.
       const targets = ["author.list", "author.read", "author.write"];
-      const entry = await db.module.create({ data: { workspaceId, name: "author-file-client", status: "paused" } });
+      const entry = await db.module.create({ data: { workspaceId, name: "author-file-client", status: "paused", dataSchema: 1 } });
       const client = moduleManifestSchema.parse({ manifestVersion: 1, version: "0.1.0", name: entry.name, entry: "index.ts", effects: [], keepAlive: true, uses: targets });
       const hash = await installTestModuleVersion(runtime.ports, entry, client);
       const session = await db.agentContext.create({ data: { workspaceId, ownerId: "owner", moduleId: entry.id, hash } });
@@ -82,7 +79,7 @@ test("fresh Author returns bounded missing-source errors through the production 
     // Before the fix source_io was rejected by the event-reply schema and became Module event timeout.
     await failure(request("list", { path: "sources" }), "not_found");
     expect(await readdir(f.content)).toEqual([]);
-    const empty = { path: "", entries: [], offset: 0, nextOffset: null, total: 0 };
+    const empty = { path: "", entries: [], offset: 0, total: 0 };
     await success(request("list", { path: "" }), empty);
     await success(request("list", { path: "." }), empty);
     await failure(request("list", { path: "packages" }), "not_found");
@@ -91,13 +88,13 @@ test("fresh Author returns bounded missing-source errors through the production 
     await failure(request("read", { path: "" }), "invalid");
     await failure(request("write", { path: "", content: "no" }), "invalid");
     await success(request("write", { path: "sources/work/index.ts", content: "explicit offline material" }), { path: "sources/work/index.ts", size: 25 });
-    await success(request("list", { path: "sources/work" }), { path: "sources/work", offset: 0, nextOffset: null, total: 1, entries: [{ name: "index.ts", kind: "file" }] });
+    await success(request("list", { path: "sources/work" }), { path: "sources/work", offset: 0, total: 1, entries: [{ name: "index.ts", kind: "file" }] });
     // ENOTDIR remains a sanitized failure; source_io must never cross the SDK wire.
     const ioFailure = await failure(request("read", { path: "sources/work/index.ts/child" }), "failed");
     expect(JSON.stringify(ioFailure)).not.toContain(f.root);
     // Root only reveals the two public namespaces, never other private content.
     await writeFile(join(f.content, "private-state.json"), "private");
-    await success(request("list", { path: "" }), { path: "", offset: 0, nextOffset: null, total: 1, entries: [{ name: "sources", kind: "directory" }] });
+    await success(request("list", { path: "" }), { path: "", offset: 0, total: 1, entries: [{ name: "sources", kind: "directory" }] });
     await symlink(f.root, join(f.content, "sources/work/escape"));
     await failure(request("list", { path: "sources/work" }), "invalid");
     await symlink(f.root, join(f.content, "packages"));
@@ -127,11 +124,7 @@ function git(workspace: string, ...args: string[]) {
 async function releaseWorkspace(root: string) {
   const from = join(root, "initial");
   await mkdir(join(from, "bin"), { recursive: true });
-  const manifest = { manifestVersion: 1, version: "0.1.0", name: app, entry: "index.ts", effects: [],
-    tools: [{ name: "inspect", description: "Read current fixture state and exact artifact", visibility: ["owner"],
-      parameters: { type: "object", properties: {}, required: [] },
-      output: { type: "object", properties: { hash: { type: "string" }, data: { type: "string" }, artifact: { type: "array", items: { type: "integer" } } },
-        required: ["hash", "data", "artifact"], additionalProperties: false } }] };
+  const manifest = { manifestVersion: 1, version: "0.1.0", name: app, entry: "index.ts", effects: [], keepAlive: true, tools: [] };
   const plan = await readFile(new URL("../test-fixtures/delivery-plan.md", import.meta.url));
   const entry = await readFile(new URL("../test-fixtures/inspect.ts", import.meta.url));
   await Promise.all([
@@ -153,9 +146,8 @@ test("[AUTHOR-009] Author stages exact Git workspace bytes without installing a 
     const { plan, ...selection } = material;
     const initial = await f.call("author.stage", { input: { name: app, from: "sources/initial", to: "packages/initial",
       provenance: { kind: "local", label: "Offline Git workspace" }, material: selection } }) as { dir: string; materialDigest: string;
-        receipt: unknown };
+        name: string };
     const staged = join(f.content, initial.dir);
-    expect(initial.receipt).toEqual({ name: app, dir: "packages/initial/source", materialDigest: initial.materialDigest });
     expect(await readFile(join(staged, "PLAN.md"))).toEqual(plan);
     expect(await readFile(join(staged, "observation-declarations.json"))).toEqual(declaration);
     expect(await readFile(join(staged, "observation-points.json"))).toEqual(inventory);

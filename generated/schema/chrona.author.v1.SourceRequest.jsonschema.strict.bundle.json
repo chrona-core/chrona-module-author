@@ -1,0 +1,85 @@
+{
+  "$defs": {
+    "chrona.author.v1.SourceInput.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "format"
+              ]
+            },
+            {
+              "required": [
+                "to"
+              ]
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "admissionId": {
+          "description": "Existing kernel admission. Omit to request admission using name and requestKey.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "format": {
+          "enum": [
+            "git"
+          ],
+          "type": "string"
+        },
+        "hash": {
+          "minLength": 1,
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "moduleId": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "requestKey": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "to": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "workspace": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "moduleId",
+        "hash"
+      ],
+      "title": "Source Input",
+      "type": "object"
+    },
+    "chrona.author.v1.SourceRequest.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "$ref": "#/$defs/chrona.author.v1.SourceInput.jsonschema.strict.json"
+        }
+      },
+      "required": [
+        "input"
+      ],
+      "title": "Source Request",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.SourceRequest.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.SourceRequest.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

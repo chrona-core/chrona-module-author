@@ -6,7 +6,6 @@ export class AuthorError extends Error {
 }
 export const fail = (message: string): never => { throw new AuthorError("invalid", message); };
 export type Source = { admissionId: string; moduleId: string; hash: string; to: string };
-export type Receipt = { receiptId: string } | { requestKey: string } | { admissionId: string; requestKey: string };
 export type Provenance = { kind: "local"; label: string } | { kind: "kernel-source"; moduleId: string; hash: string; materialDigest: string };
 export type Stage = { name: string; from: string; to: string; provenance: Provenance };
 export function object(value: unknown, keys: string[], required = keys): Record<string, unknown> {
@@ -21,8 +20,8 @@ function hasControl(value: string, allowWhitespace = false): boolean {
     return (code < 32 || code === 127) && !(allowWhitespace && [9, 10, 13].includes(code));
   });
 }
-export function text(value: unknown, max = 200): string {
-  if (typeof value !== "string" || !value.trim() || value.length > max || hasControl(value, true)) return fail("Expected bounded text.");
+export function text(value: unknown): string {
+  if (typeof value !== "string" || !value.trim() || hasControl(value, true)) return fail("Expected non-empty text.");
   return value;
 }
 export function name(value: unknown): string {
@@ -32,7 +31,7 @@ export function name(value: unknown): string {
   return value;
 }
 export function hash(value: unknown): string {
-  const result = text(value, 64);
+  const result = text(value);
   if (!/^[a-f0-9]{64}$/.test(result)) return fail("Expected an immutable version hash.");
   return result;
 }
@@ -43,19 +42,19 @@ export function workspaceDirectory(path: unknown): string {
   return path;
 }
 export function relative(value: unknown): string {
-  const result = text(value, 4096);
+  const result = text(value);
   const parts = result.split("/");
   if (result.includes("\\") || result.includes(":") || hasControl(result) || parts.some(part => !part || part === "." || part === ".." || part === ".git")) return fail("Expected a safe relative source path.");
   return result;
 }
 export function sourceDir(value: unknown): string {
   const result = relative(value);
-  if (!/^sources\/[a-z][a-z0-9-]{0,63}$/.test(result)) return fail("Expected sources/<workspace>.");
+  if (!/^sources\/[a-z][a-z0-9-]*$/.test(result)) return fail("Expected sources/<workspace>.");
   return result;
 }
 export function materialDir(value: unknown): string {
   const result = relative(value);
-  if (!/^sources\/[a-z][a-z0-9-]{0,63}$/.test(result) && !/^packages\/[a-z][a-z0-9-]{0,63}\/source$/.test(result)) return fail("Expected an own source workspace or staged package source.");
+  if (!/^sources\/[a-z][a-z0-9-]*$/.test(result) && !/^packages\/[a-z][a-z0-9-]*\/source$/.test(result)) return fail("Expected an own source workspace or staged package source.");
   return result;
 }
 export function parseTemplate(value: unknown): { name: string; description: string; variant?: "tool" | "page"; to?: string } {
@@ -76,22 +75,14 @@ export function parseGitSource(row: Record<string, unknown>) {
   const input = object(row, ["admissionId", "moduleId", "hash", "format"]);
   return { admissionId: text(input.admissionId), moduleId: text(input.moduleId), hash: hash(input.hash), format: "git" as const };
 }
-export function parseReceipt(value: unknown): Receipt {
-  if (value && typeof value === "object" && "receiptId" in value) {
-    const row = object(value, ["receiptId"]);
-    return { receiptId: text(row.receiptId) };
-  }
-  const row = object(value, ["admissionId", "requestKey"], ["requestKey"]);
-  return { ...(row.admissionId === undefined ? {} : { admissionId: text(row.admissionId) }), requestKey: text(row.requestKey) };
-}
 export function parseStage(value: unknown): Stage {
   const row = object(value, ["name", "from", "to", "provenance"]);
   const to = relative(row.to);
-  if (!/^packages\/[a-z][a-z0-9-]{0,63}$/.test(to)) return fail("Expected packages/<stage>.");
+  if (!/^packages\/[a-z][a-z0-9-]*$/.test(to)) return fail("Expected packages/<stage>.");
   let provenance: Provenance;
   if (row.provenance && typeof row.provenance === "object" && "kind" in row.provenance && row.provenance.kind === "local") {
     const p = object(row.provenance, ["kind", "label"]);
-    provenance = { kind: "local", label: text(p.label, 300) };
+    provenance = { kind: "local", label: text(p.label) };
   } else {
     const p = object(row.provenance, ["kind", "moduleId", "hash", "materialDigest"]);
     if (p.kind !== "kernel-source") return fail("Expected local or kernel-source provenance.");
@@ -99,13 +90,9 @@ export function parseStage(value: unknown): Stage {
   }
   return { name: name(row.name), from: materialDir(row.from), to, provenance };
 }
-export function limitInputBytes(value: unknown, max: number): void {
-  if (Buffer.byteLength(JSON.stringify(value)) > max) fail("Input exceeds its byte budget.");
-}
-export function structuredInput(args: Record<string, unknown>, max = 24000): unknown {
+export function structuredInput(args: Record<string, unknown>): unknown {
   object(args, ["input"]);
   if (!args.input || typeof args.input !== "object" || Array.isArray(args.input)) return fail("Expected structured input.");
-  limitInputBytes(args.input, max);
   return args.input;
 }
 export function integer(value: unknown, fallback: number, max: number): number {

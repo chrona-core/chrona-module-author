@@ -1,0 +1,81 @@
+{
+  "$defs": {
+    "chrona.author.v1.DeliverResponse.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "materialDigest": {
+          "minLength": 1,
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "moduleConfig": {
+          "$ref": "#/$defs/chrona.author.v1.ModuleConfig.jsonschema.strict.json"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "next": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "projectDigest": {
+          "minLength": 1,
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "release": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "tested": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "projectDigest",
+        "release",
+        "materialDigest",
+        "tested",
+        "moduleConfig",
+        "next"
+      ],
+      "title": "Deliver Response",
+      "type": "object"
+    },
+    "chrona.author.v1.ModuleConfig.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/chrona.author.v1.PackageSource.jsonschema.strict.json"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "Module Config",
+      "type": "object"
+    },
+    "chrona.author.v1.PackageSource.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "package": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "package"
+      ],
+      "title": "Package Source",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.DeliverResponse.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.DeliverResponse.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

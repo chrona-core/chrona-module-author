@@ -1,0 +1,69 @@
+{
+  "$defs": {
+    "chrona.author.v1.CheckoutResponse.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "hash": {
+          "minLength": 1,
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "materialDigest": {
+          "minLength": 1,
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "moduleId": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "repository": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "sourceCommit": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "upstream": {
+          "$ref": "#/$defs/chrona.author.v1.Upstream.jsonschema.strict.json"
+        },
+        "workspace": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "moduleId",
+        "hash",
+        "materialDigest"
+      ],
+      "title": "Checkout Response",
+      "type": "object"
+    },
+    "chrona.author.v1.Upstream.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "url": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "branch"
+      ],
+      "title": "Upstream",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.CheckoutResponse.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.CheckoutResponse.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

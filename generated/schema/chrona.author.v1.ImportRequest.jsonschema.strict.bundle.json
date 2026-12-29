@@ -1,0 +1,107 @@
+{
+  "$defs": {
+    "chrona.author.v1.Artifact.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "executable": {
+          "description": "Expected executable mode. Defaults to false.",
+          "type": "boolean"
+        },
+        "path": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "Artifact",
+      "type": "object"
+    },
+    "chrona.author.v1.BuildInfo.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "commands": {
+          "description": "Build provenance in execution order. Author does not execute these commands during import.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "target": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "toolchain": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "toolchain",
+        "target"
+      ],
+      "title": "Build Info",
+      "type": "object"
+    },
+    "chrona.author.v1.ImportRequest.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "$ref": "#/$defs/chrona.author.v1.ImportSelection.jsonschema.strict.json"
+        }
+      },
+      "required": [
+        "input"
+      ],
+      "title": "Import Request",
+      "type": "object"
+    },
+    "chrona.author.v1.ImportSelection.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "artifacts": {
+          "items": {
+            "$ref": "#/$defs/chrona.author.v1.Artifact.jsonschema.strict.json"
+          },
+          "type": "array"
+        },
+        "build": {
+          "$ref": "#/$defs/chrona.author.v1.BuildInfo.jsonschema.strict.json"
+        },
+        "from": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "overwrite": {
+          "type": "boolean"
+        },
+        "source": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "to": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "build",
+        "to"
+      ],
+      "title": "Import Selection",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.ImportRequest.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.ImportRequest.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

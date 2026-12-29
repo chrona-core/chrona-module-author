@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { link, mkdir, mkdtemp, open, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AuthorError, parseReceipt, parseStage } from "./contracts";
+import { AuthorError, parseStage } from "./contracts";
 import { packageMaterial, stagePackage } from "./distribution";
 import { createSourceFiles, SOURCE_LIMITS } from "./files";
 import { authorTool, type AuthorContext } from "./workflow";
@@ -19,7 +19,7 @@ const workspaceCalls = (args: Record<string, unknown>) => {
 };
 const owner = { kind: "owner" as const, via: null }, provider = { kind: "provider" as const, runId: "r" };
 const input = (value: unknown) => ({ input: value });
-const emptyList = { path: "", entries: [], offset: 0, total: 0, nextOffset: null };
+const emptyList = { path: "", entries: [], offset: 0, total: 0 };
 const root = await mkdtemp(join(tmpdir(), "author-source-"));
 try {
   const content = join(root, "content"), outside = join(root, "outside");
@@ -28,8 +28,6 @@ try {
   assert.deepEqual(await files.list(""), emptyList);
   assert.deepEqual(await files.list("."), emptyList);
   await assert.rejects(files.list("sources"), { code: "not_found" });
-  assert.throws(() => parseReceipt({ receiptId: "r", admissionId: "a", requestKey: "k" }), AuthorError);
-  assert.throws(() => parseReceipt({ latest: true }), AuthorError);
   await files.write("sources/work/module.json", manifestText);
   await files.write("sources/work/index.ts", "export const fixture = true;\n");
   await files.write("sources/work/lib/note.txt", "quote: \"\\\n😀".repeat(300));
@@ -43,11 +41,6 @@ try {
   for (const path of ["/etc/passwd", "../outside", "sources/work/../../outside", "sources/work/./x", "sources/work//x", "sources/work/x\\y", "sources/work/.git/config", "sources/work/x\0y", "packages/release/source/index.ts", "sources/work/node_modules/x", "sources/work/a:b"]) {
     await assert.rejects(files.write(path, "escape"), AuthorError);
   }
-  await assert.rejects(files.write("sources/work/large.ts", "x".repeat(SOURCE_LIMITS.fileBytes + 1)), { code: "too_large" });
-  await writeFile(join(content, "sources/work/large.ts"), "x".repeat(SOURCE_LIMITS.fileBytes + 1));
-  await assert.rejects(files.read("sources/work/large.ts"), { code: "too_large" });
-  await assert.rejects(files.snapshot("sources/work"), { code: "too_large" });
-  await rm(join(content, "sources/work/large.ts"));
   await writeFile(join(outside, "keep"), "unchanged");
   await symlink(join(outside, "keep"), join(content, "sources/work/link"));
   await assert.rejects(files.read("sources/work/link"), AuthorError);
@@ -92,18 +85,12 @@ try {
   assert.equal(await readFile(join(content, staged.dir, "index.ts"), "utf8"), "export const fixture = true;\n");
   await assert.rejects(stagePackage(files, parseStage(stage)), AuthorError);
   assert.notEqual(packageMaterial("fixture", await files.snapshot("sources/work"), parseStage(stage).provenance).metadata.materialDigest, metadata.materialDigest);
-  const aggregate = [{ path: "module.json", bytes: Buffer.from(manifestText) }, { path: "index.ts", bytes: Buffer.from("x") }, ...Array.from({ length: 17 }, (_, i) => ({ path: `f${i}.ts`, bytes: Buffer.alloc(SOURCE_LIMITS.fileBytes) }))];
-  assert.throws(() => packageMaterial("fixture", aggregate, parseStage(stage).provenance), { code: "too_large" });
   assert.throws(() => packageMaterial("fixture", [{ path: "module.json", bytes: Buffer.from(manifestText) }], parseStage(stage).provenance), /entry/);
-  const tooMany = Array.from({ length: 201 }, (_, i) => ({ path: `f${i}.ts`, bytes: Buffer.from("x") }));
-  assert.throws(() => packageMaterial("fixture", tooMany, parseStage(stage).provenance), { code: "too_large" });
   const currentMaterial = await files.snapshot("sources/work");
   assert.equal(packageMaterial("fixture", [...currentMaterial].reverse(), parseStage(stage).provenance).metadata.materialDigest, packageMaterial("fixture", currentMaterial, parseStage(stage).provenance).metadata.materialDigest);
-  for (let i = 0; i < 17; i++) await files.write(`sources/oversize/f${i}.ts`, "x".repeat(SOURCE_LIMITS.fileBytes));
-  await assert.rejects(files.snapshot("sources/oversize"), { code: "too_large" });
   for (let i = 0; i < 201; i++) await files.write(`sources/many/f${i}.ts`, "x");
   assert.equal((await files.list("sources/many", 200)).entries.length, 1);
-  await assert.rejects(files.snapshot("sources/many"), { code: "too_large" });
+  assert.equal((await files.snapshot("sources/many")).length, 201);
 
   const deepEntry = `${Array.from({ length: 13 }, (_, i) => `d${i}`).join("/")}/index.ts`;
   await files.write("sources/deep/module.json", JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "fixture", entry: { path: deepEntry, runtime: "bun" }, keepAlive: true, effects: [] }));
@@ -113,7 +100,7 @@ try {
   assert.equal(await readFile(join(content, deep.dir, deepEntry), "utf8"), "export const deep = true;");
   assert.ok((await files.list("packages")).entries.some(entry => entry.name === "deep"), "portable nested source paths survive staging");
 
-  const upstreamError = Object.assign(new Error("lost receipt"), { code: "unknown" });
+  const upstreamError = Object.assign(new Error("unexpected call"), { code: "unknown" });
   const calls: { target: string; args: Record<string, unknown>; options?: { key?: string } }[] = [];
   const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files, async call(target, args, options) {
     if (target === "modules.compatibility") return { blockers: [], warnings: [] };
@@ -130,12 +117,9 @@ try {
   assert.deepEqual(calls, [], "validation makes no publication calls");
   await assert.rejects(authorTool(context, "validate", { path: "sources/work", runTests: "no" }, owner), AuthorError);
   await assert.rejects(authorTool(context, "write", { path: "sources/work/new.ts", content: "x" }, undefined), { code: "forbidden" });
-  await assert.rejects(authorTool(context, "receipt", { receiptId: "receipt-1" }, owner), error => error === upstreamError);
-  assert.deepEqual(calls, [{ target: "modules.receipt", args: { receiptId: "receipt-1" }, options: undefined }]);
 } finally { await rm(root, { recursive: true, force: true }); }
 
 // Real SDK protocol, fake kernel, own temporary content only. No model, network or live database.
-const receipt = { receiptId: "receipt-1", admissionId: "admission-1", requestKey: "material-1", state: "unknown", member: { name: "fixture", moduleId: "fixture-id", hash: version }, approvalId: null, future: { retain: true }, error: { code: "unknown", message: "Delivery uncertain" } };
 const sourceResult = { moduleId: "fixture-id", hash: version, materialDigest };
 const workspacePrefix = ".chrona-resources/workspace/";
 let inventoryUnavailable = false;
@@ -160,18 +144,13 @@ const runtime = await startModule("index.ts", { stubs: {
     await writeFile(join(target, "index.ts"), "export const imported = true;\n");
     return sourceResult;
   },
-  "modules.receipt": (args: Record<string, unknown>) => {
-    assert.ok([{ receiptId: receipt.receiptId }, { admissionId: receipt.admissionId, key: receipt.requestKey },
-      { requestKey: receipt.requestKey }].some(selector => JSON.stringify(args) === JSON.stringify(selector)));
-    return receipt;
-  },
 } });
 const now = "2026-11-08T00:00:00Z";
 async function tool(id: string, args: Record<string, unknown>, caller: typeof owner | typeof provider | { kind: "module"; module: string; moduleId: string; hash: string } = owner) {
   return runtime.send({ trigger: { kind: "tool", id, firedAt: now, args, caller }, now, params: {} });
 }
 const outputExamples: { tool: string; output: unknown }[] = [
-  { tool: "build", output: { digest: "a".repeat(64), manifest: JSON.parse(manifestText) } },
+  { tool: "build", output: { digest: "a".repeat(64), name: "fixture" } },
 ];
 async function result(id: string, args: Record<string, unknown>, caller: Parameters<typeof tool>[2] = owner) {
   const reply = await tool(id, args, caller);
@@ -214,7 +193,6 @@ try {
   const entry = { kind: "module" as const, module: "web", moduleId: "web-id", hash: version };
   assert.ok((await tool("stage", input(stage), provider)).error);
   assert.ok((await tool("validate", {}, provider)).error);
-  assert.ok((await tool("receipt", { receiptId: receipt.receiptId }, provider)).error);
   assert.ok((await tool("source", input(source), provider)).error);
   assert.ok((await tool("import", {}, provider)).error);
   assert.ok((await tool("export", {}, provider)).error);
@@ -240,9 +218,6 @@ try {
     const reviewed = await review();
     const delivered = await result("deliver", reviewed, entry) as { materialDigest: string; moduleConfig: { source: { package: string } } };
     assert.equal(delivered.materialDigest, reviewed.materialDigest);
-    const to = join(workspace, 'restored');
-    await result('restore',{release:reviewed.to,to,materialDigest:delivered.materialDigest},entry);
-    assert.equal(await readFile(join(to,'module.config.ts'),'utf8'), 'export default {};\n');
     assert.equal(await readFile(join(delivered.moduleConfig.source.package, "test.sh"), "utf8"), "exit 0\n");
     await writeFile(join(workspace, "module.json"), manifestText);
     await writeFile(join(workspace, "payload.bin"), binary);
@@ -266,11 +241,12 @@ try {
     assert.ok(JSON.stringify(rejected).length > 2000, "structured diagnostics can exceed the SDK error message limit");
     assert.deepEqual(rejected.checks.filter(({ ok }: { ok: boolean }) => !ok).map(({ name, ok }: { name: string; ok: boolean }) => ({ name, ok })), [{ name: "typecheck", ok: false }]);
     const { items: first, reportId, ...firstPage } = rejected.diagnostics;
-    let json = "", offset = 0;
+    const full = [];
+    let offset = 0;
     for (;;) {
       const page = await result("validation-report", { id: reportId, offset }, entry);
-      json += page.content;
-      if (page.nextOffset === null) break;
+      full.push(page.diagnostic);
+      if (page.nextOffset == null) break;
       offset = page.nextOffset;
     }
     assert.deepEqual(firstPage, { total: 12, shown: 8, omitted: 4, offset: 0, nextOffset: 8 });
@@ -279,8 +255,8 @@ try {
     assert.equal(rest.ok, false);
     assert.equal(rest.materialDigest, rejected.materialDigest);
     const { items: remaining, reportId: otherId, ...remainingPage } = rest.diagnostics;
-    assert.deepEqual(JSON.parse(json), [...first, ...remaining]);
-    assert.deepEqual(remainingPage, { total: 12, shown: 4, omitted: 8, offset: 8, nextOffset: null });
+    assert.deepEqual(full, [...first, ...remaining]);
+    assert.deepEqual(remainingPage, { total: 12, shown: 4, omitted: 8, offset: 8 });
     assert.deepEqual([...first, ...remaining], Array.from({ length: 12 }, (_, i) => ({
       file: "index.ts", line: i + 1, column: 7, code: 2741,
       message: `Property '${property}' is missing in type '{}' but required in type '{ ${property}: number; }'.`,
@@ -299,7 +275,7 @@ try {
   assert.ok((await tool("write", { path: "../escape", content: "no" }, owner)).error);
   await result("write", { path: "sources/range/large.ts", content: "x".repeat(65537) + "tail" }, owner);
   assert.equal((await result("read", { path: "sources/range/large.ts", offset: 65537 }, owner) as { content: string }).content, "tail");
-  assert.ok((await tool("write", { path: "sources/work/huge", content: "x".repeat(2 * 1024 * 1024 + 1) }, owner)).error);
+  await result("write", { path: "sources/range/huge", content: "x".repeat(2 * 1024 * 1024 + 1) }, owner);
   assert.equal((await result("list", { path: "sources/work" }, owner) as { entries: unknown[] }).entries.length, 2);
   const validation = await result("validate", { path: "sources/work", runTests: false }, entry) as { ok: boolean; path: string; tests: { ran: boolean } };
   assert.equal(validation.ok, false);
@@ -311,16 +287,13 @@ try {
   assert.equal(staged.activated, false);
   assert.equal(staged.dir, "packages/release/source");
   assert.equal(staged.files, 3);
-  assert.deepEqual(await result("receipt", { receiptId: receipt.receiptId }, entry), receipt);
-  assert.deepEqual(await result("receipt", { admissionId: receipt.admissionId, requestKey: receipt.requestKey }), receipt);
-  assert.deepEqual(await result("receipt", { requestKey: receipt.requestKey }, entry), receipt);
   await result("write", { path: "sources/from-agent/note.txt", content: "current Agent material" }, entry);
   assert.equal((await result("read", { path: "sources/from-agent/note.txt" }, entry) as { content: string }).content, "current Agent material", "current Agent-selected file tools accept the originating owner-entry module identity");
   const mind = { kind: 'module' as const, module: 'mind', moduleId: 'mind-id', hash: version };
   const inventory = { moduleId: 'qq', hash: version };
   assert.ok((await tool('observation-points', inventory, owner)).error);
   assert.ok((await tool('observation-points', { ...inventory, moduleId: 'other' }, mind)).error);
-  assert.deepEqual(await result('observation-points', inventory, mind), { json: '{"schema":1,"points":[]}' });
+  assert.deepEqual(await result('observation-points', inventory, mind), { schema: 1, points: [] });
   inventoryUnavailable = true;
   const unavailable = await tool('observation-points', inventory, mind);
   assert.ok(unavailable.error);
@@ -328,10 +301,10 @@ try {
   assert.deepEqual(runtime.calls.at(-1)?.params.expectedTarget, { moduleId: 'qq', hash: version });
   const targets = runtime.calls.map((call: { params: { target?: string } }) => targetName(call.params.target));
   assert.ok(targets.includes("workspace-local.calls"));
-  assert.deepEqual(targets.filter(target => target !== "modules.compatibility" && target !== "web.catalog" && target !== "workspace-local.calls"), ["chat.proposal-context", "chat.proposal-saved", ...Array(3).fill("chat.proposal-context"), "chat.proposal-saved", "modules.source", "modules.describe", "modules.admit", "modules.source", "modules.receipt", "modules.receipt", "modules.receipt", "qq.observation-points", "qq.observation-points"]);
+  assert.deepEqual(targets.filter(target => target !== "modules.compatibility" && target !== "web.catalog" && target !== "workspace-local.calls"), ["chat.proposal-context", "chat.proposal-saved", ...Array(3).fill("chat.proposal-context"), "chat.proposal-saved", "modules.source", "modules.describe", "modules.admit", "modules.source", "qq.observation-points", "qq.observation-points"]);
   assert.ok(!targets.some((target: string) => target.startsWith("agent.") || target.startsWith("secrets.")));
   await writeFile(join(paths.data, "output-examples.json"), JSON.stringify(outputExamples));
-  console.log("author: bounded files, distribution, exact forwarding, caller visibility and unknown receipts passed");
+  console.log("author: bounded files, distribution, exact forwarding, caller visibility passed");
 } finally { await runtime.stop(); }
 
 function targetName(raw: unknown): string {

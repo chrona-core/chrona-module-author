@@ -1,0 +1,44 @@
+{
+  "$defs": {
+    "chrona.author.v1.Diagnostic.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "type": "integer"
+        },
+        "column": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        },
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        },
+        "message": {
+          "type": "string"
+        },
+        "messageTruncated": {
+          "description": "True only for a shortened preview. Read the stored report for the full text.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "Diagnostic",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.Diagnostic.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.Diagnostic.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

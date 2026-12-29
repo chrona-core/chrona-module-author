@@ -4,13 +4,12 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
-        "json": {
-          "description": "JSON representation of the request.",
+        "text": {
           "type": "string"
         }
       },
       "required": [
-        "json"
+        "text"
       ],
       "title": "Execute Response",
       "type": "object"

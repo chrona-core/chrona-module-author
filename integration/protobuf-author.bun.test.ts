@@ -57,12 +57,14 @@ test.skipIf(!hasOfflinePackageRuntime)("[SDK-083] [SDK-084] [AUTHOR-023] detache
       expect(target).toBe("web.catalog");
       return {};
     });
+    expect(built.name).toBe(input.name);
+    const raw = await Bun.file(join(release, "module.json")).json();
     const record = parseMaterialRecord(await readFile(join(release, MATERIAL_RECORD)));
     const material = await Promise.all([MATERIAL_RECORD, ...record.source, ...record.artifacts.map(item => item.path)]
       .map(async path => ({ path, bytes: await readFile(join(release, path)), executable: Boolean((await lstat(join(release, path))).mode & 0o111) })));
     const files = new Map(material.filter(file => file.path.startsWith("contracts/protobuf/")).map(file => [file.path, file.bytes]));
     const packageFiles = {
-      id: built.manifest.protobuf.id,
+      id: raw.protobuf.id,
       entries: () => [...files.keys()],
       read: (path: string) => {
         const bytes = files.get(path);
@@ -71,13 +73,13 @@ test.skipIf(!hasOfflinePackageRuntime)("[SDK-083] [SDK-084] [AUTHOR-023] detache
       },
     };
     const { parseModuleManifest } = await import("chrona/protobuf");
-    const { manifest, contracts } = parseModuleManifest(built.manifest, packageFiles);
+    const { manifest, contracts } = parseModuleManifest(raw, packageFiles);
     expect(manifest).toMatchObject({ manifestVersion: 2, name: input.name,
       protobuf: { methods: { execute: "chrona.starter.v1.EchoService/Execute" } },
-      tools: [{ name: "execute", description: "Echo the input as JSON.", readOnly: true, idempotent: true }] });
-    expect(Object.keys(built.manifest.protobuf).filter(key => !["id", "sha256", "methods", "formatVersion"].includes(key))).toEqual([]);
-    expect(built.manifest.tools[0]).toHaveProperty("method", "chrona.starter.v1.EchoService/Execute");
-    for (const key of ["parameters", "output"]) expect(built.manifest.tools[0]).not.toHaveProperty(key);
+      tools: [{ name: "execute", description: expect.stringContaining("Echo the exact input text."), readOnly: true, idempotent: true }] });
+    expect(Object.keys(raw.protobuf).filter(key => !["id", "sha256", "methods", "formatVersion"].includes(key))).toEqual([]);
+    expect(raw.tools[0]).toHaveProperty("method", "chrona.starter.v1.EchoService/Execute");
+    for (const key of ["parameters", "output"]) expect(raw.tools[0]).not.toHaveProperty(key);
     const rpc = contracts!.method(manifest.protobuf!.methods.execute!);
     const preview = await previewTools(join(release, "module.json"));
     const prefix = `contracts/protobuf/${manifest.protobuf!.id}/`;
@@ -94,9 +96,9 @@ test.skipIf(!hasOfflinePackageRuntime)("[SDK-083] [SDK-084] [AUTHOR-023] detache
     const report = await validateSnapshot(material, { path: "sources/offline-tool", runTests: true }, { expectedMaterialDigest: built.digest });
     expect(report, JSON.stringify(report).slice(0, 2000)).toMatchObject({ ok: true, tests: { ran: true, ok: true } });
     for (const invalid of [
-      { ...built.manifest, protobuf: { ...built.manifest.protobuf, sha256: "0".repeat(64) } },
-      { ...built.manifest, protobuf: { ...built.manifest.protobuf, methods: { execute: "chrona.starter.v1.EchoService/Missing" } } },
-      { ...built.manifest, tools: [{ ...built.manifest.tools[0], parameters: { type: "object" } }] },
+      { ...raw, protobuf: { ...raw.protobuf, sha256: "0".repeat(64) } },
+      { ...raw, protobuf: { ...raw.protobuf, methods: { execute: "chrona.starter.v1.EchoService/Missing" } } },
+      { ...raw, tools: [{ ...raw.tools[0], parameters: { type: "object" } }] },
     ]) {
       const altered = material.map(file => file.path === "module.json" ? { ...file, bytes: Buffer.from(JSON.stringify(invalid)) } : file);
       expect(checkMaterial(altered).checks).toContainEqual(expect.objectContaining({ name: "module.json", ok: false }));

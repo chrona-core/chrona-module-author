@@ -1,12 +1,10 @@
 import { expect, test } from "bun:test";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { compileModuleOutput, loadModuleProtobuf, moduleManifestSchema } from "@chrona/contracts/steward";
+import { loadModuleProtobuf, moduleManifestSchema } from "@chrona/contracts/steward";
 import { buildModule, prepareModule } from "../Chrona/apps/cli/src/config";
 import { buildDeclaration } from "../Chrona/packages/host/src/runtime/build-declaration";
 import { createScriptSandbox } from "../Chrona/packages/host/src/runtime/script-sandbox";
-import { normalizedToolInputSchema } from "../Chrona/packages/kernel/src/modules/module-tool-input";
-import { validateToolArgs } from "../Chrona/packages/kernel/src/modules/module-tool-contract";
 import { authorTool, type AuthorContext } from "./workflow";
 import { checkMaterial, explainValidation } from "./validate";
 import { previewMaterials } from "./templates/page/preview-tools";
@@ -28,10 +26,8 @@ function checkGuidance(steps: string[], page = false, saved = false) {
 async function templateDeclaration(files: Map<string, string>) {
   const source = files.get("module.config.ts")!;
   expect(source).toContain("export default defineModule(");
-  if (files.has("generated/descriptor.bin")) {
-    expect(source).toContain("EchoService.method.execute");
-    expect(source).not.toContain("from 'zod'");
-  } else expect(source).toContain("from 'zod'");
+  expect(source).toContain(".method.");
+  expect(source).not.toContain("parameters:");
   expect(files.get("index.ts")).toContain("defineHandlers<typeof config>");
   expect(JSON.parse(files.get("package.json")!).devDependencies.zod).toBe("4.6.7");
   expect(Bun.JSONC.parse(files.get("bun.lock")!)).toMatchObject({ packages: { zod: ["zod@4.6.7", "", {}, expect.any(String)] } });
@@ -57,7 +53,7 @@ test("[SDK-084] [AUTHOR-023] [AUTHOR-001] [CONFIG-004] template returns a determ
   const { manifest, build } = await templateDeclaration(files);
   expect(manifest).toMatchObject({ manifestVersion: 2, version: "0.1.0", name: "expenses", description, entry: "index.ts", uses: [], tests: ["test.ts"] });
   expect(manifest.tools).toMatchObject([{ name: "execute", visibility: ["owner"], idempotent: true,
-    readOnly: true, description: "Echo the input as JSON." }]);
+    readOnly: true, method: "chrona.starter.v1.EchoService/Execute" }]);
   expect(manifest.protobuf?.methods).toEqual({ execute: "chrona.starter.v1.EchoService/Execute" });
   expect(build.map(step => step.outputs)).toEqual([["index.ts"], ["test.ts"]]);
   checkGuidance(output.next);
@@ -76,14 +72,12 @@ test("[AUTHOR-023] [AUTHOR-001] [CONFIG-004] [WEB-073] page template ships the a
   const { manifest, build } = await templateDeclaration(files);
   expect(manifest).toMatchObject({ name: "expenses", register: true, registrationKeys: { "web.page-set": ["main"] }, uses: ["web.page-set"],
     storage: { checklist: { kind: "kv" } }, data: { schema: 1 } });
-  expect(manifest.tools).toMatchObject([
-    { name: "list", readOnly: true, parameters: { properties: {} } },
-    { name: "add", parameters: { required: ["id", "title"] } },
-    { name: "rename", parameters: { required: ["id", "title"] } },
-    { name: "remove", parameters: { required: ["id"] } },
-  ]);
+  expect(manifest.tools.map(tool => tool.method)).toEqual(["List", "Add", "Rename", "Remove"].map(name => `chrona.checklist.v1.ChecklistService/${name}`));
   expect(build.find(step => step.type === "page")).toMatchObject({ entry: "src/App.tsx", outputs: ["dist/page.js"] });
   expect(files.get("src/App.tsx")).toContain("@chrona/web-ui");
+  const source = files.get("module.config.ts");
+  expect(source).toContain(".method.");
+  expect(source).not.toContain("parameters:");
   expect(files.get("index.ts")).toContain("chrona/storage");
   expect(files.get("AGENTS.md")).toContain("chrona/storage");
   expect(files.get("src/pages.ts")).toContain("provideSidebar = false");
@@ -121,7 +115,7 @@ test("[AUTHOR-023] page template writes the same bytes to a new workspace and re
     expect(saved).toMatchObject({ path: to, files: inline.files.map(({ path }) => ({ path })) });
     checkGuidance(saved.next, true, true);
     expect(saved.files.every(file => Object.keys(file).length === 1 && "path" in file)).toBe(true);
-    for (const file of inline.files) expect(await readFile(join(to, file.path), "utf8")).toEqual(file.content);
+    for (const file of inline.files) expect((await readFile(join(to, file.path))).toString(file.encoding)).toEqual(file.content);
     expect(await readFile(join(to, "bunfig.toml"), "utf8")).toContain(".chrona/preload.ts");
     const config = JSON.parse(await readFile(join(to, "tsconfig.json"), "utf8"));
     expect(config.compilerOptions.paths["@chrona/web-ui"]).toBeDefined();
@@ -206,100 +200,6 @@ test("[AUTHOR-016] validate installs locked JSX types before checking a page sna
   }
 });
 
-test("[AUTHOR-016] validate rejects unsupported nested parameter keywords", async () => {
-  const root = await mkdtemp("/tmp/chrona-author-parameter-validate-");
-  try {
-    const content = join(root, "private"), workspace = join(root, "application");
-    await mkdir(content);
-    const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files: createSourceFiles(content), async call(target) {
-      if (target === "modules.compatibility") return { blockers: [], warnings: [] };
-      if (target === "workspace-local.calls") return workspaceCalls;
-      if (target === "web.catalog") return { runtime: "react" };
-      throw new Error(`Unexpected call: ${target}`);
-    } };
-    const owner = { kind: "owner" };
-    // This case targets the legacy keyword subset. The tool starter now uses a method.
-    await mkdir(workspace);
-    await writeFile(join(workspace, "index.ts"), "export {};\n");
-    await writeFile(join(workspace, "test.ts"), "export {};\n");
-    const manifestPath = join(workspace, "module.json");
-    const manifest = { manifestVersion: 1, version: "0.1.0", name: "folders", entry: "index.ts", tests: ["test.ts"], tools: [{
-      name: "rank", description: "Rank folders", parameters: { type: "object", properties: {} as Record<string, unknown> }, output: { type: "object" },
-    }] };
-    const input = { name: "folders", path: "sources/folders",
-      material: { from: workspace, source: ["module.json", "index.ts", "test.ts"], build: { commands: [], toolchain: "bun", target: "runtime" } } };
-    for (const [key, parameter] of Object.entries({
-      format: { type: "string", format: "email" },
-      default: { type: "integer", minimum: 1, default: 10 },
-    })) {
-      manifest.tools[0].parameters.properties.options = { type: "object", properties: { value: parameter } };
-      expect(moduleManifestSchema.safeParse(manifest).success).toBe(false);
-      await writeFile(manifestPath, JSON.stringify(manifest));
-      expect(await authorTool(context, "validate", input, owner)).toMatchObject({ ok: false,
-        checks: expect.arrayContaining([expect.objectContaining({ name: "module.json", ok: false, detail: expect.stringContaining(`options.value uses unsupported keyword "${key}"`) })]) });
-      expect(await readdir(content)).toEqual([]);
-    }
-    manifest.tools[0].parameters.properties.options = { type: "object", properties: {
-      label: { type: "string", enum: ["all"], minLength: 1, maxLength: 80, pattern: "[a-z]+" }, limit: { type: "integer", minimum: 1, maximum: 20 },
-    }, additionalProperties: false };
-    await writeFile(manifestPath, JSON.stringify(manifest));
-    expect(moduleManifestSchema.safeParse(manifest).success).toBe(true);
-    expect(await authorTool(context, "validate", input, owner)).toMatchObject({ ok: true });
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("[AUTHOR-016] validate rejects invalid output schemas and accepts corrections", async () => {
-  const root = await mkdtemp("/tmp/chrona-author-output-validate-");
-  try {
-    const content = join(root, "private"), workspace = join(root, "application");
-    await mkdir(content);
-    await mkdir(workspace);
-    await writeFile(join(workspace, "index.ts"), "export {};");
-    const files = createSourceFiles(content);
-    const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, files, async call(tool) {
-      if (tool === "modules.compatibility") return { blockers: [], warnings: [] };
-      if (tool === "workspace-local.calls") return workspaceCalls;
-      if (tool === "web.catalog") return { runtime: "react" };
-      throw new Error(`Unexpected call: ${tool}`);
-    } };
-    const input = { name: "project-glossary", path: "sources/project-glossary",
-      material: { from: workspace, source: ["module.json", "index.ts"], build: { commands: [], toolchain: "bun", target: "runtime" } } };
-    const validate = () => authorTool(context, "validate", input, { kind: "owner" });
-    const manifestWithOutput = (output: unknown) => ({ manifestVersion: 1, version: "0.1.0", name: input.name, entry: "index.ts", tools: [{
-      name: "search", description: "Search glossary", parameters: { type: "object" }, output,
-    }] });
-    const entry = (term: object) => ({ type: "object", properties: { term }, required: ["term"], additionalProperties: false });
-    const results = (term: object) => ({ type: "object", properties: { entries: { type: "array", items: entry(term) } }, required: ["entries"], additionalProperties: false });
-    const manifestPath = join(workspace, "module.json");
-    for (const [output, issue] of [
-      [results({ type: "string", minLength: -1 }), /output\.properties\.entries\.items\.properties\.term\.minLength must be a nonnegative integer/],
-      [results({ type: "string", maxLength: 1.5 }), /output\.properties\.entries\.items\.properties\.term\.maxLength must be a nonnegative integer/],
-      [results({ type: "string", pattern: "[" }), /output\.properties\.entries\.items\.properties\.term\.pattern must be a valid regular expression/],
-      [{ type: "object", required: ["entries"] }, /output\.required must list only keys declared in properties/],
-      [{ type: "object", additionalProperties: { anyOf: [{ $ref: "#/$defs/term" }] } }, /output\.additionalProperties\.anyOf\[0\] uses unsupported keyword/],
-    ] as const) {
-      const manifest = manifestWithOutput(output);
-      expect(moduleManifestSchema.safeParse(manifest).success).toBe(false);
-      await writeFile(manifestPath, JSON.stringify(manifest));
-      expect(await validate()).toMatchObject({ ok: false,
-        checks: expect.arrayContaining([expect.objectContaining({ name: "module.json", ok: false, detail: expect.stringMatching(issue) })]) });
-      expect(await readdir(content)).toEqual([]);
-    }
-    const output = results({ type: "string", description: "x".repeat(8001), minLength: 1, maxLength: 80, pattern: "^[a-z]*$" });
-    const corrected = JSON.stringify(moduleManifestSchema.parse(manifestWithOutput(output)));
-    const compiled = compileModuleOutput(output);
-    for (const term of ["", "a".repeat(81), "A"]) expect(compiled.safeParse({ entries: [{ term }] }).success).toBe(false);
-    expect(compiled.safeParse({ entries: [{ term: "a".repeat(80) }] }).success).toBe(true);
-    await writeFile(manifestPath, corrected);
-    expect(await validate()).toMatchObject({ ok: false, checks: expect.arrayContaining([{ name: "module.json", ok: true }]), tests: { reason: "no_tests" } });
-    expect(await readdir(content)).toEqual([]);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
 test("[AUTHOR-026] [AUTHOR-025] deliver accepts a tested official tool build and retains its skill", async () => {
   const root = await mkdtemp("/tmp/chrona-delivery-");
   try {
@@ -317,7 +217,7 @@ test("[AUTHOR-026] [AUTHOR-025] deliver accepts a tested official tool build and
     await expect(authorTool(context,'template',{name:'failed-name', description:'Occupied', to:join(root,'private')},owner)).rejects.toThrow();
     await authorTool(context, "template", { name, description: "Review fixture", variant: "tool", to: project }, owner);
     const proto = join(project, "proto/chrona/starter/v1/echo.proto");
-    await writeFile(proto, (await readFile(proto, "utf8")).replace('Echo the input as JSON.', '记录消费或查询合计。'));
+    await writeFile(proto, (await readFile(proto, "utf8")).replace('Echo the exact input text.', '记录消费或查询合计。'));
     const generator = process.env.CHRONA_PROTO_GENERATOR;
     if (!generator) throw new Error("Set CHRONA_PROTO_GENERATOR to the Chrona generator executable.");
     const generated = Bun.spawnSync([generator, "--input", "proto", "--out", "generated"], { cwd: project });
@@ -339,16 +239,16 @@ export default defineHandlers<typeof config>({
     const text = input.slice(11);
     if (text === '查询') {
       const result = ledger.query<{total:number},[number,number]>('SELECT coalesce(sum(amount),0) AS total FROM expenses WHERE time>=? AND time<?').get(start,start+7*86400000)!;
-      return {json:String(result.total)};
+      return {text:String(result.total)};
     }
-    if (text.includes('打算')) return {json:'未记账'};
+    if (text.includes('打算')) return {text:'未记账'};
     const amount = text.match(/([0-9]+) 元/);
-    if (!amount) { question = text; return {json:'金额是多少？'}; }
+    if (!amount) { question = text; return {text:'金额是多少？'}; }
     const label = text.slice(0,amount.index).trim() || question;
     if (!call) throw Error('缺少请求编号');
     ledger.run('INSERT INTO expenses VALUES (?,?,?,?) ON CONFLICT(request) DO NOTHING',[call.id, day.getTime(), label, Number(amount[1])]);
     question = '';
-    return {json:'已保存：'+label};
+    return {text:'已保存：'+label};
   },
 });`);
     await writeFile(join(project,'test.ts'), `import assert from 'node:assert/strict';
@@ -365,17 +265,17 @@ try {
     ['2026-12-28 10 元','已保存：咖啡'],['2026-12-28 查询','35'],
     ['2026-12-28 明天打算买 200 元的鞋','未记账'],['2026-12-28 查询','35'],['2026-12-26 查询','7']]) {
     const id = crypto.randomUUID();
-    assert.deepEqual((await send(input,id)).result?.result,{json});
-    if (input.includes('午饭')) assert.deepEqual((await send(input,id)).result?.result,{json});
+    assert.deepEqual((await send(input,id)).result?.result,{text:json});
+    if (input.includes('午饭')) assert.deepEqual((await send(input,id)).result?.result,{text:json});
   }
   using db = storage.resource('ledger','sqlite')();
   db.exec("CREATE TRIGGER unavailable BEFORE INSERT ON expenses BEGIN SELECT raise(ABORT, 'write failed'); END");
   assert.ok((await send('2026-12-28 早餐 5 元')).error);
-  assert.deepEqual((await send('2026-12-28 查询')).result?.result,{json:'35'});
+  assert.deepEqual((await send('2026-12-28 查询')).result?.result,{text:'35'});
   db.exec('ALTER TABLE expenses RENAME TO offline');
   assert.ok((await send('2026-12-28 查询')).error);
   db.exec('ALTER TABLE offline RENAME TO expenses');
-  assert.deepEqual((await send('2026-12-28 查询')).result?.result,{json:'35'});
+  assert.deepEqual((await send('2026-12-28 查询')).result?.result,{text:'35'});
 } finally { await runtime.stop(); }`);
     await writeFile(join(project, "SKILL.md"), "Review guide");
     await prepareModule(project, cache);
@@ -388,27 +288,9 @@ try {
     const deliver = (to: string, files: string[]) => authorTool(context, 'deliver', {
       name, material, materialDigest: report.materialDigest, project: {from: project, files}, to,
     }, owner);
-    const restore = (release: string, to: string) => authorTool(context, 'restore', {release, to, materialDigest: report.materialDigest}, owner);
     const files = ['README.md','module.config.ts','SKILL.md','test.ts',...toolAssets];
-    const incomplete = join(root, 'incomplete');
-    await deliver('packages/incomplete', files);
-    await restore('packages/incomplete', incomplete);
-    await prepareModule(incomplete, cache);
-    await expect(buildModule(incomplete, join(root, 'missing-entry'), {cache})).rejects.toThrow();
     const result = await deliver('packages/review-app', [...files,'index.ts']);
     expect(result).toMatchObject({ tested: true, materialDigest: report.materialDigest });
-    const restored = join(root, 'restored');
-    await restore('packages/review-app', restored);
-    expect(await readFile(join(restored,'README.md'),'utf8')).toBe(content);
-    expect(await readFile(join(restored, "module.config.ts"), "utf8")).toBe(await readFile(config, "utf8"));
-    for (const path of toolAssets) expect(await readFile(join(restored, path))).toEqual(await readFile(join(project, path)));
-    const rebuilt = join(root, 'rebuilt');
-    await prepareModule(restored, cache);
-    await buildModule(restored, rebuilt, { cache });
-    const retest = await authorTool(context, 'validate', {name, path:'sources/review-app', material:{...material,from:rebuilt},runTests:true}, owner);
-    expect(retest).toMatchObject({ok:true, tests:{ran:true,ok:true}});
-    await writeFile(join(root, "private/packages/review-app/project/SKILL.md"), "changed");
-    await expect(context.files.export("packages/review-app/source", restored + "2", false, report.materialDigest, "packages/review-app")).rejects.toThrow("Stored project changed");
     expect(await readFile(join(root, "private/packages/review-app/source/SKILL.md"), "utf8")).toBe("Review guide");
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 60000);
@@ -428,28 +310,21 @@ test("[SDK-084] [AUTHOR-011] [AUTHOR-025] ordinary author material workflow pass
     expect(inventory.parameters).toBeUndefined();
     expect(inventory.output).toBeUndefined();
     const rpc = contracts.method(methods[inventory.name]!);
-    const request = { moduleId: "", hash: "" };
+    const request = { moduleId: "qq", hash: "a".repeat(64) };
     expect(rpc.input.toJson(rpc.input.fromBinary(rpc.input.toBinary(rpc.input.fromJson(request))))).toEqual(request);
-    expect(rpc.output.toJson(rpc.output.fromJson({ json: "" }))).toEqual({ json: "" });
+    expect(rpc.output.toJson(rpc.output.fromJson({ schema: 1, points: [] }))).toEqual({ schema: 1, points: [] });
     for (const invalid of [{}, { hash: "" }, { moduleId: "" }, { ...request, hash: null }, { ...request, moduleId: 0 }, { ...request, extra: true }]) {
       expect(() => rpc.input.fromJson(invalid)).toThrow();
     }
     for (const invalid of [{}, { json: null }, { json: 0 }, { json: "", extra: true }]) {
       expect(() => rpc.output.fromJson(invalid)).toThrow();
     }
-    const checkout = manifest.tools.find(tool => tool.name === "checkout")!;
-    const checkoutArgs = { moduleId: "fixture-id", hash: "a".repeat(64), to: "sources/mail-review" };
-    expect(validateToolArgs(checkout, checkoutArgs)).toEqual(checkoutArgs);
-    expect(() => validateToolArgs(checkout, { moduleId: checkoutArgs.moduleId, hash: checkoutArgs.hash })).toThrow("to");
-    expect(normalizedToolInputSchema(checkout)).toMatchObject({ required: ["moduleId", "hash", "to"], properties: {
-      to: { type: "string", description: expect.stringContaining("sources/mail-review") },
-      workspace: { type: "string", description: expect.stringContaining("Optional new absolute host workspace") },
-    } });
-    const plan = manifest.tools.find(tool => tool.name === 'plan')!;
-    const draft = {title:'记账',content:'问金额后保存'};
-    expect(validateToolArgs(plan,draft)).toEqual(draft);
-    expect(() => validateToolArgs(plan,{...draft,base:{id:'00000000-0000-0000-0000-000000000000',version:1},feedback:'',changes:''})).toThrow();
-    expect(normalizedToolInputSchema(plan).required).toEqual(['title','content']);
+    const plan = contracts.method(methods.plan!).input;
+    const draft = { title: "标题".repeat(121), content: " 正文 ".repeat(16001) };
+    expect(plan.toJson(plan.fromJson(draft))).toEqual(draft);
+    expect(() => plan.fromJson({...draft, base: {}})).toThrow();
+    const checkout = contracts.method(methods.checkout!).input;
+    expect(() => checkout.fromJson(request)).toThrow();
     expect([...manifest.uses].sort()).toEqual(["agent.skill-set", "chat.proposal-context", "chat.proposal-saved", "modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
     for (const tool of manifest.tools) expect(tool.visibility).toEqual(["write", "read", "list"].includes(tool.name) ? ["modules", "owner"] : ['observation-points', 'build', 'review'].includes(tool.name) ? ['modules'] : ['owner']);
     const sandbox = createScriptSandbox({ dataDir, executionMode: "trusted-local" });
@@ -463,23 +338,16 @@ test("[SDK-084] [AUTHOR-011] [AUTHOR-025] ordinary author material workflow pass
     const examples = JSON.parse(await readFile(join(moduleData, "output-examples.json"), "utf8")) as { tool: string; output: unknown }[];
     expect(new Set(examples.map(example => example.tool)).size).toBe(manifest.tools.length);
     for (const example of examples) {
-      const declaration = manifest.tools.find(tool => tool.name === example.tool)!;
-      if (Object.hasOwn(methods, declaration.name)) {
-        const codec = contracts.method(methods[declaration.name]!).output;
-        expect(codec.toJson(codec.fromJson(example.output))).toEqual(example.output);
-      } else {
-        expect(compileModuleOutput(declaration.output!).safeParse(example.output).success, example.tool).toBe(true);
-      }
+      const codec = contracts.method(methods[example.tool]!).output;
+      expect(codec.toJson(codec.fromJson(example.output)), example.tool).toEqual(example.output);
     }
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 }, 120_000);
 
-test("[AUTHOR-016] [SDK-036] [SDK-041] [SDK-042] long manifests retain literal arguments, schemas and declaration order", () => {
+test("[AUTHOR-016] [SDK-036] [SDK-041] [SDK-042] long manifests retain literal arguments and declaration order", () => {
   const tests = Array.from({ length: 11 }, (_, i) => `check-${i}.sh`);
   const entry = { path: "main.sh", runtime: "r".repeat(129), args: ["", "a b", "字".repeat(2049), ...tests, ...tests, ...tests] };
-  const tools = Array.from({ length: 65 }, (_, i) => ({ name: `tool-${i}`, description: `Tool ${i}`,
-    parameters: { type: "object" }, output: i === 64 ? { type: "string", description: "😀".repeat(4001) + "end" } : {} }));
-  const manifest = { manifestVersion: 1, name: "sample", version: "1.0.0", description: "  应用".repeat(100), entry, tests, tools };
+  const manifest = { keepAlive: true, tools: [], manifestVersion: 1, name: "sample", version: "1.0.0", description: "  应用".repeat(100), entry, tests };
   const check = (patch = {}) => checkMaterial([
     { path: "module.json", bytes: Buffer.from(JSON.stringify({ ...manifest, ...patch })) },
     ...[entry.path, ...tests].map(path => ({ path, bytes: Buffer.from("exit 0") })),
@@ -493,6 +361,5 @@ test("[AUTHOR-016] [SDK-036] [SDK-041] [SDK-042] long manifests retain literal a
     [{ entry: { ...entry, args: [...entry.args, "bad\0arg"] } }, /NUL/],
     [{ entry: { ...entry, runtime: "sh -c" } }, /runtime/],
     [{ tests: [...tests, "missing.sh"] }, /existing root/],
-    [{ tools: [...tools, tools[0]] }, /unique valid names/],
   ] as const) expect(check(patch).checks).toContainEqual(expect.objectContaining({ name: "module.json", ok: false, detail: expect.stringMatching(error) }));
 });

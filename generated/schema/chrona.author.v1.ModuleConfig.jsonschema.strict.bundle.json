@@ -1,0 +1,36 @@
+{
+  "$defs": {
+    "chrona.author.v1.ModuleConfig.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/chrona.author.v1.PackageSource.jsonschema.strict.json"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "Module Config",
+      "type": "object"
+    },
+    "chrona.author.v1.PackageSource.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "package": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "package"
+      ],
+      "title": "Package Source",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.ModuleConfig.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.ModuleConfig.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

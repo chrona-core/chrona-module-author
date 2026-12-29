@@ -1,0 +1,54 @@
+{
+  "$defs": {
+    "chrona.author.v1.TestRun.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "exitCode": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "type": "integer"
+        },
+        "failedStep": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "output": {
+          "description": "Test log preview. Use reportId for complete output.",
+          "type": "string"
+        },
+        "outputBytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        },
+        "outputTruncated": {
+          "type": "boolean"
+        },
+        "ran": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "reportError": {
+          "type": "string"
+        },
+        "reportId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ran",
+        "output"
+      ],
+      "title": "Test Run",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.TestRun.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.TestRun.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

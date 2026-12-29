@@ -1,0 +1,28 @@
+{
+  "$defs": {
+    "chrona.author.v1.WriteResponse.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "size": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "path",
+        "size"
+      ],
+      "title": "Write Response",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.WriteResponse.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.WriteResponse.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

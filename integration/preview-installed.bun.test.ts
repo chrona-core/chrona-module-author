@@ -26,7 +26,7 @@ test("preview rejects a v2 mapping that disagrees with the installed tool method
     raw.protobuf.methods["observation-points"] = "chrona.author.v1.WorkspaceService/Other";
     const file = join(root, "module.json");
     await Bun.write(file, JSON.stringify(raw));
-    await expect(previewTools(file)).rejects.toThrow(/method mapping must match the tool method/);
+    await expect(previewTools(file)).rejects.toThrow(/method bindings/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -37,7 +37,7 @@ test("preview rejects inline methods in v1", async () => {
   try {
     const file = join(root, "module.json");
     await Bun.write(file, JSON.stringify({ manifestVersion: 1, tools: [{ name: "observation-points", method }] }));
-    await expect(previewTools(file)).rejects.toThrow("Unexpected inline method");
+    await expect(previewTools(file)).rejects.toThrow("Expected only Protobuf method bindings");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -1,0 +1,34 @@
+{
+  "$defs": {
+    "chrona.author.v1.Project.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "materialDigest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "path": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "release": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path"
+      ],
+      "title": "Project",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.Project.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.Project.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

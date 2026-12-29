@@ -17,12 +17,12 @@ export function buildObservationInventory(bytes: Buffer, sources: ReadonlySet<st
     return fail(`${OBSERVATION_DECLARATIONS} must be UTF-8 JSON.`);
   }
   const { rationale, ...inventory } = object(value, ["schema", "points", "rationale"], ["schema", "points"]);
-  if (inventory.schema !== 1 || !Array.isArray(inventory.points) || inventory.points.length > 32) {
-    return fail("Observation declarations require schema 1 and up to 32 points.");
+  if (inventory.schema !== 1 || !Array.isArray(inventory.points)) {
+    return fail("Observation declarations require schema 1 and a points array.");
   }
   if (rationale !== undefined) {
     if (inventory.points.length) return fail("Use rationale only when the observation review found no suitable point.");
-    text(rationale, 500);
+    text(rationale);
   }
   const ids = new Set<string>();
   for (const declaration of inventory.points) {
@@ -31,12 +31,12 @@ export function buildObservationInventory(bytes: Buffer, sources: ReadonlySet<st
       return fail("Each observation point requires a unique ID.");
     }
     ids.add(point.id);
-    if (typeof point.source !== "string" || point.source.length > 256 || !sources.has(point.source)
+    if (typeof point.source !== "string" || !sources.has(point.source)
       || typeof point.symbol !== "string" || !/^[\w$]+$/.test(point.symbol)) {
       return fail("Each observation point requires a selected source file and symbol.");
     }
-    text(point.operation, 200);
-    text(point.trigger, 300);
+    text(point.operation);
+    text(point.trigger);
     const fields = point.fields;
     if (!Array.isArray(fields) || new Set(fields).size !== fields.length || !requiredFields.every(field => fields.includes(field))
       || fields.some(field => !reportFields.has(field))) {

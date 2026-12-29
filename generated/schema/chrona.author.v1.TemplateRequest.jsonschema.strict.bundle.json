@@ -1,0 +1,40 @@
+{
+  "$defs": {
+    "chrona.author.v1.TemplateRequest.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "to": {
+          "description": "New absolute project directory. Omit to receive file contents inline.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "variant": {
+          "description": "Defaults to tool. Choose page for a Web checklist.",
+          "enum": [
+            "page",
+            "tool"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "description"
+      ],
+      "title": "Template Request",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.TemplateRequest.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.TemplateRequest.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

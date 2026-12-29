@@ -24,12 +24,11 @@ test("[SDK-080] [SDK-082] generated Author and starter messages preserve require
     }
     expect(() => fromJson(schema, { ...value, extra: true })).toThrow();
   }
-  const inventory = WorkspaceService.method.observationPoints;
+  const write = WorkspaceService.method.write;
   const echo = EchoService.method.execute;
-  check(inventory.input, { moduleId: "", hash: "" });
-  check(inventory.output, { json: "" });
+  check(write.input, { path: "sources/edit/file", content: "" });
   check(echo.input, { input: "" });
-  check(echo.output, { json: "" });
+  check(echo.output, { text: "" });
 });
 
 test("[AUTHOR-023] [SDK-084] inline and workspace starter files preserve the generator's bytes", async () => {
@@ -54,7 +53,7 @@ test("[AUTHOR-023] [SDK-084] inline and workspace starter files preserve the gen
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("[SDK-083] page preview keeps legacy schemas and refuses unverified methods", async () => {
+test("[SDK-083] page preview rejects inline schemas and refuses unverified methods", async () => {
   const { previewTools } = await import("./templates/page/preview-tools");
   const root = await mkdtemp(join(tmpdir(), "chrona-preview-"));
   try {
@@ -62,7 +61,7 @@ test("[SDK-083] page preview keeps legacy schemas and refuses unverified methods
     const tool = { name: "list", description: "List items", visibility: ["owner"], parameters: { type: "object" }, output: { type: "object" } };
     const legacy = { name: "fixture", manifestVersion: 1, version: "1.0.0", entry: "index.ts", tools: [tool] };
     await Bun.write(path, JSON.stringify(legacy));
-    expect((await previewTools(path)).tools).toMatchObject([{ name: "list", inputSchema: { type: "object", additionalProperties: false }, outputSchema: tool.output }]);
+    await expect(previewTools(path)).rejects.toThrow();
     for (const invalid of [
       { ...legacy, tools: [{ ...tool, method: "chrona.fixture.v1.ItemsService/List" }] },
       { ...legacy, manifestVersion: 2, protobuf: {} },

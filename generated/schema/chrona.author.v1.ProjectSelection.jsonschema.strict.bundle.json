@@ -1,0 +1,30 @@
+{
+  "$defs": {
+    "chrona.author.v1.ProjectSelection.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "description": "Development files relative to from, separate from the runtime selection.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "from": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "from"
+      ],
+      "title": "Project Selection",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.ProjectSelection.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.ProjectSelection.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

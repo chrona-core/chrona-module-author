@@ -1,0 +1,144 @@
+{
+  "$defs": {
+    "chrona.author.v1.Artifact.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "executable": {
+          "description": "Expected executable mode. Defaults to false.",
+          "type": "boolean"
+        },
+        "path": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "Artifact",
+      "type": "object"
+    },
+    "chrona.author.v1.BuildInfo.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "commands": {
+          "description": "Build provenance in execution order. Author does not execute these commands during import.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "target": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "toolchain": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "toolchain",
+        "target"
+      ],
+      "title": "Build Info",
+      "type": "object"
+    },
+    "chrona.author.v1.DeliverRequest.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "material": {
+          "$ref": "#/$defs/chrona.author.v1.Material.jsonschema.strict.json"
+        },
+        "materialDigest": {
+          "description": "SHA-256 of the exact snapshot returned by validate.",
+          "minLength": 1,
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "project": {
+          "$ref": "#/$defs/chrona.author.v1.ProjectSelection.jsonschema.strict.json"
+        },
+        "to": {
+          "description": "New packages/<name> directory for the reviewed release.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "material",
+        "materialDigest",
+        "to",
+        "project"
+      ],
+      "title": "Deliver Request",
+      "type": "object"
+    },
+    "chrona.author.v1.Material.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "artifacts": {
+          "items": {
+            "$ref": "#/$defs/chrona.author.v1.Artifact.jsonschema.strict.json"
+          },
+          "type": "array"
+        },
+        "build": {
+          "$ref": "#/$defs/chrona.author.v1.BuildInfo.jsonschema.strict.json"
+        },
+        "from": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "source": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "from",
+        "build"
+      ],
+      "title": "Material",
+      "type": "object"
+    },
+    "chrona.author.v1.ProjectSelection.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "description": "Development files relative to from, separate from the runtime selection.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "from": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "from"
+      ],
+      "title": "Project Selection",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.DeliverRequest.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.DeliverRequest.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

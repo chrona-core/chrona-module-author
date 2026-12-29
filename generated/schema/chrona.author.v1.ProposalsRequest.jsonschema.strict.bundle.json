@@ -1,0 +1,14 @@
+{
+  "$defs": {
+    "chrona.author.v1.ProposalsRequest.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {},
+      "title": "Proposals Request",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.ProposalsRequest.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.ProposalsRequest.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

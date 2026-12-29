@@ -1,0 +1,48 @@
+{
+  "$defs": {
+    "chrona.author.v1.ReadResponse.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "eof": {
+          "type": "boolean"
+        },
+        "nextOffset": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        },
+        "offset": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        },
+        "path": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "size": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "path",
+        "size",
+        "offset",
+        "nextOffset",
+        "eof",
+        "content"
+      ],
+      "title": "Read Response",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.ReadResponse.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.ReadResponse.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

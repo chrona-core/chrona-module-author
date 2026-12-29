@@ -5,6 +5,7 @@ import { isAbsolute, join } from "node:path";
 import { AuthorError } from "./contracts";
 import { git, importGitCommit } from "./git-import";
 import { MATERIAL_RECORD, materialSummary, parseMaterialRecord } from "./material";
+import { verifyBindings } from "./validate";
 import { resolveWebSdk } from "./workspace-sdk";
 import type { AuthorContext } from "./workflow";
 
@@ -48,6 +49,7 @@ export async function buildGit(repository: string, commit: string, output: strin
       const file = join(output, path);
       return { path, bytes: await readFile(file), executable: Boolean((await stat(file)).mode & 0o111) };
     }));
-    return { digest: materialSummary(files).materialDigest, manifest: JSON.parse(await readFile(join(output, "module.json"), "utf8")) };
+    const { name } = verifyBindings(files);
+    return { digest: materialSummary(files).materialDigest, name };
   } finally { await rm(temp, { recursive: true, force: true }); }
 }

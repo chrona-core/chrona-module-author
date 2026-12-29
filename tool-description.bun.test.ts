@@ -15,19 +15,7 @@ function check(manifest: object, files: MaterialFile[] = []) {
 
 const long = "工具说明".repeat(1024) + "完整结尾";
 
-test("v1 inline tools require a non-empty description and preserve long text", () => {
-  const verify = (description: unknown) => check({ manifestVersion: 1, tools: [{ ...legacy, description }] });
-  for (const description of [undefined, null, 1, ""]) {
-    expect(verify(description).result).toMatchObject({ ok: false, detail: expect.stringContaining("non-empty description") });
-  }
-  for (const description of ["x", long]) {
-    const { result, manifest } = verify(description);
-    expect(result).toMatchObject({ ok: true });
-    expect(manifest).toMatchObject({ tools: [{ description }] });
-  }
-});
-
-test("mixed v2 method and inline tools require non-empty descriptions and preserve long text", () => {
+test("method descriptions preserve long text and mixed bindings fail", () => {
   const method = "chrona.starter.v1.EchoService/Execute";
   const files = ["descriptor.bin", ...["ExecuteRequest", "ExecuteResponse"].map(name =>
     `schema/chrona.starter.v1.${name}.jsonschema.strict.bundle.json`)].map(name => ({
@@ -41,14 +29,12 @@ test("mixed v2 method and inline tools require non-empty descriptions and preser
     artifacts: files.map(({ path, bytes }) => ({ path, sha256: digest(bytes) })),
     build: { commands: ["generate"], toolchain: "protobuf", target: "starter" } };
   const material = [...files, { path: MATERIAL_RECORD, bytes: Buffer.from(JSON.stringify(record)) }];
-  const verify = (description: string, legacyDescription: string) => check({
+  const verify = (description: string, inline = false) => check({
     manifestVersion: 2, protobuf: { id: "starter", sha256, methods: { execute: method } },
-    tools: [{ name: "execute", method, description }, { ...legacy, description: legacyDescription }],
+    tools: [{ name: "execute", method, description }, ...(inline ? [{ ...legacy, description }] : [])],
   }, material);
-  const inline = `List ${long}`;
-  const { result, manifest } = verify(long, inline);
-  expect(result).toMatchObject({ ok: true });
-  expect(manifest).toMatchObject({ tools: [{ description: long }, { description: inline }] });
-  expect(verify("", inline).result).toMatchObject({ ok: false });
-  expect(verify(long, "").result).toMatchObject({ ok: false });
+  expect(verify(long).result).toMatchObject({ok:true});
+  expect(verify(long).manifest).toMatchObject({tools:[{description:long}]});
+  expect(verify("").result.ok).toBe(false);
+  expect(verify(long,true).result.ok).toBe(false);
 });

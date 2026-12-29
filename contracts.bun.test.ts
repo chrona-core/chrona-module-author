@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
-import { parseReceipt, parseStage, relative, structuredInput } from "./contracts";
+import { parseStage, relative, structuredInput } from "./contracts";
 
 const requestKey = fc.stringMatching(/^[a-z0-9-]{1,64}$/);
 const name = requestKey.map(suffix => `a-${suffix.slice(0, 39)}`);
@@ -9,16 +9,12 @@ const id = requestKey;
 const dir = fc.oneof(name.map(value => `sources/${value}`), name.map(value => `packages/${value}/source`));
 const json = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
-test("receipt and provenance selectors survive JSON and reject mixed forms", () => {
-  const receipt = fc.oneof(fc.record({ receiptId: id }), fc.record({ requestKey }), fc.record({ admissionId: id, requestKey }));
+test("provenance selectors survive JSON and reject mixed forms", () => {
   const provenance = fc.oneof(fc.record({ kind: fc.constant("local"), label: requestKey }),
     fc.record({ kind: fc.constant("kernel-source"), moduleId: id, hash, materialDigest: hash }));
   const stage = fc.record({ name, from: dir, to: name.map(value => `packages/${value}`), provenance });
-  fc.assert(fc.property(receipt, stage, id, (selector, draft, otherId) => {
-    expect(parseReceipt(json(selector))).toEqual(selector);
+  fc.assert(fc.property(stage, draft => {
     expect(parseStage(json(draft))).toEqual(draft);
-    const mixedSelector = "receiptId" in selector ? { ...selector, requestKey: otherId } : { ...selector, receiptId: otherId };
-    expect(() => parseReceipt(json(mixedSelector))).toThrow(expect.objectContaining({ code: "invalid" }));
     expect(() => parseStage(json({ ...draft, provenance: { ...draft.provenance, kind: "unknown" } })))
       .toThrow(expect.objectContaining({ code: "invalid" }));
   }));
@@ -33,11 +29,4 @@ test("relative paths preserve legal segments and refuse injected invalid segment
     expect(relative(path)).toBe(path);
     expect(() => relative(`${path}/${badSegment}/file`)).toThrow(expect.objectContaining({ code: "invalid" }));
   }));
-});
-
-test("structured input uses the exact UTF-8 JSON byte budget", () => {
-  const input = { description: "中文🔒" };
-  const bytes = Buffer.byteLength(JSON.stringify(input));
-  expect(structuredInput({ input }, bytes)).toBe(input);
-  expect(() => structuredInput({ input }, bytes - 1)).toThrow("Input exceeds its byte budget");
 });

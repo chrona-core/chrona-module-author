@@ -4,8 +4,8 @@ export const tools = ['list', 'add', 'rename', 'remove'];
 export function change(items: RecordItem[], tool: string, args: Record<string, unknown>): RecordItem[] {
   if (tool === 'list') return items;
   if (tool !== 'add' && tool !== 'rename' && tool !== 'remove') throw Error('未知的清单操作。');
-  const title = typeof args.title === 'string' ? args.title.trim() : '';
-  if (tool !== 'remove' && (!title || title.length > 200)) throw Error('标题须为 1 到 200 个字符。');
+  const title = typeof args.title === 'string' ? args.title : '';
+  if (tool !== 'remove' && !title.trim()) throw Error('请填写标题。');
   if (tool === 'add') {
     const id = args.id;
     if (typeof id !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)) throw Error('Invalid item ID.');

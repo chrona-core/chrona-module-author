@@ -1,6 +1,6 @@
 import { AuthorError, fail, name, relative, type Stage } from "./contracts";
 import { type MaterialFile, type SourceFiles } from "./files";
-import { digest, MATERIAL_LIMITS, validateMaterial, materialSummary } from "./material";
+import { digest, validateMaterial, materialSummary } from "./material";
 import { checkMaterial } from "./validate";
 
 /** Pure material preparation for later CLI reuse. Metadata is a local claim, never admission evidence. */
@@ -16,7 +16,6 @@ export function packageMaterial(expectedName: string, material: MaterialFile[], 
   const materialDigest = materialSummary(files).materialDigest;
   const metadata = { schema: 1, name: expectedName, provenanceAuthority: "caller-declared", provenance, materialDigest, bytes, files: index };
   const metadataText = `${JSON.stringify(metadata, null, 2)}\n`;
-  if (Buffer.byteLength(metadataText) > MATERIAL_LIMITS.recordBytes) throw new AuthorError("too_large", "Package provenance exceeds 1 MiB.");
   return { files, metadata, metadataText, checks };
 }
 export async function stagePackage(files: SourceFiles, input: Stage, expectedDigest?: string, project?: MaterialFile[]) {

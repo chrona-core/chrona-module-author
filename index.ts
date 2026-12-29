@@ -30,7 +30,10 @@ on("tool", async event => {
     if (moduleId !== chrona.dependencies.qq) throw new ModelError('invalid', 'Only the QQ pilot has a version inventory');
     const binding = { moduleId, hash };
     const result = await chrona.call({ moduleId, tool: 'observation-points' }, {}, { expectedTarget: binding, timeoutMs: 3000 });
-    return { result };
+    // QQ currently serves its inventory as a serialized document.
+    const inventory = JSON.parse((result as { json: string }).json);
+    if (inventory?.schema !== 1 || !Array.isArray(inventory.points)) throw new ModelError('failed', 'Invalid QQ inventory');
+    return { result: inventory };
   }
   try {
     if (event.id === 'review') {

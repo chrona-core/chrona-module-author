@@ -1,0 +1,46 @@
+{
+  "$defs": {
+    "chrona.author.v1.ProposalResponse.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "changes": {
+          "type": "string"
+        },
+        "content": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "feedback": {
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "version": {
+          "exclusiveMaximum": 4294967296,
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "title",
+        "content",
+        "changes",
+        "feedback"
+      ],
+      "title": "Proposal Response",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.ProposalResponse.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.ProposalResponse.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

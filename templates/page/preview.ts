@@ -16,7 +16,7 @@ const scratch = await mkdtemp(join(process.env.CHRONA_PREVIEW_TMP ?? tmpdir(), '
 const data = join(scratch, 'data');
 const setupKey = crypto.randomUUID();
 const app = { id: 'local-preview', name: manifest.name, description: manifest.description, activeHash: 'preview', status: 'active', origin: 'local', capabilities: {}, health: { module: manifest.name, moduleId: 'local-preview', open: false } };
-let records: RecordItem[] = [{ id: 'preview-1', title: 'Review the compact list row layout' }, { id: 'preview-2', title: 'Verify 1440, 1024 and 390 viewports' }];
+let records: RecordItem[] = [{ id: crypto.randomUUID(), title: 'Review the compact list row layout' }, { id: crypto.randomUUID(), title: 'Verify 1440, 1024 and 390 viewports' }];
 let handle: (request: Request) => Promise<Response>;
 let register: (event: unknown) => Promise<unknown>;
 class ModelError extends Error {
@@ -45,9 +45,9 @@ Reflect.set(globalThis, 'chronaPreview', {
         const declaration = tools.find(item => item.name === tool);
         if (!declaration) throw new ModelError('not_found', 'Unknown tool');
         const { rpc } = declaration;
-        rpc?.input.fromJson(args);
+        rpc.input.fromJson(args);
         const result = { items: change(records, tool, args) };
-        rpc?.output.fromJson(result);
+        rpc.output.fromJson(result);
         records = result.items;
         return result;
       }

@@ -1,9 +1,10 @@
+import { verifyBindings, type TypeScriptDiagnostic } from "./validate";
 import { closeSync, constants, openSync, writeSync, type BigIntStats } from "node:fs";
 import { lstat, mkdir, open, realpath, rename, unlink, opendir, rm, type FileHandle } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, resolve, sep } from "node:path";
 import { AuthorError, fail, relative, sourceDir, materialDir } from "./contracts";
-import { digest, MATERIAL_LIMITS, MATERIAL_RECORD, parseMaterialRecord, SOURCE_LIMITS, validateMaterial, materialSummary, type ImportMaterial, type MaterialRecord, type MaterialFile, workspaceDirectory } from "./material";
+import { digest, MATERIAL_RECORD, SOURCE_LIMITS, validateMaterial, materialSummary, type ImportMaterial, type MaterialRecord, type MaterialFile, workspaceDirectory } from "./material";
 import { buildObservationInventory, OBSERVATION_DECLARATIONS, OBSERVATION_INVENTORY } from "./observation";
 import { checkDeliveryPlan, PLAN_FILE } from "./plan";
 import type { TemplateFile } from "./template";
@@ -33,7 +34,7 @@ function listPage(path: string, all: Entry[], offset: number, limit: number) {
     page.nextOffset = next;
   }
   if (offset < total && !entries.length) throw new AuthorError("too_large", "Directory path and one entry exceed the output budget.");
-  return boundedOutput(page);
+  return boundedOutput({ path, entries, offset, total, ...(page.nextOffset === null ? {} : { nextOffset: page.nextOffset }) });
 }
 const child = (parent: FileHandle, part: string) => `/proc/self/fd/${parent.fd}/${part}`;
 const fingerprint = (stat: BigIntStats) => [stat.dev, stat.ino, stat.mode, stat.nlink, stat.size, stat.mtimeNs, stat.ctimeNs].join(":");
@@ -77,13 +78,12 @@ async function io<T>(action: (scope: Scope) => Promise<T>): Promise<T> {
     throw new AuthorError("source_io", "Material operation failed: missing, occupied, or unsafe path.");
   } finally { for (const handle of scope.handles.reverse()) await handle.close().catch(() => {}); }
 }
-async function readBytes(scope: Scope, parent: FileHandle, part: string, max: number = SOURCE_LIMITS.fileBytes): Promise<MaterialFile> {
+async function readBytes(scope: Scope, parent: FileHandle, part: string): Promise<MaterialFile> {
   const path = child(parent, part);
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const before = await file.stat({ bigint: true });
     safeFile(before);
-    if (before.size > BigInt(max)) throw new AuthorError("too_large", "Material file exceeds its byte limit.");
     // Bound allocation and reads independently of a concurrently changing size.
     const buffer = Buffer.alloc(Number(before.size) + 1);
     let length = 0;
@@ -105,7 +105,7 @@ function visible(path: string, writing = false) {
   const parts = relative(path).split("/");
   if (parts.slice(2).some(part => ["node_modules", ".venv", ".chrona"].includes(part))) return fail("Use source files outside installed dependency directories.");
   if (!["sources", "packages"].includes(parts[0]) || (writing && (parts[0] !== "sources" || parts.length < 3))) return fail("Use source files under sources/<workspace>; packages are read-only.");
-  if (parts.length > 1 && !/^[a-z][a-z0-9-]{0,63}$/.test(parts[1])) return fail("Expected a bounded workspace name.");
+  if (parts.length > 1 && !/^[a-z][a-z0-9-]*$/.test(parts[1])) return fail("Expected a workspace name.");
   return parts;
 }
 async function put(parent: FileHandle, part: string, file: MaterialFile) {
@@ -125,19 +125,14 @@ async function copyFiles(scope: Scope, root: FileHandle, files: MaterialFile[]) 
   }
 }
 async function snapshotFiles(scope: Scope, root: FileHandle): Promise<MaterialFile[]> {
-  let record: MaterialRecord | undefined;
   let recordStat;
   try { recordStat = await lstat(child(root, MATERIAL_RECORD)); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-  // Once observed, a vanished record fails rather than downgrading the limits.
   if (recordStat) {
     safeFile(recordStat);
-    record = parseMaterialRecord((await readBytes(scope, root, MATERIAL_RECORD, MATERIAL_LIMITS.recordBytes)).bytes);
+    await readBytes(scope, root, MATERIAL_RECORD);
   }
-  const limits = record ? MATERIAL_LIMITS : SOURCE_LIMITS;
-  const artifacts = new Set(record?.artifacts.map(file => file.path));
   const files: MaterialFile[] = [];
-  let total = 0;
   async function visit(parent: FileHandle, prefix: string) {
     const before = fingerprint(await parent.stat({ bigint: true }));
     for await (const item of await opendir(`/proc/self/fd/${parent.fd}`)) {
@@ -148,10 +143,7 @@ async function snapshotFiles(scope: Scope, root: FileHandle): Promise<MaterialFi
         await visit(dir, `${path}/`);
       } else {
         safeFile(stat);
-        if (files.length >= limits.files) throw new AuthorError("too_large", "Material tree exceeds the file count limit.");
-        const max = artifacts.has(path) ? MATERIAL_LIMITS.fileBytes : path === MATERIAL_RECORD ? MATERIAL_LIMITS.recordBytes : record ? MATERIAL_LIMITS.sourceBytes : SOURCE_LIMITS.fileBytes;
-        const file = await readBytes(scope, parent, item.name, Math.min(max, limits.totalBytes - total));
-        total += file.bytes.length;
+        const file = await readBytes(scope, parent, item.name);
         files.push({ ...file, path });
       }
     }
@@ -214,24 +206,16 @@ function materialTransfers(scope: SourceScope, external: (path: string) => void)
     const artifacts = [...input.artifacts];
     const generateInventory = authoring && sources.has(OBSERVATION_DECLARATIONS)
       && !sources.has(OBSERVATION_INVENTORY) && !artifacts.some(file => file.path === OBSERVATION_INVENTORY);
-    if (generateInventory && (artifacts.length >= MATERIAL_LIMITS.artifacts || sources.size + artifacts.length + 1 >= MATERIAL_LIMITS.files)) {
-      return fail(`Leave one material artifact slot for ${OBSERVATION_INVENTORY}.`);
-    }
     // Validate expanded paths before allocating or publishing anything.
     for (const path of [...sources, ...artifacts.map(file => file.path), ...(generateInventory ? [OBSERVATION_INVENTORY] : []), MATERIAL_RECORD]) relative(`${input.to}/${path}`);
     return scope(async (scope, root) => {
       const from = await absoluteDirectory(scope, input.from);
       const files: MaterialFile[] = [];
-      let total = 0, sourceBytes = 0;
       for (const selected of [...input.source.map(path => ({ path, source: true })), ...input.artifacts.map(file => ({ ...file, source: false }))]) {
         const path = relative(selected.path).split("/");
         const parent = await directory(scope, from, path.slice(0, -1));
-        const max = selected.source ? MATERIAL_LIMITS.sourceBytes : MATERIAL_LIMITS.fileBytes;
-        const file = await readBytes(scope, parent, path.at(-1)!, Math.min(max, MATERIAL_LIMITS.totalBytes - total));
+        const file = await readBytes(scope, parent, path.at(-1)!);
         if (!selected.source && Boolean(file.executable) !== Boolean("executable" in selected && selected.executable)) throw new AuthorError("conflict", "Selected artifact executable flag must match the workspace mode.");
-        total += file.bytes.length;
-        if (selected.source) sourceBytes += file.bytes.length;
-        if (sourceBytes > MATERIAL_LIMITS.sourceBytes) throw new AuthorError("too_large", "Selected sources exceed 2 MiB.");
         files.push({ ...file, path: selected.path });
       }
       if (sources.has(PLAN_FILE)) checkDeliveryPlan(files.find(file => file.path === PLAN_FILE)!.bytes);
@@ -250,7 +234,7 @@ function materialTransfers(scope: SourceScope, external: (path: string) => void)
   return {
     async snapshotProject(from: string, paths: string[]) {
       external(workspaceDirectory(from));
-      if (!paths.includes("module.config.ts") || paths.length > SOURCE_LIMITS.files) return fail("Select the development project including module.config.ts.");
+      if (!paths.includes("module.config.ts")) return fail("Select the development project including module.config.ts.");
       const selected = paths.map(path => {
         const parts = relative(path).split("/");
         if (path === MATERIAL_RECORD || parts.some(part => ["node_modules", ".venv", ".chrona", ".npmrc"].includes(part) || /^\.env($|\.)/.test(part))) return fail("Exclude local configuration, dependencies and runtime records.");
@@ -258,11 +242,9 @@ function materialTransfers(scope: SourceScope, external: (path: string) => void)
       });
       return scope(async scope => {
         const root = await absoluteDirectory(scope, from), files: MaterialFile[] = [];
-        let remaining: number = SOURCE_LIMITS.totalBytes;
         for (const parts of selected) {
           const parent = await directory(scope, root, parts.slice(0, -1));
-          const file = await readBytes(scope, parent, parts.at(-1)!, remaining);
-          remaining -= file.bytes.length;
+          const file = await readBytes(scope, parent, parts.at(-1)!);
           files.push({ ...file, path: parts.join("/") });
         }
         validateMaterial(files);
@@ -280,6 +262,7 @@ function materialTransfers(scope: SourceScope, external: (path: string) => void)
       return withSelection(input, checkAuthoringMaterial !== undefined, async (scope, root, destination, files) => {
         // Validate the same captured bytes that publication will copy. Bundle checks
         // may materialize them separately in a disposable validation workspace.
+        verifyBindings(files);
         await checkAuthoringMaterial?.(files);
         const parent = await directory(scope, root, ["sources"], true);
         const summary = materialSummary(files);
@@ -297,21 +280,15 @@ function materialTransfers(scope: SourceScope, external: (path: string) => void)
         return { path: input.to, record: `${input.to}/${MATERIAL_RECORD}`, ...summary };
       });
     },
-    async export(path: string, to: string, overwrite = false, expectedDigest?: string, projectRelease?: string) {
+    async export(path: string, to: string, overwrite = false, expectedDigest?: string) {
       to = workspaceDirectory(to);
       external(to);
       const parts = materialDir(path).split("/");
       return scope(async (scope, root) => {
-        let files = await snapshotFiles(scope, await directory(scope, root, parts));
+        const files = await snapshotFiles(scope, await directory(scope, root, parts));
         const summary = materialSummary(files);
         if (expectedDigest !== undefined && summary.materialDigest !== expectedDigest) throw new AuthorError("conflict", "Admitted source changed before export.");
-        if (projectRelease !== undefined) {
-          const release = await directory(scope, root, materialDir(projectRelease + "/source").split("/").slice(0, -1));
-          const metadata = JSON.parse((await readBytes(scope, release, "provenance.json")).bytes.toString("utf8"));
-          if (!expectedDigest || metadata.materialDigest !== expectedDigest) throw new AuthorError("conflict", "Project does not match the active package.");
-          files = await snapshotFiles(scope, await directory(scope, release, ["project"]));
-          if (materialSummary(files).materialDigest !== metadata.projectDigest) throw new AuthorError("conflict", "Stored project changed.");
-        }
+        verifyBindings(files);
         const parent = await absoluteDirectory(scope, dirname(to));
         await publish(scope, parent, basename(to), temporary => copyFiles(scope, temporary, files), overwrite);
         return { path, to, ...summary };
@@ -332,9 +309,9 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
   // Reports never enter the public sources/packages tree. Bind random references to the routed caller.
   const reportName = (owner: string, id: string) => digest(JSON.stringify([owner, id]));
   return {
-    async withReport<T>(owner: string, action: (append: (bytes: Buffer) => string) => Promise<T>) {
+    async withReport<T>(owner: string, action: (append: (bytes: Buffer) => string) => Promise<T>, kind: "log" | "diagnostics" = "log") {
       return scope(async (scope, root) => {
-        const id = randomUUID();
+        const id = `${kind}-${randomUUID()}`;
         let fd: number | undefined;
         try {
           const result = await action(bytes => {
@@ -352,13 +329,20 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
       });
     },
     async readReport(owner: string, id: string, offset = 0) {
-      if (!Number.isSafeInteger(offset) || offset < 0) return fail("Expected a nonnegative report byte offset.");
+      if (!Number.isSafeInteger(offset) || offset < 0) return fail("Expected a nonnegative report offset.");
       return scope(async (scope, root) => {
         const path = child(root, `.validation-${reportName(owner, id)}`);
         const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
         scope.handles.push(file);
         const before = await file.stat({ bigint: true });
         safeFile(before);
+        if (id.startsWith("diagnostics-")) {
+          const items: TypeScriptDiagnostic[] = JSON.parse(await file.readFile("utf8"));
+          if (fingerprint(await file.stat({ bigint: true })) !== fingerprint(before)) throw new AuthorError("conflict", "Report changed during read.");
+          await unchanged(scope);
+          if (offset >= items.length) return fail("Diagnostic offset exceeds report length.");
+          return { id, size: items.length, offset, nextOffset: offset + 1 < items.length ? offset + 1 : undefined, diagnostic: items[offset]! };
+        }
         const size = Number(before.size);
         if (offset > size) return fail("Report offset exceeds output length.");
         const bytes = Buffer.alloc(Math.min(size - offset, SOURCE_LIMITS.readCharacters));
@@ -374,7 +358,7 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
         try { content = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes, { stream: offset + length < size }); }
         catch { return fail("Expected a UTF-8 report boundary."); }
         const next = offset + Buffer.byteLength(content);
-        return boundedOutput({ id, size, offset, nextOffset: next < size ? next : null, content });
+        return boundedOutput({ id, size, offset, nextOffset: next < size ? next : undefined, content });
       });
     },
     async workspacePath(path: string): Promise<string> {
@@ -391,7 +375,6 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
       const parts = visible(path, true);
       if (typeof content !== "string") return fail("Expected source text.");
       const bytes = Buffer.from(content);
-      if (bytes.length > SOURCE_LIMITS.fileBytes) throw new AuthorError("too_large", "Source file exceeds 2 MiB.");
       return scope(async (scope, root) => {
         const parent = await directory(scope, root, parts.slice(0, -1), true);
         const target = child(parent, parts.at(-1)!);
@@ -415,7 +398,7 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
     },
     async read(path: string, offset = 0, limit: number = SOURCE_LIMITS.readCharacters) {
       const parts = visible(path);
-      if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > SOURCE_LIMITS.readCharacters) return fail("Expected a bounded text range.");
+      if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1) return fail("Expected a bounded text range.");
       return scope(async (scope, root) => {
         const parent = await directory(scope, root, parts.slice(0, -1));
         const { bytes } = await readBytes(scope, parent, parts.at(-1)!);
@@ -487,7 +470,6 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
       if (parts.length !== 2 || parts[0] !== "packages") return fail("Expected a package stage.");
       for (const file of files) relative(`${path}/source/${file.path}`);
       validateMaterial(files);
-      if (Buffer.byteLength(metadata) > MATERIAL_LIMITS.recordBytes) throw new AuthorError("too_large", "Package provenance exceeds 2 MiB.");
       return scope(async (scope, root) => {
         const parent = await directory(scope, root, ["packages"], true);
         await publish(scope, parent, parts[1], async temporary => {

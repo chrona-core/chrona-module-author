@@ -1,5 +1,8 @@
 # Chrona 应用页面开发规范（Agent 必读）
 
+在 `proto/` 定义工具的请求、响应和 RPC 注释。在工程根用匹配的 Chrona Protobuf 生成器运行 `--input proto --out generated`，再追加 `--check` 核对。`module.config.ts` 只绑定生成的 `method`，同步更新处理器、页面、测试和 `generated/`。
+
+
 应用页面优先组合 `@chrona/web-ui` 的高阶槽位组件。在 `module.config.ts` 的 `page` 中声明 `entry: "src/App.tsx"`，有自定义布局 CSS 时用 `styles` 列出路径并使用语义主题变量。标准构建器调用 `buildChronaPage`。构建生成 `dist/page.js` 和可选的 `dist/page.css`，自写 CSS 上限为 64 KiB。共享浮层继承模块容器。
 
 `host.openSettings?.()` 是可选的轻量偏好入口，只用于开关、数值、枚举、短列表等简单配置。账号管理、授权、连接检查和复杂规则由应用用 `@chrona/web-ui` 在业务页组织，不为这些流程扩展通用抽屉。可按字段嵌入 `ModuleSettings` 复用校验和受控凭据操作；若无需工作页齿轮，在 `settings` 工具返回的视图顶层声明 `pageSettings: false`，不影响系统应用详情。

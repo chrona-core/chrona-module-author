@@ -1,16 +1,76 @@
 {
   "$defs": {
+    "chrona.author.v1.ObservationPoint.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "maxCount": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "operation": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "source": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "symbol": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "trigger": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "windowMs": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "symbol",
+        "operation",
+        "trigger",
+        "windowMs",
+        "maxCount"
+      ],
+      "title": "Observation Point",
+      "type": "object"
+    },
     "chrona.author.v1.ObservationPointsResponse.jsonschema.strict.json": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
-        "json": {
-          "description": "Observation inventory as returned by QQ.",
-          "type": "string"
+        "points": {
+          "items": {
+            "$ref": "#/$defs/chrona.author.v1.ObservationPoint.jsonschema.strict.json"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
-        "json"
+        "schema"
       ],
       "title": "Observation Points Response",
       "type": "object"

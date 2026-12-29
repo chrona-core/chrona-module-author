@@ -10,22 +10,128 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file chrona/author/v1/workspace.proto.
  */
 export const file_chrona_author_v1_workspace: GenFile = /*@__PURE__*/
-  fileDesc("CiBjaHJvbmEvYXV0aG9yL3YxL3dvcmtzcGFjZS5wcm90bxIQY2hyb25hLmF1dGhvci52MSJsChhPYnNlcnZhdGlvblBvaW50c1JlcXVlc3QSHgoJbW9kdWxlX2lkGAEgASgJQga6SAPIAQFIAIgBARIZCgRoYXNoGAIgASgJQga6SAPIAQFIAYgBAUIMCgpfbW9kdWxlX2lkQgcKBV9oYXNoIj8KGU9ic2VydmF0aW9uUG9pbnRzUmVzcG9uc2USGQoEanNvbhgBIAEoCUIGukgDyAEBSACIAQFCBwoFX2pzb24ygAEKEFdvcmtzcGFjZVNlcnZpY2USbAoRT2JzZXJ2YXRpb25Qb2ludHMSKi5jaHJvbmEuYXV0aG9yLnYxLk9ic2VydmF0aW9uUG9pbnRzUmVxdWVzdBorLmNocm9uYS5hdXRob3IudjEuT2JzZXJ2YXRpb25Qb2ludHNSZXNwb25zZWIGcHJvdG8z", [file_buf_validate_validate]);
+  fileDesc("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CgdfY29sdW1uQgcKBV9jb2RlQgoKCF9tZXNzYWdlQhQKEl9tZXNzYWdlX3RydW5jYXRlZDKRDAoQV29ya3NwYWNlU2VydmljZRJICgVCdWlsZBIeLmNocm9uYS5hdXRob3IudjEuQnVpbGRSZXF1ZXN0Gh8uY2hyb25hLmF1dGhvci52MS5CdWlsZFJlc3BvbnNlEmwKEU9ic2VydmF0aW9uUG9pbnRzEiouY2hyb25hLmF1dGhvci52MS5PYnNlcnZhdGlvblBvaW50c1JlcXVlc3QaKy5jaHJvbmEuYXV0aG9yLnYxLk9ic2VydmF0aW9uUG9pbnRzUmVzcG9uc2USRQoEUGxhbhIdLmNocm9uYS5hdXRob3IudjEuUGxhblJlcXVlc3QaHi5jaHJvbmEuYXV0aG9yLnYxLlBsYW5SZXNwb25zZRJUCglQcm9wb3NhbHMSIi5jaHJvbmEuYXV0aG9yLnYxLlByb3Bvc2Fsc1JlcXVlc3QaIy5jaHJvbmEuYXV0aG9yLnYxLlByb3Bvc2Fsc1Jlc3BvbnNlElEKCFByb3Bvc2FsEiEuY2hyb25hLmF1dGhvci52MS5Qcm9wb3NhbFJlcXVlc3QaIi5jaHJvbmEuYXV0aG9yLnYxLlByb3Bvc2FsUmVzcG9uc2USSwoGUmV2aXNlEh8uY2hyb25hLmF1dGhvci52MS5SZXZpc2VSZXF1ZXN0GiAuY2hyb25hLmF1dGhvci52MS5SZXZpc2VSZXNwb25zZRJLCgZSZXZpZXcSHy5jaHJvbmEuYXV0aG9yLnYxLlJldmlld1JlcXVlc3QaIC5jaHJvbmEuYXV0aG9yLnYxLlJldmlld1Jlc3BvbnNlElEKCFRlbXBsYXRlEiEuY2hyb25hLmF1dGhvci52MS5UZW1wbGF0ZVJlcXVlc3QaIi5jaHJvbmEuYXV0aG9yLnYxLlRlbXBsYXRlUmVzcG9uc2USSAoFV3JpdGUSHi5jaHJvbmEuYXV0aG9yLnYxLldyaXRlUmVxdWVzdBofLmNocm9uYS5hdXRob3IudjEuV3JpdGVSZXNwb25zZRJFCgRSZWFkEh0uY2hyb25hLmF1dGhvci52MS5SZWFkUmVxdWVzdBoeLmNocm9uYS5hdXRob3IudjEuUmVhZFJlc3BvbnNlEkUKBExpc3QSHS5jaHJvbmEuYXV0aG9yLnYxLkxpc3RSZXF1ZXN0Gh4uY2hyb25hLmF1dGhvci52MS5MaXN0UmVzcG9uc2USTgoHRGVsaXZlchIgLmNocm9uYS5hdXRob3IudjEuRGVsaXZlclJlcXVlc3QaIS5jaHJvbmEuYXV0aG9yLnYxLkRlbGl2ZXJSZXNwb25zZRJICgVTdGFnZRIeLmNocm9uYS5hdXRob3IudjEuU3RhZ2VSZXF1ZXN0Gh8uY2hyb25hLmF1dGhvci52MS5TdGFnZVJlc3BvbnNlEksKBlNvdXJjZRIfLmNocm9uYS5hdXRob3IudjEuU291cmNlUmVxdWVzdBogLmNocm9uYS5hdXRob3IudjEuU291cmNlUmVzcG9uc2USUQoIQ2hlY2tvdXQSIS5jaHJvbmEuYXV0aG9yLnYxLkNoZWNrb3V0UmVxdWVzdBoiLmNocm9uYS5hdXRob3IudjEuQ2hlY2tvdXRSZXNwb25zZRJLCgZJbXBvcnQSHy5jaHJvbmEuYXV0aG9yLnYxLkltcG9ydFJlcXVlc3QaIC5jaHJvbmEuYXV0aG9yLnYxLkltcG9ydFJlc3BvbnNlEksKBkV4cG9ydBIfLmNocm9uYS5hdXRob3IudjEuRXhwb3J0UmVxdWVzdBogLmNocm9uYS5hdXRob3IudjEuRXhwb3J0UmVzcG9uc2USaQoQVmFsaWRhdGlvblJlcG9ydBIpLmNocm9uYS5hdXRob3IudjEuVmFsaWRhdGlvblJlcG9ydFJlcXVlc3QaKi5jaHJvbmEuYXV0aG9yLnYxLlZhbGlkYXRpb25SZXBvcnRSZXNwb25zZRJRCghWYWxpZGF0ZRIhLmNocm9uYS5hdXRob3IudjEuVmFsaWRhdGVSZXF1ZXN0GiIuY2hyb25hLmF1dGhvci52MS5WYWxpZGF0ZVJlc3BvbnNlYgZwcm90bzM", [file_buf_validate_validate]);
+
+/**
+ * @generated from message chrona.author.v1.BuildRequest
+ */
+export type BuildRequest = Message<"chrona.author.v1.BuildRequest"> & {
+  /**
+   * Absolute Git repository path selected by Store.
+   *
+   * @generated from field: optional string repository = 1;
+   */
+  repository?: string | undefined;
+
+  /**
+   * Full lowercase Git object ID (SHA-1 or SHA-256).
+   *
+   * @generated from field: optional string commit = 2;
+   */
+  commit?: string | undefined;
+
+  /**
+   * Absolute destination for the built package.
+   *
+   * @generated from field: optional string output = 3;
+   */
+  output?: string | undefined;
+
+  /**
+   * Web compatibility identifier passed to modules.compatibility.
+   *
+   * @generated from field: optional string web = 4;
+   */
+  web?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.BuildRequest
+ */
+export type BuildRequestJson = {
+  /**
+   * Absolute Git repository path selected by Store.
+   *
+   * @generated from field: optional string repository = 1;
+   */
+  repository?: string;
+
+  /**
+   * Full lowercase Git object ID (SHA-1 or SHA-256).
+   *
+   * @generated from field: optional string commit = 2;
+   */
+  commit?: string;
+
+  /**
+   * Absolute destination for the built package.
+   *
+   * @generated from field: optional string output = 3;
+   */
+  output?: string;
+
+  /**
+   * Web compatibility identifier passed to modules.compatibility.
+   *
+   * @generated from field: optional string web = 4;
+   */
+  web?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.BuildRequest.
+ * Use `create(BuildRequestSchema)` to create a new message.
+ */
+export const BuildRequestSchema: GenMessage<BuildRequest, {jsonType: BuildRequestJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 0);
+
+/**
+ * @generated from message chrona.author.v1.BuildResponse
+ */
+export type BuildResponse = Message<"chrona.author.v1.BuildResponse"> & {
+  /**
+   * @generated from field: optional string digest = 1;
+   */
+  digest?: string | undefined;
+
+  /**
+   * @generated from field: optional string name = 2;
+   */
+  name?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.BuildResponse
+ */
+export type BuildResponseJson = {
+  /**
+   * @generated from field: optional string digest = 1;
+   */
+  digest?: string;
+
+  /**
+   * @generated from field: optional string name = 2;
+   */
+  name?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.BuildResponse.
+ * Use `create(BuildResponseSchema)` to create a new message.
+ */
+export const BuildResponseSchema: GenMessage<BuildResponse, {jsonType: BuildResponseJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 1);
 
 /**
  * @generated from message chrona.author.v1.ObservationPointsRequest
  */
 export type ObservationPointsRequest = Message<"chrona.author.v1.ObservationPointsRequest"> & {
   /**
-   * Module ID of the selected QQ dependency.
-   *
    * @generated from field: optional string module_id = 1;
    */
   moduleId?: string | undefined;
 
   /**
-   * Active version hash for the exact target check.
-   *
    * @generated from field: optional string hash = 2;
    */
   hash?: string | undefined;
@@ -36,15 +142,11 @@ export type ObservationPointsRequest = Message<"chrona.author.v1.ObservationPoin
  */
 export type ObservationPointsRequestJson = {
   /**
-   * Module ID of the selected QQ dependency.
-   *
    * @generated from field: optional string module_id = 1;
    */
   moduleId?: string;
 
   /**
-   * Active version hash for the exact target check.
-   *
    * @generated from field: optional string hash = 2;
    */
   hash?: string;
@@ -55,18 +157,21 @@ export type ObservationPointsRequestJson = {
  * Use `create(ObservationPointsRequestSchema)` to create a new message.
  */
 export const ObservationPointsRequestSchema: GenMessage<ObservationPointsRequest, {jsonType: ObservationPointsRequestJson}> = /*@__PURE__*/
-  messageDesc(file_chrona_author_v1_workspace, 0);
+  messageDesc(file_chrona_author_v1_workspace, 2);
 
 /**
  * @generated from message chrona.author.v1.ObservationPointsResponse
  */
 export type ObservationPointsResponse = Message<"chrona.author.v1.ObservationPointsResponse"> & {
   /**
-   * Observation inventory as returned by QQ.
-   *
-   * @generated from field: optional string json = 1;
+   * @generated from field: optional uint32 schema = 3;
    */
-  json?: string | undefined;
+  schema?: number | undefined;
+
+  /**
+   * @generated from field: repeated chrona.author.v1.ObservationPoint points = 2;
+   */
+  points: ObservationPoint[];
 };
 
 /**
@@ -74,11 +179,14 @@ export type ObservationPointsResponse = Message<"chrona.author.v1.ObservationPoi
  */
 export type ObservationPointsResponseJson = {
   /**
-   * Observation inventory as returned by QQ.
-   *
-   * @generated from field: optional string json = 1;
+   * @generated from field: optional uint32 schema = 3;
    */
-  json?: string;
+  schema?: number;
+
+  /**
+   * @generated from field: repeated chrona.author.v1.ObservationPoint points = 2;
+   */
+  points?: ObservationPointJson[];
 };
 
 /**
@@ -86,14 +194,3517 @@ export type ObservationPointsResponseJson = {
  * Use `create(ObservationPointsResponseSchema)` to create a new message.
  */
 export const ObservationPointsResponseSchema: GenMessage<ObservationPointsResponse, {jsonType: ObservationPointsResponseJson}> = /*@__PURE__*/
-  messageDesc(file_chrona_author_v1_workspace, 1);
+  messageDesc(file_chrona_author_v1_workspace, 3);
+
+/**
+ * @generated from message chrona.author.v1.ObservationPoint
+ */
+export type ObservationPoint = Message<"chrona.author.v1.ObservationPoint"> & {
+  /**
+   * @generated from field: optional string id = 1;
+   */
+  id?: string | undefined;
+
+  /**
+   * @generated from field: optional string source = 2;
+   */
+  source?: string | undefined;
+
+  /**
+   * @generated from field: optional string symbol = 3;
+   */
+  symbol?: string | undefined;
+
+  /**
+   * @generated from field: optional string operation = 4;
+   */
+  operation?: string | undefined;
+
+  /**
+   * @generated from field: optional string trigger = 5;
+   */
+  trigger?: string | undefined;
+
+  /**
+   * @generated from field: repeated string fields = 6;
+   */
+  fields: string[];
+
+  /**
+   * @generated from field: optional uint32 window_ms = 7;
+   */
+  windowMs?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 max_count = 8;
+   */
+  maxCount?: number | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.ObservationPoint
+ */
+export type ObservationPointJson = {
+  /**
+   * @generated from field: optional string id = 1;
+   */
+  id?: string;
+
+  /**
+   * @generated from field: optional string source = 2;
+   */
+  source?: string;
+
+  /**
+   * @generated from field: optional string symbol = 3;
+   */
+  symbol?: string;
+
+  /**
+   * @generated from field: optional string operation = 4;
+   */
+  operation?: string;
+
+  /**
+   * @generated from field: optional string trigger = 5;
+   */
+  trigger?: string;
+
+  /**
+   * @generated from field: repeated string fields = 6;
+   */
+  fields?: string[];
+
+  /**
+   * @generated from field: optional uint32 window_ms = 7;
+   */
+  windowMs?: number;
+
+  /**
+   * @generated from field: optional uint32 max_count = 8;
+   */
+  maxCount?: number;
+};
+
+/**
+ * Describes the message chrona.author.v1.ObservationPoint.
+ * Use `create(ObservationPointSchema)` to create a new message.
+ */
+export const ObservationPointSchema: GenMessage<ObservationPoint, {jsonType: ObservationPointJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 4);
+
+/**
+ * @generated from message chrona.author.v1.PlanRequest
+ */
+export type PlanRequest = Message<"chrona.author.v1.PlanRequest"> & {
+  /**
+   * @generated from field: optional string title = 1;
+   */
+  title?: string | undefined;
+
+  /**
+   * @generated from field: optional string content = 2;
+   */
+  content?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.PlanRequest
+ */
+export type PlanRequestJson = {
+  /**
+   * @generated from field: optional string title = 1;
+   */
+  title?: string;
+
+  /**
+   * @generated from field: optional string content = 2;
+   */
+  content?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.PlanRequest.
+ * Use `create(PlanRequestSchema)` to create a new message.
+ */
+export const PlanRequestSchema: GenMessage<PlanRequest, {jsonType: PlanRequestJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 5);
+
+/**
+ * @generated from message chrona.author.v1.ReviseRequest
+ */
+export type ReviseRequest = Message<"chrona.author.v1.ReviseRequest"> & {
+  /**
+   * @generated from field: optional string id = 1;
+   */
+  id?: string | undefined;
+
+  /**
+   * The exact proposal version being revised. Author assigns the next version.
+   *
+   * @generated from field: optional uint32 version = 2;
+   */
+  version?: number | undefined;
+
+  /**
+   * @generated from field: optional string title = 3;
+   */
+  title?: string | undefined;
+
+  /**
+   * @generated from field: optional string content = 4;
+   */
+  content?: string | undefined;
+
+  /**
+   * @generated from field: optional string changes = 5;
+   */
+  changes?: string | undefined;
+
+  /**
+   * @generated from field: optional string feedback = 6;
+   */
+  feedback?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.ReviseRequest
+ */
+export type ReviseRequestJson = {
+  /**
+   * @generated from field: optional string id = 1;
+   */
+  id?: string;
+
+  /**
+   * The exact proposal version being revised. Author assigns the next version.
+   *
+   * @generated from field: optional uint32 version = 2;
+   */
+  version?: number;
+
+  /**
+   * @generated from field: optional string title = 3;
+   */
+  title?: string;
+
+  /**
+   * @generated from field: optional string content = 4;
+   */
+  content?: string;
+
+  /**
+   * @generated from field: optional string changes = 5;
+   */
+  changes?: string;
+
+  /**
+   * @generated from field: optional string feedback = 6;
+   */
+  feedback?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.ReviseRequest.
+ * Use `create(ReviseRequestSchema)` to create a new message.
+ */
+export const ReviseRequestSchema: GenMessage<ReviseRequest, {jsonType: ReviseRequestJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 6);
+
+/**
+ * @generated from message chrona.author.v1.ProposalRequest
+ */
+export type ProposalRequest = Message<"chrona.author.v1.ProposalRequest"> & {
+  /**
+   * @generated from field: optional string id = 1;
+   */
+  id?: string | undefined;
+
+  /**
+   * @generated from field: optional uint32 version = 2;
+   */
+  version?: number | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.ProposalRequest
+ */
+export type ProposalRequestJson = {
+  /**
+   * @generated from field: optional string id = 1;
+   */
+  id?: string;
+
+  /**
+   * @generated from field: optional uint32 version = 2;
+   */
+  version?: number;
+};
+
+/**
+ * Describes the message chrona.author.v1.ProposalRequest.
+ * Use `create(ProposalRequestSchema)` to create a new message.
+ */
+export const ProposalRequestSchema: GenMessage<ProposalRequest, {jsonType: ProposalRequestJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 7);
+
+/**
+ * @generated from message chrona.author.v1.ProposalResponse
+ */
+export type ProposalResponse = Message<"chrona.author.v1.ProposalResponse"> & {
+  /**
+   * @generated from field: optional string id = 1;
+   */
+  id?: string | undefined;
+
+  /**
+   * @generated from field: optional uint32 version = 2;
+   */
+  version?: number | undefined;
+
+  /**
+   * @generated from field: optional string title = 3;
+   */
+  title?: string | undefined;
+
+  /**
+   * @generated from field: optional string content = 4;
+   */
+  content?: string | undefined;
+
+  /**
+   * @generated from field: optional string changes = 5;
+   */
+  changes?: string | undefined;
+
+  /**
+   * @generated from field: optional string feedback = 6;
+   */
+  feedback?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.ProposalResponse
+ */
+export type ProposalResponseJson = {
+  /**
+   * @generated from field: optional string id = 1;
+   */
+  id?: string;
+
+  /**
+   * @generated from field: optional uint32 version = 2;
+   */
+  version?: number;
+
+  /**
+   * @generated from field: optional string title = 3;
+   */
+  title?: string;
+
+  /**
+   * @generated from field: optional string content = 4;
+   */
+  content?: string;
+
+  /**
+   * @generated from field: optional string changes = 5;
+   */
+  changes?: string;
+
+  /**
+   * @generated from field: optional string feedback = 6;
+   */
+  feedback?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.ProposalResponse.
+ * Use `create(ProposalResponseSchema)` to create a new message.
+ */
+export const ProposalResponseSchema: GenMessage<ProposalResponse, {jsonType: ProposalResponseJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 8);
+
+/**
+ * @generated from message chrona.author.v1.ReviewRequest
+ */
+export type ReviewRequest = Message<"chrona.author.v1.ReviewRequest"> & {
+  /**
+   * Conversation run IDs supplied by Chat, including its active run.
+   *
+   * @generated from field: repeated string runs = 1;
+   */
+  runs: string[];
+
+  /**
+   * Omit to read the most recently saved proposal in these runs.
+   *
+   * @generated from field: optional string proposal_id = 2;
+   */
+  proposalId?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.ReviewRequest
+ */
+export type ReviewRequestJson = {
+  /**
+   * Conversation run IDs supplied by Chat, including its active run.
+   *
+   * @generated from field: repeated string runs = 1;
+   */
+  runs?: string[];
+
+  /**
+   * Omit to read the most recently saved proposal in these runs.
+   *
+   * @generated from field: optional string proposal_id = 2;
+   */
+  proposalId?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.ReviewRequest.
+ * Use `create(ReviewRequestSchema)` to create a new message.
+ */
+export const ReviewRequestSchema: GenMessage<ReviewRequest, {jsonType: ReviewRequestJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 9);
+
+/**
+ * @generated from message chrona.author.v1.ReviewResponse
+ */
+export type ReviewResponse = Message<"chrona.author.v1.ReviewResponse"> & {
+  /**
+   * @generated from field: optional string id = 1;
+   */
+  id?: string | undefined;
+
+  /**
+   * @generated from field: optional uint32 version = 2;
+   */
+  version?: number | undefined;
+
+  /**
+   * @generated from field: optional string title = 3;
+   */
+  title?: string | undefined;
+
+  /**
+   * @generated from field: optional string content = 4;
+   */
+  content?: string | undefined;
+
+  /**
+   * @generated from field: optional string changes = 5;
+   */
+  changes?: string | undefined;
+
+  /**
+   * @generated from field: optional string feedback = 6;
+   */
+  feedback?: string | undefined;
+
+  /**
+   * @generated from field: repeated chrona.author.v1.Summary items = 7;
+   */
+  items: Summary[];
+};
+
+/**
+ * @generated from message chrona.author.v1.ReviewResponse
+ */
+export type ReviewResponseJson = {
+  /**
+   * @generated from field: optional string id = 1;
+   */
+  id?: string;
+
+  /**
+   * @generated from field: optional uint32 version = 2;
+   */
+  version?: number;
+
+  /**
+   * @generated from field: optional string title = 3;
+   */
+  title?: string;
+
+  /**
+   * @generated from field: optional string content = 4;
+   */
+  content?: string;
+
+  /**
+   * @generated from field: optional string changes = 5;
+   */
+  changes?: string;
+
+  /**
+   * @generated from field: optional string feedback = 6;
+   */
+  feedback?: string;
+
+  /**
+   * @generated from field: repeated chrona.author.v1.Summary items = 7;
+   */
+  items?: SummaryJson[];
+};
+
+/**
+ * Describes the message chrona.author.v1.ReviewResponse.
+ * Use `create(ReviewResponseSchema)` to create a new message.
+ */
+export const ReviewResponseSchema: GenMessage<ReviewResponse, {jsonType: ReviewResponseJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 10);
+
+/**
+ * @generated from message chrona.author.v1.Summary
+ */
+export type Summary = Message<"chrona.author.v1.Summary"> & {
+  /**
+   * @generated from field: optional string id = 1;
+   */
+  id?: string | undefined;
+
+  /**
+   * @generated from field: optional uint32 version = 2;
+   */
+  version?: number | undefined;
+
+  /**
+   * @generated from field: optional string title = 3;
+   */
+  title?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.Summary
+ */
+export type SummaryJson = {
+  /**
+   * @generated from field: optional string id = 1;
+   */
+  id?: string;
+
+  /**
+   * @generated from field: optional uint32 version = 2;
+   */
+  version?: number;
+
+  /**
+   * @generated from field: optional string title = 3;
+   */
+  title?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.Summary.
+ * Use `create(SummarySchema)` to create a new message.
+ */
+export const SummarySchema: GenMessage<Summary, {jsonType: SummaryJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 11);
+
+/**
+ * @generated from message chrona.author.v1.Project
+ */
+export type Project = Message<"chrona.author.v1.Project"> & {
+  /**
+   * @generated from field: optional string name = 1;
+   */
+  name?: string | undefined;
+
+  /**
+   * @generated from field: optional string path = 2;
+   */
+  path?: string | undefined;
+
+  /**
+   * @generated from field: optional string release = 3;
+   */
+  release?: string | undefined;
+
+  /**
+   * @generated from field: optional string material_digest = 4;
+   */
+  materialDigest?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.Project
+ */
+export type ProjectJson = {
+  /**
+   * @generated from field: optional string name = 1;
+   */
+  name?: string;
+
+  /**
+   * @generated from field: optional string path = 2;
+   */
+  path?: string;
+
+  /**
+   * @generated from field: optional string release = 3;
+   */
+  release?: string;
+
+  /**
+   * @generated from field: optional string material_digest = 4;
+   */
+  materialDigest?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.Project.
+ * Use `create(ProjectSchema)` to create a new message.
+ */
+export const ProjectSchema: GenMessage<Project, {jsonType: ProjectJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 12);
+
+/**
+ * @generated from message chrona.author.v1.ProposalsRequest
+ */
+export type ProposalsRequest = Message<"chrona.author.v1.ProposalsRequest"> & {
+};
+
+/**
+ * @generated from message chrona.author.v1.ProposalsRequest
+ */
+export type ProposalsRequestJson = Record<string, never>;
+
+/**
+ * Describes the message chrona.author.v1.ProposalsRequest.
+ * Use `create(ProposalsRequestSchema)` to create a new message.
+ */
+export const ProposalsRequestSchema: GenMessage<ProposalsRequest, {jsonType: ProposalsRequestJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 13);
+
+/**
+ * @generated from message chrona.author.v1.ProposalsResponse
+ */
+export type ProposalsResponse = Message<"chrona.author.v1.ProposalsResponse"> & {
+  /**
+   * @generated from field: repeated chrona.author.v1.Summary items = 1;
+   */
+  items: Summary[];
+
+  /**
+   * @generated from field: repeated chrona.author.v1.Project projects = 2;
+   */
+  projects: Project[];
+};
+
+/**
+ * @generated from message chrona.author.v1.ProposalsResponse
+ */
+export type ProposalsResponseJson = {
+  /**
+   * @generated from field: repeated chrona.author.v1.Summary items = 1;
+   */
+  items?: SummaryJson[];
+
+  /**
+   * @generated from field: repeated chrona.author.v1.Project projects = 2;
+   */
+  projects?: ProjectJson[];
+};
+
+/**
+ * Describes the message chrona.author.v1.ProposalsResponse.
+ * Use `create(ProposalsResponseSchema)` to create a new message.
+ */
+export const ProposalsResponseSchema: GenMessage<ProposalsResponse, {jsonType: ProposalsResponseJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 14);
+
+/**
+ * @generated from message chrona.author.v1.PlanResponse
+ */
+export type PlanResponse = Message<"chrona.author.v1.PlanResponse"> & {
+  /**
+   * @generated from field: optional string id = 1;
+   */
+  id?: string | undefined;
+
+  /**
+   * @generated from field: optional uint32 version = 2;
+   */
+  version?: number | undefined;
+
+  /**
+   * @generated from field: optional string next = 3;
+   */
+  next?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.PlanResponse
+ */
+export type PlanResponseJson = {
+  /**
+   * @generated from field: optional string id = 1;
+   */
+  id?: string;
+
+  /**
+   * @generated from field: optional uint32 version = 2;
+   */
+  version?: number;
+
+  /**
+   * @generated from field: optional string next = 3;
+   */
+  next?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.PlanResponse.
+ * Use `create(PlanResponseSchema)` to create a new message.
+ */
+export const PlanResponseSchema: GenMessage<PlanResponse, {jsonType: PlanResponseJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 15);
+
+/**
+ * @generated from message chrona.author.v1.ReviseResponse
+ */
+export type ReviseResponse = Message<"chrona.author.v1.ReviseResponse"> & {
+  /**
+   * @generated from field: optional string id = 1;
+   */
+  id?: string | undefined;
+
+  /**
+   * @generated from field: optional uint32 version = 2;
+   */
+  version?: number | undefined;
+
+  /**
+   * @generated from field: optional string next = 3;
+   */
+  next?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.ReviseResponse
+ */
+export type ReviseResponseJson = {
+  /**
+   * @generated from field: optional string id = 1;
+   */
+  id?: string;
+
+  /**
+   * @generated from field: optional uint32 version = 2;
+   */
+  version?: number;
+
+  /**
+   * @generated from field: optional string next = 3;
+   */
+  next?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.ReviseResponse.
+ * Use `create(ReviseResponseSchema)` to create a new message.
+ */
+export const ReviseResponseSchema: GenMessage<ReviseResponse, {jsonType: ReviseResponseJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 16);
+
+/**
+ * @generated from message chrona.author.v1.TemplateRequest
+ */
+export type TemplateRequest = Message<"chrona.author.v1.TemplateRequest"> & {
+  /**
+   * @generated from field: optional string name = 1;
+   */
+  name?: string | undefined;
+
+  /**
+   * @generated from field: optional string description = 2;
+   */
+  description?: string | undefined;
+
+  /**
+   * Defaults to tool. Choose page for a Web checklist.
+   *
+   * @generated from field: optional string variant = 3;
+   */
+  variant?: string | undefined;
+
+  /**
+   * New absolute project directory. Omit to receive file contents inline.
+   *
+   * @generated from field: optional string to = 4;
+   */
+  to?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.TemplateRequest
+ */
+export type TemplateRequestJson = {
+  /**
+   * @generated from field: optional string name = 1;
+   */
+  name?: string;
+
+  /**
+   * @generated from field: optional string description = 2;
+   */
+  description?: string;
+
+  /**
+   * Defaults to tool. Choose page for a Web checklist.
+   *
+   * @generated from field: optional string variant = 3;
+   */
+  variant?: string;
+
+  /**
+   * New absolute project directory. Omit to receive file contents inline.
+   *
+   * @generated from field: optional string to = 4;
+   */
+  to?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.TemplateRequest.
+ * Use `create(TemplateRequestSchema)` to create a new message.
+ */
+export const TemplateRequestSchema: GenMessage<TemplateRequest, {jsonType: TemplateRequestJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 17);
+
+/**
+ * @generated from message chrona.author.v1.TemplateResponse
+ */
+export type TemplateResponse = Message<"chrona.author.v1.TemplateResponse"> & {
+  /**
+   * @generated from field: optional string kind = 1;
+   */
+  kind?: string | undefined;
+
+  /**
+   * @generated from field: optional string name = 2;
+   */
+  name?: string | undefined;
+
+  /**
+   * @generated from field: optional string path = 3;
+   */
+  path?: string | undefined;
+
+  /**
+   * @generated from field: repeated chrona.author.v1.TemplateFile files = 4;
+   */
+  files: TemplateFile[];
+
+  /**
+   * @generated from field: repeated string next = 5;
+   */
+  next: string[];
+};
+
+/**
+ * @generated from message chrona.author.v1.TemplateResponse
+ */
+export type TemplateResponseJson = {
+  /**
+   * @generated from field: optional string kind = 1;
+   */
+  kind?: string;
+
+  /**
+   * @generated from field: optional string name = 2;
+   */
+  name?: string;
+
+  /**
+   * @generated from field: optional string path = 3;
+   */
+  path?: string;
+
+  /**
+   * @generated from field: repeated chrona.author.v1.TemplateFile files = 4;
+   */
+  files?: TemplateFileJson[];
+
+  /**
+   * @generated from field: repeated string next = 5;
+   */
+  next?: string[];
+};
+
+/**
+ * Describes the message chrona.author.v1.TemplateResponse.
+ * Use `create(TemplateResponseSchema)` to create a new message.
+ */
+export const TemplateResponseSchema: GenMessage<TemplateResponse, {jsonType: TemplateResponseJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 18);
+
+/**
+ * @generated from message chrona.author.v1.TemplateFile
+ */
+export type TemplateFile = Message<"chrona.author.v1.TemplateFile"> & {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string | undefined;
+
+  /**
+   * Omitted when the project was written to disk.
+   *
+   * @generated from field: optional string content = 2;
+   */
+  content?: string | undefined;
+
+  /**
+   * Only binary files use base64. Omitted for UTF-8 text.
+   *
+   * @generated from field: optional string encoding = 3;
+   */
+  encoding?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.TemplateFile
+ */
+export type TemplateFileJson = {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string;
+
+  /**
+   * Omitted when the project was written to disk.
+   *
+   * @generated from field: optional string content = 2;
+   */
+  content?: string;
+
+  /**
+   * Only binary files use base64. Omitted for UTF-8 text.
+   *
+   * @generated from field: optional string encoding = 3;
+   */
+  encoding?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.TemplateFile.
+ * Use `create(TemplateFileSchema)` to create a new message.
+ */
+export const TemplateFileSchema: GenMessage<TemplateFile, {jsonType: TemplateFileJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 19);
+
+/**
+ * @generated from message chrona.author.v1.WriteRequest
+ */
+export type WriteRequest = Message<"chrona.author.v1.WriteRequest"> & {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string | undefined;
+
+  /**
+   * Complete UTF-8 file contents. An empty string clears the file.
+   *
+   * @generated from field: optional string content = 2;
+   */
+  content?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.WriteRequest
+ */
+export type WriteRequestJson = {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string;
+
+  /**
+   * Complete UTF-8 file contents. An empty string clears the file.
+   *
+   * @generated from field: optional string content = 2;
+   */
+  content?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.WriteRequest.
+ * Use `create(WriteRequestSchema)` to create a new message.
+ */
+export const WriteRequestSchema: GenMessage<WriteRequest, {jsonType: WriteRequestJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 20);
+
+/**
+ * @generated from message chrona.author.v1.WriteResponse
+ */
+export type WriteResponse = Message<"chrona.author.v1.WriteResponse"> & {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string | undefined;
+
+  /**
+   * @generated from field: optional double size = 2;
+   */
+  size?: number | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.WriteResponse
+ */
+export type WriteResponseJson = {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string;
+
+  /**
+   * @generated from field: optional double size = 2;
+   */
+  size?: number | "NaN" | "Infinity" | "-Infinity";
+};
+
+/**
+ * Describes the message chrona.author.v1.WriteResponse.
+ * Use `create(WriteResponseSchema)` to create a new message.
+ */
+export const WriteResponseSchema: GenMessage<WriteResponse, {jsonType: WriteResponseJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 21);
+
+/**
+ * @generated from message chrona.author.v1.ReadRequest
+ */
+export type ReadRequest = Message<"chrona.author.v1.ReadRequest"> & {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string | undefined;
+
+  /**
+   * Zero-based UTF-16 code unit offset. Defaults to zero.
+   *
+   * @generated from field: optional double offset = 2;
+   */
+  offset?: number | undefined;
+
+  /**
+   * Requested UTF-16 code units. Follow nextOffset if the output budget shortens the page.
+   *
+   * @generated from field: optional double limit = 3;
+   */
+  limit?: number | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.ReadRequest
+ */
+export type ReadRequestJson = {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string;
+
+  /**
+   * Zero-based UTF-16 code unit offset. Defaults to zero.
+   *
+   * @generated from field: optional double offset = 2;
+   */
+  offset?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * Requested UTF-16 code units. Follow nextOffset if the output budget shortens the page.
+   *
+   * @generated from field: optional double limit = 3;
+   */
+  limit?: number | "NaN" | "Infinity" | "-Infinity";
+};
+
+/**
+ * Describes the message chrona.author.v1.ReadRequest.
+ * Use `create(ReadRequestSchema)` to create a new message.
+ */
+export const ReadRequestSchema: GenMessage<ReadRequest, {jsonType: ReadRequestJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 22);
+
+/**
+ * @generated from message chrona.author.v1.ReadResponse
+ */
+export type ReadResponse = Message<"chrona.author.v1.ReadResponse"> & {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string | undefined;
+
+  /**
+   * @generated from field: optional double size = 2;
+   */
+  size?: number | undefined;
+
+  /**
+   * @generated from field: optional double offset = 3;
+   */
+  offset?: number | undefined;
+
+  /**
+   * @generated from field: optional double next_offset = 4;
+   */
+  nextOffset?: number | undefined;
+
+  /**
+   * @generated from field: optional bool eof = 5;
+   */
+  eof?: boolean | undefined;
+
+  /**
+   * @generated from field: optional string content = 6;
+   */
+  content?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.ReadResponse
+ */
+export type ReadResponseJson = {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string;
+
+  /**
+   * @generated from field: optional double size = 2;
+   */
+  size?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional double offset = 3;
+   */
+  offset?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional double next_offset = 4;
+   */
+  nextOffset?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional bool eof = 5;
+   */
+  eof?: boolean;
+
+  /**
+   * @generated from field: optional string content = 6;
+   */
+  content?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.ReadResponse.
+ * Use `create(ReadResponseSchema)` to create a new message.
+ */
+export const ReadResponseSchema: GenMessage<ReadResponse, {jsonType: ReadResponseJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 23);
+
+/**
+ * @generated from message chrona.author.v1.ListRequest
+ */
+export type ListRequest = Message<"chrona.author.v1.ListRequest"> & {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string | undefined;
+
+  /**
+   * @generated from field: optional double offset = 2;
+   */
+  offset?: number | undefined;
+
+  /**
+   * @generated from field: optional double limit = 3;
+   */
+  limit?: number | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.ListRequest
+ */
+export type ListRequestJson = {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string;
+
+  /**
+   * @generated from field: optional double offset = 2;
+   */
+  offset?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional double limit = 3;
+   */
+  limit?: number | "NaN" | "Infinity" | "-Infinity";
+};
+
+/**
+ * Describes the message chrona.author.v1.ListRequest.
+ * Use `create(ListRequestSchema)` to create a new message.
+ */
+export const ListRequestSchema: GenMessage<ListRequest, {jsonType: ListRequestJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 24);
+
+/**
+ * @generated from message chrona.author.v1.ListResponse
+ */
+export type ListResponse = Message<"chrona.author.v1.ListResponse"> & {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string | undefined;
+
+  /**
+   * @generated from field: optional double offset = 2;
+   */
+  offset?: number | undefined;
+
+  /**
+   * @generated from field: optional double total = 3;
+   */
+  total?: number | undefined;
+
+  /**
+   * @generated from field: optional double next_offset = 4;
+   */
+  nextOffset?: number | undefined;
+
+  /**
+   * @generated from field: repeated chrona.author.v1.Entry entries = 5;
+   */
+  entries: Entry[];
+};
+
+/**
+ * @generated from message chrona.author.v1.ListResponse
+ */
+export type ListResponseJson = {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string;
+
+  /**
+   * @generated from field: optional double offset = 2;
+   */
+  offset?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional double total = 3;
+   */
+  total?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional double next_offset = 4;
+   */
+  nextOffset?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: repeated chrona.author.v1.Entry entries = 5;
+   */
+  entries?: EntryJson[];
+};
+
+/**
+ * Describes the message chrona.author.v1.ListResponse.
+ * Use `create(ListResponseSchema)` to create a new message.
+ */
+export const ListResponseSchema: GenMessage<ListResponse, {jsonType: ListResponseJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 25);
+
+/**
+ * @generated from message chrona.author.v1.Entry
+ */
+export type Entry = Message<"chrona.author.v1.Entry"> & {
+  /**
+   * @generated from field: optional string name = 1;
+   */
+  name?: string | undefined;
+
+  /**
+   * @generated from field: optional string kind = 2;
+   */
+  kind?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.Entry
+ */
+export type EntryJson = {
+  /**
+   * @generated from field: optional string name = 1;
+   */
+  name?: string;
+
+  /**
+   * @generated from field: optional string kind = 2;
+   */
+  kind?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.Entry.
+ * Use `create(EntrySchema)` to create a new message.
+ */
+export const EntrySchema: GenMessage<Entry, {jsonType: EntryJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 26);
+
+/**
+ * @generated from message chrona.author.v1.Artifact
+ */
+export type Artifact = Message<"chrona.author.v1.Artifact"> & {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string | undefined;
+
+  /**
+   * Expected executable mode. Defaults to false.
+   *
+   * @generated from field: optional bool executable = 2;
+   */
+  executable?: boolean | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.Artifact
+ */
+export type ArtifactJson = {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string;
+
+  /**
+   * Expected executable mode. Defaults to false.
+   *
+   * @generated from field: optional bool executable = 2;
+   */
+  executable?: boolean;
+};
+
+/**
+ * Describes the message chrona.author.v1.Artifact.
+ * Use `create(ArtifactSchema)` to create a new message.
+ */
+export const ArtifactSchema: GenMessage<Artifact, {jsonType: ArtifactJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 27);
+
+/**
+ * @generated from message chrona.author.v1.BuildInfo
+ */
+export type BuildInfo = Message<"chrona.author.v1.BuildInfo"> & {
+  /**
+   * Build provenance in execution order. Author does not execute these commands during import.
+   *
+   * @generated from field: repeated string commands = 1;
+   */
+  commands: string[];
+
+  /**
+   * @generated from field: optional string toolchain = 2;
+   */
+  toolchain?: string | undefined;
+
+  /**
+   * @generated from field: optional string target = 3;
+   */
+  target?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.BuildInfo
+ */
+export type BuildInfoJson = {
+  /**
+   * Build provenance in execution order. Author does not execute these commands during import.
+   *
+   * @generated from field: repeated string commands = 1;
+   */
+  commands?: string[];
+
+  /**
+   * @generated from field: optional string toolchain = 2;
+   */
+  toolchain?: string;
+
+  /**
+   * @generated from field: optional string target = 3;
+   */
+  target?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.BuildInfo.
+ * Use `create(BuildInfoSchema)` to create a new message.
+ */
+export const BuildInfoSchema: GenMessage<BuildInfo, {jsonType: BuildInfoJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 28);
+
+/**
+ * @generated from message chrona.author.v1.Material
+ */
+export type Material = Message<"chrona.author.v1.Material"> & {
+  /**
+   * @generated from field: optional string from = 1;
+   */
+  from?: string | undefined;
+
+  /**
+   * @generated from field: repeated string source = 2;
+   */
+  source: string[];
+
+  /**
+   * @generated from field: repeated chrona.author.v1.Artifact artifacts = 3;
+   */
+  artifacts: Artifact[];
+
+  /**
+   * @generated from field: chrona.author.v1.BuildInfo build = 4;
+   */
+  build?: BuildInfo | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.Material
+ */
+export type MaterialJson = {
+  /**
+   * @generated from field: optional string from = 1;
+   */
+  from?: string;
+
+  /**
+   * @generated from field: repeated string source = 2;
+   */
+  source?: string[];
+
+  /**
+   * @generated from field: repeated chrona.author.v1.Artifact artifacts = 3;
+   */
+  artifacts?: ArtifactJson[];
+
+  /**
+   * @generated from field: chrona.author.v1.BuildInfo build = 4;
+   */
+  build?: BuildInfoJson;
+};
+
+/**
+ * Describes the message chrona.author.v1.Material.
+ * Use `create(MaterialSchema)` to create a new message.
+ */
+export const MaterialSchema: GenMessage<Material, {jsonType: MaterialJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 29);
+
+/**
+ * @generated from message chrona.author.v1.ProjectSelection
+ */
+export type ProjectSelection = Message<"chrona.author.v1.ProjectSelection"> & {
+  /**
+   * @generated from field: optional string from = 1;
+   */
+  from?: string | undefined;
+
+  /**
+   * Development files relative to from, separate from the runtime selection.
+   *
+   * @generated from field: repeated string files = 2;
+   */
+  files: string[];
+};
+
+/**
+ * @generated from message chrona.author.v1.ProjectSelection
+ */
+export type ProjectSelectionJson = {
+  /**
+   * @generated from field: optional string from = 1;
+   */
+  from?: string;
+
+  /**
+   * Development files relative to from, separate from the runtime selection.
+   *
+   * @generated from field: repeated string files = 2;
+   */
+  files?: string[];
+};
+
+/**
+ * Describes the message chrona.author.v1.ProjectSelection.
+ * Use `create(ProjectSelectionSchema)` to create a new message.
+ */
+export const ProjectSelectionSchema: GenMessage<ProjectSelection, {jsonType: ProjectSelectionJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 30);
+
+/**
+ * @generated from message chrona.author.v1.ImportRequest
+ */
+export type ImportRequest = Message<"chrona.author.v1.ImportRequest"> & {
+  /**
+   * @generated from field: chrona.author.v1.ImportSelection input = 1;
+   */
+  input?: ImportSelection | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.ImportRequest
+ */
+export type ImportRequestJson = {
+  /**
+   * @generated from field: chrona.author.v1.ImportSelection input = 1;
+   */
+  input?: ImportSelectionJson;
+};
+
+/**
+ * Describes the message chrona.author.v1.ImportRequest.
+ * Use `create(ImportRequestSchema)` to create a new message.
+ */
+export const ImportRequestSchema: GenMessage<ImportRequest, {jsonType: ImportRequestJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 31);
+
+/**
+ * @generated from message chrona.author.v1.ImportSelection
+ */
+export type ImportSelection = Message<"chrona.author.v1.ImportSelection"> & {
+  /**
+   * @generated from field: optional string from = 1;
+   */
+  from?: string | undefined;
+
+  /**
+   * @generated from field: repeated string source = 2;
+   */
+  source: string[];
+
+  /**
+   * @generated from field: repeated chrona.author.v1.Artifact artifacts = 3;
+   */
+  artifacts: Artifact[];
+
+  /**
+   * @generated from field: chrona.author.v1.BuildInfo build = 4;
+   */
+  build?: BuildInfo | undefined;
+
+  /**
+   * @generated from field: optional string to = 5;
+   */
+  to?: string | undefined;
+
+  /**
+   * @generated from field: optional bool overwrite = 6;
+   */
+  overwrite?: boolean | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.ImportSelection
+ */
+export type ImportSelectionJson = {
+  /**
+   * @generated from field: optional string from = 1;
+   */
+  from?: string;
+
+  /**
+   * @generated from field: repeated string source = 2;
+   */
+  source?: string[];
+
+  /**
+   * @generated from field: repeated chrona.author.v1.Artifact artifacts = 3;
+   */
+  artifacts?: ArtifactJson[];
+
+  /**
+   * @generated from field: chrona.author.v1.BuildInfo build = 4;
+   */
+  build?: BuildInfoJson;
+
+  /**
+   * @generated from field: optional string to = 5;
+   */
+  to?: string;
+
+  /**
+   * @generated from field: optional bool overwrite = 6;
+   */
+  overwrite?: boolean;
+};
+
+/**
+ * Describes the message chrona.author.v1.ImportSelection.
+ * Use `create(ImportSelectionSchema)` to create a new message.
+ */
+export const ImportSelectionSchema: GenMessage<ImportSelection, {jsonType: ImportSelectionJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 32);
+
+/**
+ * @generated from message chrona.author.v1.ExportRequest
+ */
+export type ExportRequest = Message<"chrona.author.v1.ExportRequest"> & {
+  /**
+   * @generated from field: chrona.author.v1.ExportSelection input = 1;
+   */
+  input?: ExportSelection | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.ExportRequest
+ */
+export type ExportRequestJson = {
+  /**
+   * @generated from field: chrona.author.v1.ExportSelection input = 1;
+   */
+  input?: ExportSelectionJson;
+};
+
+/**
+ * Describes the message chrona.author.v1.ExportRequest.
+ * Use `create(ExportRequestSchema)` to create a new message.
+ */
+export const ExportRequestSchema: GenMessage<ExportRequest, {jsonType: ExportRequestJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 33);
+
+/**
+ * @generated from message chrona.author.v1.ExportSelection
+ */
+export type ExportSelection = Message<"chrona.author.v1.ExportSelection"> & {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string | undefined;
+
+  /**
+   * @generated from field: optional string to = 2;
+   */
+  to?: string | undefined;
+
+  /**
+   * @generated from field: optional bool overwrite = 3;
+   */
+  overwrite?: boolean | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.ExportSelection
+ */
+export type ExportSelectionJson = {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string;
+
+  /**
+   * @generated from field: optional string to = 2;
+   */
+  to?: string;
+
+  /**
+   * @generated from field: optional bool overwrite = 3;
+   */
+  overwrite?: boolean;
+};
+
+/**
+ * Describes the message chrona.author.v1.ExportSelection.
+ * Use `create(ExportSelectionSchema)` to create a new message.
+ */
+export const ExportSelectionSchema: GenMessage<ExportSelection, {jsonType: ExportSelectionJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 34);
+
+/**
+ * @generated from message chrona.author.v1.ImportResponse
+ */
+export type ImportResponse = Message<"chrona.author.v1.ImportResponse"> & {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string | undefined;
+
+  /**
+   * @generated from field: optional string record = 2;
+   */
+  record?: string | undefined;
+
+  /**
+   * @generated from field: optional double files = 3;
+   */
+  files?: number | undefined;
+
+  /**
+   * @generated from field: optional double bytes = 4;
+   */
+  bytes?: number | undefined;
+
+  /**
+   * @generated from field: optional string material_digest = 5;
+   */
+  materialDigest?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.ImportResponse
+ */
+export type ImportResponseJson = {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string;
+
+  /**
+   * @generated from field: optional string record = 2;
+   */
+  record?: string;
+
+  /**
+   * @generated from field: optional double files = 3;
+   */
+  files?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional double bytes = 4;
+   */
+  bytes?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional string material_digest = 5;
+   */
+  materialDigest?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.ImportResponse.
+ * Use `create(ImportResponseSchema)` to create a new message.
+ */
+export const ImportResponseSchema: GenMessage<ImportResponse, {jsonType: ImportResponseJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 35);
+
+/**
+ * @generated from message chrona.author.v1.ExportResponse
+ */
+export type ExportResponse = Message<"chrona.author.v1.ExportResponse"> & {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string | undefined;
+
+  /**
+   * @generated from field: optional string to = 2;
+   */
+  to?: string | undefined;
+
+  /**
+   * @generated from field: optional double files = 3;
+   */
+  files?: number | undefined;
+
+  /**
+   * @generated from field: optional double bytes = 4;
+   */
+  bytes?: number | undefined;
+
+  /**
+   * @generated from field: optional string material_digest = 5;
+   */
+  materialDigest?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.ExportResponse
+ */
+export type ExportResponseJson = {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string;
+
+  /**
+   * @generated from field: optional string to = 2;
+   */
+  to?: string;
+
+  /**
+   * @generated from field: optional double files = 3;
+   */
+  files?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional double bytes = 4;
+   */
+  bytes?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional string material_digest = 5;
+   */
+  materialDigest?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.ExportResponse.
+ * Use `create(ExportResponseSchema)` to create a new message.
+ */
+export const ExportResponseSchema: GenMessage<ExportResponse, {jsonType: ExportResponseJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 36);
+
+/**
+ * @generated from message chrona.author.v1.PackageSource
+ */
+export type PackageSource = Message<"chrona.author.v1.PackageSource"> & {
+  /**
+   * @generated from field: optional string package = 1;
+   */
+  package?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.PackageSource
+ */
+export type PackageSourceJson = {
+  /**
+   * @generated from field: optional string package = 1;
+   */
+  package?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.PackageSource.
+ * Use `create(PackageSourceSchema)` to create a new message.
+ */
+export const PackageSourceSchema: GenMessage<PackageSource, {jsonType: PackageSourceJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 37);
+
+/**
+ * @generated from message chrona.author.v1.ModuleConfig
+ */
+export type ModuleConfig = Message<"chrona.author.v1.ModuleConfig"> & {
+  /**
+   * @generated from field: chrona.author.v1.PackageSource source = 1;
+   */
+  source?: PackageSource | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.ModuleConfig
+ */
+export type ModuleConfigJson = {
+  /**
+   * @generated from field: chrona.author.v1.PackageSource source = 1;
+   */
+  source?: PackageSourceJson;
+};
+
+/**
+ * Describes the message chrona.author.v1.ModuleConfig.
+ * Use `create(ModuleConfigSchema)` to create a new message.
+ */
+export const ModuleConfigSchema: GenMessage<ModuleConfig, {jsonType: ModuleConfigJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 38);
+
+/**
+ * @generated from message chrona.author.v1.DeliverRequest
+ */
+export type DeliverRequest = Message<"chrona.author.v1.DeliverRequest"> & {
+  /**
+   * @generated from field: optional string name = 1;
+   */
+  name?: string | undefined;
+
+  /**
+   * @generated from field: chrona.author.v1.Material material = 2;
+   */
+  material?: Material | undefined;
+
+  /**
+   * SHA-256 of the exact snapshot returned by validate.
+   *
+   * @generated from field: optional string material_digest = 3;
+   */
+  materialDigest?: string | undefined;
+
+  /**
+   * New packages/<name> directory for the reviewed release.
+   *
+   * @generated from field: optional string to = 4;
+   */
+  to?: string | undefined;
+
+  /**
+   * @generated from field: chrona.author.v1.ProjectSelection project = 5;
+   */
+  project?: ProjectSelection | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.DeliverRequest
+ */
+export type DeliverRequestJson = {
+  /**
+   * @generated from field: optional string name = 1;
+   */
+  name?: string;
+
+  /**
+   * @generated from field: chrona.author.v1.Material material = 2;
+   */
+  material?: MaterialJson;
+
+  /**
+   * SHA-256 of the exact snapshot returned by validate.
+   *
+   * @generated from field: optional string material_digest = 3;
+   */
+  materialDigest?: string;
+
+  /**
+   * New packages/<name> directory for the reviewed release.
+   *
+   * @generated from field: optional string to = 4;
+   */
+  to?: string;
+
+  /**
+   * @generated from field: chrona.author.v1.ProjectSelection project = 5;
+   */
+  project?: ProjectSelectionJson;
+};
+
+/**
+ * Describes the message chrona.author.v1.DeliverRequest.
+ * Use `create(DeliverRequestSchema)` to create a new message.
+ */
+export const DeliverRequestSchema: GenMessage<DeliverRequest, {jsonType: DeliverRequestJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 39);
+
+/**
+ * @generated from message chrona.author.v1.DeliverResponse
+ */
+export type DeliverResponse = Message<"chrona.author.v1.DeliverResponse"> & {
+  /**
+   * @generated from field: optional string name = 1;
+   */
+  name?: string | undefined;
+
+  /**
+   * @generated from field: optional string project_digest = 2;
+   */
+  projectDigest?: string | undefined;
+
+  /**
+   * @generated from field: optional string release = 3;
+   */
+  release?: string | undefined;
+
+  /**
+   * @generated from field: optional string material_digest = 4;
+   */
+  materialDigest?: string | undefined;
+
+  /**
+   * @generated from field: optional bool tested = 5;
+   */
+  tested?: boolean | undefined;
+
+  /**
+   * @generated from field: chrona.author.v1.ModuleConfig module_config = 6;
+   */
+  moduleConfig?: ModuleConfig | undefined;
+
+  /**
+   * @generated from field: optional string next = 7;
+   */
+  next?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.DeliverResponse
+ */
+export type DeliverResponseJson = {
+  /**
+   * @generated from field: optional string name = 1;
+   */
+  name?: string;
+
+  /**
+   * @generated from field: optional string project_digest = 2;
+   */
+  projectDigest?: string;
+
+  /**
+   * @generated from field: optional string release = 3;
+   */
+  release?: string;
+
+  /**
+   * @generated from field: optional string material_digest = 4;
+   */
+  materialDigest?: string;
+
+  /**
+   * @generated from field: optional bool tested = 5;
+   */
+  tested?: boolean;
+
+  /**
+   * @generated from field: chrona.author.v1.ModuleConfig module_config = 6;
+   */
+  moduleConfig?: ModuleConfigJson;
+
+  /**
+   * @generated from field: optional string next = 7;
+   */
+  next?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.DeliverResponse.
+ * Use `create(DeliverResponseSchema)` to create a new message.
+ */
+export const DeliverResponseSchema: GenMessage<DeliverResponse, {jsonType: DeliverResponseJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 40);
+
+/**
+ * @generated from message chrona.author.v1.StageRequest
+ */
+export type StageRequest = Message<"chrona.author.v1.StageRequest"> & {
+  /**
+   * @generated from field: chrona.author.v1.StageInput input = 1;
+   */
+  input?: StageInput | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.StageRequest
+ */
+export type StageRequestJson = {
+  /**
+   * @generated from field: chrona.author.v1.StageInput input = 1;
+   */
+  input?: StageInputJson;
+};
+
+/**
+ * Describes the message chrona.author.v1.StageRequest.
+ * Use `create(StageRequestSchema)` to create a new message.
+ */
+export const StageRequestSchema: GenMessage<StageRequest, {jsonType: StageRequestJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 41);
+
+/**
+ * @generated from message chrona.author.v1.StageInput
+ */
+export type StageInput = Message<"chrona.author.v1.StageInput"> & {
+  /**
+   * @generated from field: optional string name = 1;
+   */
+  name?: string | undefined;
+
+  /**
+   * @generated from field: optional string from = 2;
+   */
+  from?: string | undefined;
+
+  /**
+   * @generated from field: optional string to = 3;
+   */
+  to?: string | undefined;
+
+  /**
+   * @generated from field: chrona.author.v1.Provenance provenance = 4;
+   */
+  provenance?: Provenance | undefined;
+
+  /**
+   * @generated from field: chrona.author.v1.Material material = 5;
+   */
+  material?: Material | undefined;
+
+  /**
+   * @generated from field: chrona.author.v1.ProjectSelection project = 6;
+   */
+  project?: ProjectSelection | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.StageInput
+ */
+export type StageInputJson = {
+  /**
+   * @generated from field: optional string name = 1;
+   */
+  name?: string;
+
+  /**
+   * @generated from field: optional string from = 2;
+   */
+  from?: string;
+
+  /**
+   * @generated from field: optional string to = 3;
+   */
+  to?: string;
+
+  /**
+   * @generated from field: chrona.author.v1.Provenance provenance = 4;
+   */
+  provenance?: ProvenanceJson;
+
+  /**
+   * @generated from field: chrona.author.v1.Material material = 5;
+   */
+  material?: MaterialJson;
+
+  /**
+   * @generated from field: chrona.author.v1.ProjectSelection project = 6;
+   */
+  project?: ProjectSelectionJson;
+};
+
+/**
+ * Describes the message chrona.author.v1.StageInput.
+ * Use `create(StageInputSchema)` to create a new message.
+ */
+export const StageInputSchema: GenMessage<StageInput, {jsonType: StageInputJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 42);
+
+/**
+ * @generated from message chrona.author.v1.Provenance
+ */
+export type Provenance = Message<"chrona.author.v1.Provenance"> & {
+  /**
+   * @generated from field: optional string kind = 1;
+   */
+  kind?: string | undefined;
+
+  /**
+   * @generated from field: optional string label = 2;
+   */
+  label?: string | undefined;
+
+  /**
+   * @generated from field: optional string module_id = 3;
+   */
+  moduleId?: string | undefined;
+
+  /**
+   * @generated from field: optional string hash = 4;
+   */
+  hash?: string | undefined;
+
+  /**
+   * @generated from field: optional string material_digest = 5;
+   */
+  materialDigest?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.Provenance
+ */
+export type ProvenanceJson = {
+  /**
+   * @generated from field: optional string kind = 1;
+   */
+  kind?: string;
+
+  /**
+   * @generated from field: optional string label = 2;
+   */
+  label?: string;
+
+  /**
+   * @generated from field: optional string module_id = 3;
+   */
+  moduleId?: string;
+
+  /**
+   * @generated from field: optional string hash = 4;
+   */
+  hash?: string;
+
+  /**
+   * @generated from field: optional string material_digest = 5;
+   */
+  materialDigest?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.Provenance.
+ * Use `create(ProvenanceSchema)` to create a new message.
+ */
+export const ProvenanceSchema: GenMessage<Provenance, {jsonType: ProvenanceJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 43);
+
+/**
+ * @generated from message chrona.author.v1.Check
+ */
+export type Check = Message<"chrona.author.v1.Check"> & {
+  /**
+   * @generated from field: optional string name = 1;
+   */
+  name?: string | undefined;
+
+  /**
+   * @generated from field: optional bool ok = 2;
+   */
+  ok?: boolean | undefined;
+
+  /**
+   * @generated from field: optional string detail = 3;
+   */
+  detail?: string | undefined;
+
+  /**
+   * @generated from field: optional string guidance = 4;
+   */
+  guidance?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.Check
+ */
+export type CheckJson = {
+  /**
+   * @generated from field: optional string name = 1;
+   */
+  name?: string;
+
+  /**
+   * @generated from field: optional bool ok = 2;
+   */
+  ok?: boolean;
+
+  /**
+   * @generated from field: optional string detail = 3;
+   */
+  detail?: string;
+
+  /**
+   * @generated from field: optional string guidance = 4;
+   */
+  guidance?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.Check.
+ * Use `create(CheckSchema)` to create a new message.
+ */
+export const CheckSchema: GenMessage<Check, {jsonType: CheckJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 44);
+
+/**
+ * @generated from message chrona.author.v1.StageResponse
+ */
+export type StageResponse = Message<"chrona.author.v1.StageResponse"> & {
+  /**
+   * @generated from field: optional string name = 1;
+   */
+  name?: string | undefined;
+
+  /**
+   * @generated from field: optional string dir = 2;
+   */
+  dir?: string | undefined;
+
+  /**
+   * @generated from field: optional string metadata = 3;
+   */
+  metadata?: string | undefined;
+
+  /**
+   * @generated from field: optional double files = 4;
+   */
+  files?: number | undefined;
+
+  /**
+   * @generated from field: optional double bytes = 5;
+   */
+  bytes?: number | undefined;
+
+  /**
+   * @generated from field: optional string material_digest = 6;
+   */
+  materialDigest?: string | undefined;
+
+  /**
+   * @generated from field: repeated chrona.author.v1.Check checks = 7;
+   */
+  checks: Check[];
+
+  /**
+   * @generated from field: chrona.author.v1.ModuleConfig module_config = 8;
+   */
+  moduleConfig?: ModuleConfig | undefined;
+
+  /**
+   * @generated from field: optional bool tested = 9;
+   */
+  tested?: boolean | undefined;
+
+  /**
+   * @generated from field: optional bool activated = 10;
+   */
+  activated?: boolean | undefined;
+
+  /**
+   * @generated from field: optional string next = 11;
+   */
+  next?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.StageResponse
+ */
+export type StageResponseJson = {
+  /**
+   * @generated from field: optional string name = 1;
+   */
+  name?: string;
+
+  /**
+   * @generated from field: optional string dir = 2;
+   */
+  dir?: string;
+
+  /**
+   * @generated from field: optional string metadata = 3;
+   */
+  metadata?: string;
+
+  /**
+   * @generated from field: optional double files = 4;
+   */
+  files?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional double bytes = 5;
+   */
+  bytes?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional string material_digest = 6;
+   */
+  materialDigest?: string;
+
+  /**
+   * @generated from field: repeated chrona.author.v1.Check checks = 7;
+   */
+  checks?: CheckJson[];
+
+  /**
+   * @generated from field: chrona.author.v1.ModuleConfig module_config = 8;
+   */
+  moduleConfig?: ModuleConfigJson;
+
+  /**
+   * @generated from field: optional bool tested = 9;
+   */
+  tested?: boolean;
+
+  /**
+   * @generated from field: optional bool activated = 10;
+   */
+  activated?: boolean;
+
+  /**
+   * @generated from field: optional string next = 11;
+   */
+  next?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.StageResponse.
+ * Use `create(StageResponseSchema)` to create a new message.
+ */
+export const StageResponseSchema: GenMessage<StageResponse, {jsonType: StageResponseJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 45);
+
+/**
+ * @generated from message chrona.author.v1.SourceRequest
+ */
+export type SourceRequest = Message<"chrona.author.v1.SourceRequest"> & {
+  /**
+   * @generated from field: chrona.author.v1.SourceInput input = 1;
+   */
+  input?: SourceInput | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.SourceRequest
+ */
+export type SourceRequestJson = {
+  /**
+   * @generated from field: chrona.author.v1.SourceInput input = 1;
+   */
+  input?: SourceInputJson;
+};
+
+/**
+ * Describes the message chrona.author.v1.SourceRequest.
+ * Use `create(SourceRequestSchema)` to create a new message.
+ */
+export const SourceRequestSchema: GenMessage<SourceRequest, {jsonType: SourceRequestJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 46);
+
+/**
+ * @generated from message chrona.author.v1.SourceInput
+ */
+export type SourceInput = Message<"chrona.author.v1.SourceInput"> & {
+  /**
+   * @generated from oneof chrona.author.v1.SourceInput.destination
+   */
+  destination: {
+    /**
+     * @generated from field: string format = 7;
+     */
+    value: string;
+    case: "format";
+  } | {
+    /**
+     * @generated from field: string to = 8;
+     */
+    value: string;
+    case: "to";
+  } | { case: undefined; value?: undefined };
+
+  /**
+   * @generated from field: optional string module_id = 1;
+   */
+  moduleId?: string | undefined;
+
+  /**
+   * @generated from field: optional string hash = 2;
+   */
+  hash?: string | undefined;
+
+  /**
+   * @generated from field: optional string workspace = 3;
+   */
+  workspace?: string | undefined;
+
+  /**
+   * Existing kernel admission. Omit to request admission using name and requestKey.
+   *
+   * @generated from field: optional string admission_id = 4;
+   */
+  admissionId?: string | undefined;
+
+  /**
+   * @generated from field: optional string name = 5;
+   */
+  name?: string | undefined;
+
+  /**
+   * @generated from field: optional string request_key = 6;
+   */
+  requestKey?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.SourceInput
+ */
+export type SourceInputJson = {
+  /**
+   * @generated from field: string format = 7;
+   */
+  format?: string;
+
+  /**
+   * @generated from field: string to = 8;
+   */
+  to?: string;
+
+  /**
+   * @generated from field: optional string module_id = 1;
+   */
+  moduleId?: string;
+
+  /**
+   * @generated from field: optional string hash = 2;
+   */
+  hash?: string;
+
+  /**
+   * @generated from field: optional string workspace = 3;
+   */
+  workspace?: string;
+
+  /**
+   * Existing kernel admission. Omit to request admission using name and requestKey.
+   *
+   * @generated from field: optional string admission_id = 4;
+   */
+  admissionId?: string;
+
+  /**
+   * @generated from field: optional string name = 5;
+   */
+  name?: string;
+
+  /**
+   * @generated from field: optional string request_key = 6;
+   */
+  requestKey?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.SourceInput.
+ * Use `create(SourceInputSchema)` to create a new message.
+ */
+export const SourceInputSchema: GenMessage<SourceInput, {jsonType: SourceInputJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 47);
+
+/**
+ * @generated from message chrona.author.v1.CheckoutRequest
+ */
+export type CheckoutRequest = Message<"chrona.author.v1.CheckoutRequest"> & {
+  /**
+   * @generated from field: optional string module_id = 1;
+   */
+  moduleId?: string | undefined;
+
+  /**
+   * @generated from field: optional string hash = 2;
+   */
+  hash?: string | undefined;
+
+  /**
+   * @generated from field: optional string to = 3;
+   */
+  to?: string | undefined;
+
+  /**
+   * @generated from field: optional string workspace = 4;
+   */
+  workspace?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.CheckoutRequest
+ */
+export type CheckoutRequestJson = {
+  /**
+   * @generated from field: optional string module_id = 1;
+   */
+  moduleId?: string;
+
+  /**
+   * @generated from field: optional string hash = 2;
+   */
+  hash?: string;
+
+  /**
+   * @generated from field: optional string to = 3;
+   */
+  to?: string;
+
+  /**
+   * @generated from field: optional string workspace = 4;
+   */
+  workspace?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.CheckoutRequest.
+ * Use `create(CheckoutRequestSchema)` to create a new message.
+ */
+export const CheckoutRequestSchema: GenMessage<CheckoutRequest, {jsonType: CheckoutRequestJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 48);
+
+/**
+ * @generated from message chrona.author.v1.Upstream
+ */
+export type Upstream = Message<"chrona.author.v1.Upstream"> & {
+  /**
+   * @generated from field: optional string url = 1;
+   */
+  url?: string | undefined;
+
+  /**
+   * @generated from field: optional string branch = 2;
+   */
+  branch?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.Upstream
+ */
+export type UpstreamJson = {
+  /**
+   * @generated from field: optional string url = 1;
+   */
+  url?: string;
+
+  /**
+   * @generated from field: optional string branch = 2;
+   */
+  branch?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.Upstream.
+ * Use `create(UpstreamSchema)` to create a new message.
+ */
+export const UpstreamSchema: GenMessage<Upstream, {jsonType: UpstreamJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 49);
+
+/**
+ * @generated from message chrona.author.v1.Target
+ */
+export type Target = Message<"chrona.author.v1.Target"> & {
+  /**
+   * @generated from field: optional string name = 1;
+   */
+  name?: string | undefined;
+
+  /**
+   * @generated from field: optional string module_id = 2;
+   */
+  moduleId?: string | undefined;
+
+  /**
+   * @generated from field: optional string expected_active_hash = 3;
+   */
+  expectedActiveHash?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.Target
+ */
+export type TargetJson = {
+  /**
+   * @generated from field: optional string name = 1;
+   */
+  name?: string;
+
+  /**
+   * @generated from field: optional string module_id = 2;
+   */
+  moduleId?: string;
+
+  /**
+   * @generated from field: optional string expected_active_hash = 3;
+   */
+  expectedActiveHash?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.Target.
+ * Use `create(TargetSchema)` to create a new message.
+ */
+export const TargetSchema: GenMessage<Target, {jsonType: TargetJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 50);
+
+/**
+ * @generated from message chrona.author.v1.Submitter
+ */
+export type Submitter = Message<"chrona.author.v1.Submitter"> & {
+  /**
+   * @generated from field: optional string module_id = 1;
+   */
+  moduleId?: string | undefined;
+
+  /**
+   * @generated from field: optional string hash = 2;
+   */
+  hash?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.Submitter
+ */
+export type SubmitterJson = {
+  /**
+   * @generated from field: optional string module_id = 1;
+   */
+  moduleId?: string;
+
+  /**
+   * @generated from field: optional string hash = 2;
+   */
+  hash?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.Submitter.
+ * Use `create(SubmitterSchema)` to create a new message.
+ */
+export const SubmitterSchema: GenMessage<Submitter, {jsonType: SubmitterJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 51);
+
+/**
+ * @generated from message chrona.author.v1.Admission
+ */
+export type Admission = Message<"chrona.author.v1.Admission"> & {
+  /**
+   * @generated from field: optional string admission_id = 1;
+   */
+  admissionId?: string | undefined;
+
+  /**
+   * @generated from field: optional string request_key = 2;
+   */
+  requestKey?: string | undefined;
+
+  /**
+   * @generated from field: chrona.author.v1.Target target = 3;
+   */
+  target?: Target | undefined;
+
+  /**
+   * @generated from field: chrona.author.v1.Submitter submitter = 4;
+   */
+  submitter?: Submitter | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.Admission
+ */
+export type AdmissionJson = {
+  /**
+   * @generated from field: optional string admission_id = 1;
+   */
+  admissionId?: string;
+
+  /**
+   * @generated from field: optional string request_key = 2;
+   */
+  requestKey?: string;
+
+  /**
+   * @generated from field: chrona.author.v1.Target target = 3;
+   */
+  target?: TargetJson;
+
+  /**
+   * @generated from field: chrona.author.v1.Submitter submitter = 4;
+   */
+  submitter?: SubmitterJson;
+};
+
+/**
+ * Describes the message chrona.author.v1.Admission.
+ * Use `create(AdmissionSchema)` to create a new message.
+ */
+export const AdmissionSchema: GenMessage<Admission, {jsonType: AdmissionJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 52);
+
+/**
+ * @generated from message chrona.author.v1.CheckoutResponse
+ */
+export type CheckoutResponse = Message<"chrona.author.v1.CheckoutResponse"> & {
+  /**
+   * @generated from field: optional string module_id = 1;
+   */
+  moduleId?: string | undefined;
+
+  /**
+   * @generated from field: optional string hash = 2;
+   */
+  hash?: string | undefined;
+
+  /**
+   * @generated from field: optional string material_digest = 3;
+   */
+  materialDigest?: string | undefined;
+
+  /**
+   * @generated from field: optional string repository = 4;
+   */
+  repository?: string | undefined;
+
+  /**
+   * @generated from field: optional string source_commit = 5;
+   */
+  sourceCommit?: string | undefined;
+
+  /**
+   * @generated from field: chrona.author.v1.Upstream upstream = 6;
+   */
+  upstream?: Upstream | undefined;
+
+  /**
+   * @generated from field: optional string workspace = 7;
+   */
+  workspace?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.CheckoutResponse
+ */
+export type CheckoutResponseJson = {
+  /**
+   * @generated from field: optional string module_id = 1;
+   */
+  moduleId?: string;
+
+  /**
+   * @generated from field: optional string hash = 2;
+   */
+  hash?: string;
+
+  /**
+   * @generated from field: optional string material_digest = 3;
+   */
+  materialDigest?: string;
+
+  /**
+   * @generated from field: optional string repository = 4;
+   */
+  repository?: string;
+
+  /**
+   * @generated from field: optional string source_commit = 5;
+   */
+  sourceCommit?: string;
+
+  /**
+   * @generated from field: chrona.author.v1.Upstream upstream = 6;
+   */
+  upstream?: UpstreamJson;
+
+  /**
+   * @generated from field: optional string workspace = 7;
+   */
+  workspace?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.CheckoutResponse.
+ * Use `create(CheckoutResponseSchema)` to create a new message.
+ */
+export const CheckoutResponseSchema: GenMessage<CheckoutResponse, {jsonType: CheckoutResponseJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 53);
+
+/**
+ * @generated from message chrona.author.v1.SourceResponse
+ */
+export type SourceResponse = Message<"chrona.author.v1.SourceResponse"> & {
+  /**
+   * @generated from field: optional string module_id = 1;
+   */
+  moduleId?: string | undefined;
+
+  /**
+   * @generated from field: optional string hash = 2;
+   */
+  hash?: string | undefined;
+
+  /**
+   * @generated from field: optional string material_digest = 3;
+   */
+  materialDigest?: string | undefined;
+
+  /**
+   * @generated from field: optional string repository = 4;
+   */
+  repository?: string | undefined;
+
+  /**
+   * @generated from field: optional string source_commit = 5;
+   */
+  sourceCommit?: string | undefined;
+
+  /**
+   * @generated from field: chrona.author.v1.Upstream upstream = 6;
+   */
+  upstream?: Upstream | undefined;
+
+  /**
+   * @generated from field: optional string workspace = 7;
+   */
+  workspace?: string | undefined;
+
+  /**
+   * @generated from field: optional string admission_id = 8;
+   */
+  admissionId?: string | undefined;
+
+  /**
+   * @generated from field: chrona.author.v1.Admission admission = 9;
+   */
+  admission?: Admission | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.SourceResponse
+ */
+export type SourceResponseJson = {
+  /**
+   * @generated from field: optional string module_id = 1;
+   */
+  moduleId?: string;
+
+  /**
+   * @generated from field: optional string hash = 2;
+   */
+  hash?: string;
+
+  /**
+   * @generated from field: optional string material_digest = 3;
+   */
+  materialDigest?: string;
+
+  /**
+   * @generated from field: optional string repository = 4;
+   */
+  repository?: string;
+
+  /**
+   * @generated from field: optional string source_commit = 5;
+   */
+  sourceCommit?: string;
+
+  /**
+   * @generated from field: chrona.author.v1.Upstream upstream = 6;
+   */
+  upstream?: UpstreamJson;
+
+  /**
+   * @generated from field: optional string workspace = 7;
+   */
+  workspace?: string;
+
+  /**
+   * @generated from field: optional string admission_id = 8;
+   */
+  admissionId?: string;
+
+  /**
+   * @generated from field: chrona.author.v1.Admission admission = 9;
+   */
+  admission?: AdmissionJson;
+};
+
+/**
+ * Describes the message chrona.author.v1.SourceResponse.
+ * Use `create(SourceResponseSchema)` to create a new message.
+ */
+export const SourceResponseSchema: GenMessage<SourceResponse, {jsonType: SourceResponseJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 54);
+
+/**
+ * @generated from message chrona.author.v1.ValidationReportRequest
+ */
+export type ValidationReportRequest = Message<"chrona.author.v1.ValidationReportRequest"> & {
+  /**
+   * Caller-scoped report ID returned by validate.
+   *
+   * @generated from field: optional string id = 1;
+   */
+  id?: string | undefined;
+
+  /**
+   * @generated from field: optional double offset = 2;
+   */
+  offset?: number | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.ValidationReportRequest
+ */
+export type ValidationReportRequestJson = {
+  /**
+   * Caller-scoped report ID returned by validate.
+   *
+   * @generated from field: optional string id = 1;
+   */
+  id?: string;
+
+  /**
+   * @generated from field: optional double offset = 2;
+   */
+  offset?: number | "NaN" | "Infinity" | "-Infinity";
+};
+
+/**
+ * Describes the message chrona.author.v1.ValidationReportRequest.
+ * Use `create(ValidationReportRequestSchema)` to create a new message.
+ */
+export const ValidationReportRequestSchema: GenMessage<ValidationReportRequest, {jsonType: ValidationReportRequestJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 55);
+
+/**
+ * @generated from message chrona.author.v1.ValidationReportResponse
+ */
+export type ValidationReportResponse = Message<"chrona.author.v1.ValidationReportResponse"> & {
+  /**
+   * @generated from field: optional string id = 1;
+   */
+  id?: string | undefined;
+
+  /**
+   * Total UTF-8 bytes for test logs or total number of diagnostics.
+   *
+   * @generated from field: optional double size = 2;
+   */
+  size?: number | undefined;
+
+  /**
+   * @generated from field: optional double offset = 3;
+   */
+  offset?: number | undefined;
+
+  /**
+   * @generated from field: optional double next_offset = 4;
+   */
+  nextOffset?: number | undefined;
+
+  /**
+   * @generated from oneof chrona.author.v1.ValidationReportResponse.result
+   */
+  result: {
+    /**
+     * @generated from field: string content = 5;
+     */
+    value: string;
+    case: "content";
+  } | {
+    /**
+     * @generated from field: chrona.author.v1.Diagnostic diagnostic = 6;
+     */
+    value: Diagnostic;
+    case: "diagnostic";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * @generated from message chrona.author.v1.ValidationReportResponse
+ */
+export type ValidationReportResponseJson = {
+  /**
+   * @generated from field: optional string id = 1;
+   */
+  id?: string;
+
+  /**
+   * Total UTF-8 bytes for test logs or total number of diagnostics.
+   *
+   * @generated from field: optional double size = 2;
+   */
+  size?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional double offset = 3;
+   */
+  offset?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional double next_offset = 4;
+   */
+  nextOffset?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: string content = 5;
+   */
+  content?: string;
+
+  /**
+   * @generated from field: chrona.author.v1.Diagnostic diagnostic = 6;
+   */
+  diagnostic?: DiagnosticJson;
+};
+
+/**
+ * Describes the message chrona.author.v1.ValidationReportResponse.
+ * Use `create(ValidationReportResponseSchema)` to create a new message.
+ */
+export const ValidationReportResponseSchema: GenMessage<ValidationReportResponse, {jsonType: ValidationReportResponseJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 56);
+
+/**
+ * @generated from message chrona.author.v1.ValidateRequest
+ */
+export type ValidateRequest = Message<"chrona.author.v1.ValidateRequest"> & {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string | undefined;
+
+  /**
+   * @generated from field: optional bool run_tests = 2;
+   */
+  runTests?: boolean | undefined;
+
+  /**
+   * Index of the first preview diagnostic. For stored results use validation-report instead.
+   *
+   * @generated from field: optional double diagnostic_offset = 3;
+   */
+  diagnosticOffset?: number | undefined;
+
+  /**
+   * @generated from field: chrona.author.v1.Material material = 4;
+   */
+  material?: Material | undefined;
+
+  /**
+   * @generated from field: optional string material_digest = 5;
+   */
+  materialDigest?: string | undefined;
+
+  /**
+   * @generated from field: optional string name = 6;
+   */
+  name?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.ValidateRequest
+ */
+export type ValidateRequestJson = {
+  /**
+   * @generated from field: optional string path = 1;
+   */
+  path?: string;
+
+  /**
+   * @generated from field: optional bool run_tests = 2;
+   */
+  runTests?: boolean;
+
+  /**
+   * Index of the first preview diagnostic. For stored results use validation-report instead.
+   *
+   * @generated from field: optional double diagnostic_offset = 3;
+   */
+  diagnosticOffset?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: chrona.author.v1.Material material = 4;
+   */
+  material?: MaterialJson;
+
+  /**
+   * @generated from field: optional string material_digest = 5;
+   */
+  materialDigest?: string;
+
+  /**
+   * @generated from field: optional string name = 6;
+   */
+  name?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.ValidateRequest.
+ * Use `create(ValidateRequestSchema)` to create a new message.
+ */
+export const ValidateRequestSchema: GenMessage<ValidateRequest, {jsonType: ValidateRequestJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 57);
+
+/**
+ * @generated from message chrona.author.v1.ValidateResponse
+ */
+export type ValidateResponse = Message<"chrona.author.v1.ValidateResponse"> & {
+  /**
+   * @generated from field: optional bool ok = 1;
+   */
+  ok?: boolean | undefined;
+
+  /**
+   * @generated from field: optional string path = 2;
+   */
+  path?: string | undefined;
+
+  /**
+   * @generated from field: optional string material_digest = 3;
+   */
+  materialDigest?: string | undefined;
+
+  /**
+   * @generated from field: repeated chrona.author.v1.Check checks = 4;
+   */
+  checks: Check[];
+
+  /**
+   * @generated from field: chrona.author.v1.TestRun tests = 5;
+   */
+  tests?: TestRun | undefined;
+
+  /**
+   * @generated from field: chrona.author.v1.Diagnostics diagnostics = 6;
+   */
+  diagnostics?: Diagnostics | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.ValidateResponse
+ */
+export type ValidateResponseJson = {
+  /**
+   * @generated from field: optional bool ok = 1;
+   */
+  ok?: boolean;
+
+  /**
+   * @generated from field: optional string path = 2;
+   */
+  path?: string;
+
+  /**
+   * @generated from field: optional string material_digest = 3;
+   */
+  materialDigest?: string;
+
+  /**
+   * @generated from field: repeated chrona.author.v1.Check checks = 4;
+   */
+  checks?: CheckJson[];
+
+  /**
+   * @generated from field: chrona.author.v1.TestRun tests = 5;
+   */
+  tests?: TestRunJson;
+
+  /**
+   * @generated from field: chrona.author.v1.Diagnostics diagnostics = 6;
+   */
+  diagnostics?: DiagnosticsJson;
+};
+
+/**
+ * Describes the message chrona.author.v1.ValidateResponse.
+ * Use `create(ValidateResponseSchema)` to create a new message.
+ */
+export const ValidateResponseSchema: GenMessage<ValidateResponse, {jsonType: ValidateResponseJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 58);
+
+/**
+ * @generated from message chrona.author.v1.TestRun
+ */
+export type TestRun = Message<"chrona.author.v1.TestRun"> & {
+  /**
+   * @generated from field: optional bool ran = 1;
+   */
+  ran?: boolean | undefined;
+
+  /**
+   * @generated from field: optional bool ok = 2;
+   */
+  ok?: boolean | undefined;
+
+  /**
+   * @generated from field: optional int32 exit_code = 3;
+   */
+  exitCode?: number | undefined;
+
+  /**
+   * Test log preview. Use reportId for complete output.
+   *
+   * @generated from field: optional string output = 4;
+   */
+  output?: string | undefined;
+
+  /**
+   * @generated from field: optional string reason = 5;
+   */
+  reason?: string | undefined;
+
+  /**
+   * @generated from field: optional double output_bytes = 6;
+   */
+  outputBytes?: number | undefined;
+
+  /**
+   * @generated from field: optional bool output_truncated = 7;
+   */
+  outputTruncated?: boolean | undefined;
+
+  /**
+   * @generated from field: optional string report_id = 8;
+   */
+  reportId?: string | undefined;
+
+  /**
+   * @generated from field: optional string report_error = 9;
+   */
+  reportError?: string | undefined;
+
+  /**
+   * @generated from field: optional string failed_step = 10;
+   */
+  failedStep?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.TestRun
+ */
+export type TestRunJson = {
+  /**
+   * @generated from field: optional bool ran = 1;
+   */
+  ran?: boolean;
+
+  /**
+   * @generated from field: optional bool ok = 2;
+   */
+  ok?: boolean;
+
+  /**
+   * @generated from field: optional int32 exit_code = 3;
+   */
+  exitCode?: number;
+
+  /**
+   * Test log preview. Use reportId for complete output.
+   *
+   * @generated from field: optional string output = 4;
+   */
+  output?: string;
+
+  /**
+   * @generated from field: optional string reason = 5;
+   */
+  reason?: string;
+
+  /**
+   * @generated from field: optional double output_bytes = 6;
+   */
+  outputBytes?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional bool output_truncated = 7;
+   */
+  outputTruncated?: boolean;
+
+  /**
+   * @generated from field: optional string report_id = 8;
+   */
+  reportId?: string;
+
+  /**
+   * @generated from field: optional string report_error = 9;
+   */
+  reportError?: string;
+
+  /**
+   * @generated from field: optional string failed_step = 10;
+   */
+  failedStep?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.TestRun.
+ * Use `create(TestRunSchema)` to create a new message.
+ */
+export const TestRunSchema: GenMessage<TestRun, {jsonType: TestRunJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 59);
+
+/**
+ * @generated from message chrona.author.v1.Diagnostics
+ */
+export type Diagnostics = Message<"chrona.author.v1.Diagnostics"> & {
+  /**
+   * @generated from field: optional double total = 1;
+   */
+  total?: number | undefined;
+
+  /**
+   * @generated from field: optional double shown = 2;
+   */
+  shown?: number | undefined;
+
+  /**
+   * @generated from field: optional double omitted = 3;
+   */
+  omitted?: number | undefined;
+
+  /**
+   * @generated from field: optional double offset = 4;
+   */
+  offset?: number | undefined;
+
+  /**
+   * @generated from field: optional double next_offset = 5;
+   */
+  nextOffset?: number | undefined;
+
+  /**
+   * @generated from field: repeated chrona.author.v1.Diagnostic items = 6;
+   */
+  items: Diagnostic[];
+
+  /**
+   * Read complete diagnostics from this snapshot, starting at offset zero.
+   *
+   * @generated from field: optional string report_id = 7;
+   */
+  reportId?: string | undefined;
+
+  /**
+   * Explains why the full report is unavailable.
+   *
+   * @generated from field: optional string report_error = 8;
+   */
+  reportError?: string | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.Diagnostics
+ */
+export type DiagnosticsJson = {
+  /**
+   * @generated from field: optional double total = 1;
+   */
+  total?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional double shown = 2;
+   */
+  shown?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional double omitted = 3;
+   */
+  omitted?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional double offset = 4;
+   */
+  offset?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional double next_offset = 5;
+   */
+  nextOffset?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: repeated chrona.author.v1.Diagnostic items = 6;
+   */
+  items?: DiagnosticJson[];
+
+  /**
+   * Read complete diagnostics from this snapshot, starting at offset zero.
+   *
+   * @generated from field: optional string report_id = 7;
+   */
+  reportId?: string;
+
+  /**
+   * Explains why the full report is unavailable.
+   *
+   * @generated from field: optional string report_error = 8;
+   */
+  reportError?: string;
+};
+
+/**
+ * Describes the message chrona.author.v1.Diagnostics.
+ * Use `create(DiagnosticsSchema)` to create a new message.
+ */
+export const DiagnosticsSchema: GenMessage<Diagnostics, {jsonType: DiagnosticsJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 60);
+
+/**
+ * @generated from message chrona.author.v1.Diagnostic
+ */
+export type Diagnostic = Message<"chrona.author.v1.Diagnostic"> & {
+  /**
+   * @generated from field: optional string file = 1;
+   */
+  file?: string | undefined;
+
+  /**
+   * @generated from field: optional double line = 2;
+   */
+  line?: number | undefined;
+
+  /**
+   * @generated from field: optional double column = 3;
+   */
+  column?: number | undefined;
+
+  /**
+   * @generated from field: optional int32 code = 4;
+   */
+  code?: number | undefined;
+
+  /**
+   * @generated from field: optional string message = 5;
+   */
+  message?: string | undefined;
+
+  /**
+   * True only for a shortened preview. Read the stored report for the full text.
+   *
+   * @generated from field: optional bool message_truncated = 6;
+   */
+  messageTruncated?: boolean | undefined;
+};
+
+/**
+ * @generated from message chrona.author.v1.Diagnostic
+ */
+export type DiagnosticJson = {
+  /**
+   * @generated from field: optional string file = 1;
+   */
+  file?: string;
+
+  /**
+   * @generated from field: optional double line = 2;
+   */
+  line?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional double column = 3;
+   */
+  column?: number | "NaN" | "Infinity" | "-Infinity";
+
+  /**
+   * @generated from field: optional int32 code = 4;
+   */
+  code?: number;
+
+  /**
+   * @generated from field: optional string message = 5;
+   */
+  message?: string;
+
+  /**
+   * True only for a shortened preview. Read the stored report for the full text.
+   *
+   * @generated from field: optional bool message_truncated = 6;
+   */
+  messageTruncated?: boolean;
+};
+
+/**
+ * Describes the message chrona.author.v1.Diagnostic.
+ * Use `create(DiagnosticSchema)` to create a new message.
+ */
+export const DiagnosticSchema: GenMessage<Diagnostic, {jsonType: DiagnosticJson}> = /*@__PURE__*/
+  messageDesc(file_chrona_author_v1_workspace, 61);
 
 /**
  * @generated from service chrona.author.v1.WorkspaceService
  */
 export const WorkspaceService: GenService<{
   /**
-   * Read the approved QQ pilot observation inventory for the supplied exact active version. A failed probe (including the 3s deadline) is not an empty inventory.
+   * Build an exact Store-selected Git commit into a new runtime package. Per Git command: 30s; per prepare/build command: 120s.
+   *
+   * @generated from rpc chrona.author.v1.WorkspaceService.Build
+   */
+  build: {
+    methodKind: "unary";
+    input: typeof BuildRequestSchema;
+    output: typeof BuildResponseSchema;
+  },
+  /**
+   * Read the QQ inventory for an exact active version. A failed probe is an error, including the 3s deadline.
    *
    * @generated from rpc chrona.author.v1.WorkspaceService.ObservationPoints
    */
@@ -101,6 +3712,176 @@ export const WorkspaceService: GenService<{
     methodKind: "unary";
     input: typeof ObservationPointsRequestSchema;
     output: typeof ObservationPointsResponseSchema;
+  },
+  /**
+   * Create the FIRST proposal only. Ask about material unresolved choices first. Send only title and content, never base or placeholder fields. Wait for the user's feedback. Never require particular wording.
+   *
+   * @generated from rpc chrona.author.v1.WorkspaceService.Plan
+   */
+  plan: {
+    methodKind: "unary";
+    input: typeof PlanRequestSchema;
+    output: typeof PlanResponseSchema;
+  },
+  /**
+   * List this conversation's proposals and actual project paths and releases. Match them using the conversation, not list order. Ask if ambiguous.
+   *
+   * @generated from rpc chrona.author.v1.WorkspaceService.Proposals
+   */
+  proposals: {
+    methodKind: "unary";
+    input: typeof ProposalsRequestSchema;
+    output: typeof ProposalsResponseSchema;
+  },
+  /**
+   * Read an exact current or historical proposal in this conversation. Get references from author.proposals.
+   *
+   * @generated from rpc chrona.author.v1.WorkspaceService.Proposal
+   */
+  proposal: {
+    methodKind: "unary";
+    input: typeof ProposalRequestSchema;
+    output: typeof ProposalResponseSchema;
+  },
+  /**
+   * Read the intended proposal first. Pass its id and version and the full revision. Wait for review. Never use plan to revise.
+   *
+   * @generated from rpc chrona.author.v1.WorkspaceService.Revise
+   */
+  revise: {
+    methodKind: "unary";
+    input: typeof ReviseRequestSchema;
+    output: typeof ReviseResponseSchema;
+  },
+  /**
+   * Read application proposals for the Chat sidebar.
+   *
+   * @generated from rpc chrona.author.v1.WorkspaceService.Review
+   */
+  review: {
+    methodKind: "unary";
+    input: typeof ReviewRequestSchema;
+    output: typeof ReviewResponseSchema;
+  },
+  /**
+   * Start a new app after agreement on the Chat proposal (chrona-develop). Resume existing projects in place; use author.checkout for updates. Choose page for Web or tool for headless. Omit to for inline files.
+   *
+   * @generated from rpc chrona.author.v1.WorkspaceService.Template
+   */
+  template: {
+    methodKind: "unary";
+    input: typeof TemplateRequestSchema;
+    output: typeof TemplateResponseSchema;
+  },
+  /**
+   * Write UTF-8 text under sources/<workspace>/file. Unsafe links and special files are rejected.
+   *
+   * @generated from rpc chrona.author.v1.WorkspaceService.Write
+   */
+  write: {
+    methodKind: "unary";
+    input: typeof WriteRequestSchema;
+    output: typeof WriteResponseSchema;
+  },
+  /**
+   * Read UTF-8 text. Size counts bytes, offset and limit count UTF-16 units. Follow nextOffset until eof.
+   *
+   * @generated from rpc chrona.author.v1.WorkspaceService.Read
+   */
+  read: {
+    methodKind: "unary";
+    input: typeof ReadRequestSchema;
+    output: typeof ReadResponseSchema;
+  },
+  /**
+   * List a source or package directory in sorted pages. Follow nextOffset until absent; limit is optional and the JSON budget may shorten a page. Use path '' or '.' for the public root. Unsafe entries fail the operation.
+   *
+   * @generated from rpc chrona.author.v1.WorkspaceService.List
+   */
+  list: {
+    methodKind: "unary";
+    input: typeof ListRequestSchema;
+    output: typeof ListResponseSchema;
+  },
+  /**
+   * Freeze the exact local runtime selection from author.validate for user review. Rechecks compatibility and runs tests. Does not activate. Saves the selected development project separately from the package.
+   *
+   * @generated from rpc chrona.author.v1.WorkspaceService.Deliver
+   */
+  deliver: {
+    methodKind: "unary";
+    input: typeof DeliverRequestSchema;
+    output: typeof DeliverResponseSchema;
+  },
+  /**
+   * Freeze a runtime package after structural checks only. No tests, installation or activation. Use from=sources/<name> and to=packages/<name>. Return its material digest and moduleConfig for review.
+   *
+   * @generated from rpc chrona.author.v1.WorkspaceService.Stage
+   */
+  stage: {
+    methodKind: "unary";
+    input: typeof StageRequestSchema;
+    output: typeof StageResponseSchema;
+  },
+  /**
+   * Open the exact admitted baseline with format: git, or export its material to a new sources/<workspace>. Supply admissionId or provide name and requestKey to request admission. Material export optionally copies to a new absolute workspace.
+   *
+   * @generated from rpc chrona.author.v1.WorkspaceService.Source
+   */
+  source: {
+    methodKind: "unary";
+    input: typeof SourceRequestSchema;
+    output: typeof SourceResponseSchema;
+  },
+  /**
+   * Open the exact active version. Set to to git for a repository or sources/<workspace> for material. Only material may be copied to a fresh absolute workspace.
+   *
+   * @generated from rpc chrona.author.v1.WorkspaceService.Checkout
+   */
+  checkout: {
+    methodKind: "unary";
+    input: typeof CheckoutRequestSchema;
+    output: typeof CheckoutResponseSchema;
+  },
+  /**
+   * Copy explicit source and artifact selections with build metadata from an absolute local directory to sources/<workspace>. Overwrite only when explicitly requested.
+   *
+   * @generated from rpc chrona.author.v1.WorkspaceService.Import
+   */
+  import: {
+    methodKind: "unary";
+    input: typeof ImportRequestSchema;
+    output: typeof ImportResponseSchema;
+  },
+  /**
+   * Copy a complete own version including binary bytes and executable modes into a trusted-local absolute directory. For updates first use author.source for the exact admitted baseline. Optional overwrite: true replaces that destination after staging; no caller/Run authority.
+   *
+   * @generated from rpc chrona.author.v1.WorkspaceService.Export
+   */
+  export: {
+    methodKind: "unary";
+    input: typeof ExportRequestSchema;
+    output: typeof ExportResponseSchema;
+  },
+  /**
+   * Read full test output (content, byte offsets) or a complete diagnostic (diagnostic, item offsets) by tests.reportId or diagnostics.reportId from validate. Follow nextOffset until absent. Never reruns checks or tests.
+   *
+   * @generated from rpc chrona.author.v1.WorkspaceService.ValidationReport
+   */
+  validationReport: {
+    methodKind: "unary";
+    input: typeof ValidationReportRequestSchema;
+    output: typeof ValidationReportResponseSchema;
+  },
+  /**
+   * Validate without publishing. Runs tests by default for both stored paths and local runtime selections. Only actual passing tests plus successful checks give ok:true. Use author.validation-report for full output or diagnostics without executing again. Per frozen install: 120s; per test command: 30s. tests.output previews the last 8 KiB.
+   *
+   * @generated from rpc chrona.author.v1.WorkspaceService.Validate
+   */
+  validate: {
+    methodKind: "unary";
+    input: typeof ValidateRequestSchema;
+    output: typeof ValidateResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_chrona_author_v1_workspace, 0);

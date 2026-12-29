@@ -22,7 +22,7 @@ test("source writes preserve exact UTF-8 bytes, executable bits and UTF-16 read 
     expect(await files.read(path, 6, 1)).toEqual({ path, size, offset: 6, nextOffset: 6, content: "", eof: true });
     await expect(files.read(path, 7, 1)).rejects.toMatchObject({ code: "invalid" });
     await expect(files.read(path, 0, 0)).rejects.toMatchObject({ code: "invalid" });
-    expect(await files.list("sources/work/目录")).toEqual({ path: "sources/work/目录", offset: 0, nextOffset: null, total: 1, entries: [{ kind: "file", name: "working copy.txt" }] });
+    expect(await files.list("sources/work/目录")).toEqual({ path: "sources/work/目录", offset: 0, total: 1, entries: [{ kind: "file", name: "working copy.txt" }] });
     await expect(files.write("packages/release/source/index.ts", text)).rejects.toMatchObject({ code: "invalid" });
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -69,7 +69,7 @@ test("[AUTHOR-006] directory pages fit serialized bytes, including long escaped 
       expect(page.offset).toBe(seen.length);
       expect(page.entries.length).toBeGreaterThan(0);
       seen.push(...page.entries.map(entry => entry.name));
-      if (page.nextOffset === null) break;
+      if (page.nextOffset == null) break;
       expect(page.nextOffset).toBe(seen.length);
     }
     expect(seen).toEqual(names);

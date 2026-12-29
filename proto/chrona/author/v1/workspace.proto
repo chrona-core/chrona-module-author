@@ -1,22 +1,519 @@
 syntax = "proto3";
-
 package chrona.author.v1;
-
 import "buf/validate/validate.proto";
 
 service WorkspaceService {
-  // Read the approved QQ pilot observation inventory for the supplied exact active version. A failed probe (including the 3s deadline) is not an empty inventory.
+  // Build an exact Store-selected Git commit into a new runtime package. Per Git command: 30s; per prepare/build command: 120s.
+  rpc Build(BuildRequest) returns (BuildResponse);
+  // Read the QQ inventory for an exact active version. A failed probe is an error, including the 3s deadline.
   rpc ObservationPoints(ObservationPointsRequest) returns (ObservationPointsResponse);
+  // Create the FIRST proposal only. Ask about material unresolved choices first. Send only title and content, never base or placeholder fields. Wait for the user's feedback. Never require particular wording.
+  rpc Plan(PlanRequest) returns (PlanResponse);
+  // List this conversation's proposals and actual project paths and releases. Match them using the conversation, not list order. Ask if ambiguous.
+  rpc Proposals(ProposalsRequest) returns (ProposalsResponse);
+  // Read an exact current or historical proposal in this conversation. Get references from author.proposals.
+  rpc Proposal(ProposalRequest) returns (ProposalResponse);
+  // Read the intended proposal first. Pass its id and version and the full revision. Wait for review. Never use plan to revise.
+  rpc Revise(ReviseRequest) returns (ReviseResponse);
+  // Read application proposals for the Chat sidebar.
+  rpc Review(ReviewRequest) returns (ReviewResponse);
+  // Start a new app after agreement on the Chat proposal (chrona-develop). Resume existing projects in place; use author.checkout for updates. Choose page for Web or tool for headless. Omit to for inline files.
+  rpc Template(TemplateRequest) returns (TemplateResponse);
+  // Write UTF-8 text under sources/<workspace>/file. Unsafe links and special files are rejected.
+  rpc Write(WriteRequest) returns (WriteResponse);
+  // Read UTF-8 text. Size counts bytes, offset and limit count UTF-16 units. Follow nextOffset until eof.
+  rpc Read(ReadRequest) returns (ReadResponse);
+  // List a source or package directory in sorted pages. Follow nextOffset until absent; limit is optional and the JSON budget may shorten a page. Use path '' or '.' for the public root. Unsafe entries fail the operation.
+  rpc List(ListRequest) returns (ListResponse);
+  // Freeze the exact local runtime selection from author.validate for user review. Rechecks compatibility and runs tests. Does not activate. Saves the selected development project separately from the package.
+  rpc Deliver(DeliverRequest) returns (DeliverResponse);
+  // Freeze a runtime package after structural checks only. No tests, installation or activation. Use from=sources/<name> and to=packages/<name>. Return its material digest and moduleConfig for review.
+  rpc Stage(StageRequest) returns (StageResponse);
+  // Open the exact admitted baseline with format: git, or export its material to a new sources/<workspace>. Supply admissionId or provide name and requestKey to request admission. Material export optionally copies to a new absolute workspace.
+  rpc Source(SourceRequest) returns (SourceResponse);
+  // Open the exact active version. Set to to git for a repository or sources/<workspace> for material. Only material may be copied to a fresh absolute workspace.
+  rpc Checkout(CheckoutRequest) returns (CheckoutResponse);
+  // Copy explicit source and artifact selections with build metadata from an absolute local directory to sources/<workspace>. Overwrite only when explicitly requested.
+  rpc Import(ImportRequest) returns (ImportResponse);
+  // Copy a complete own version including binary bytes and executable modes into a trusted-local absolute directory. For updates first use author.source for the exact admitted baseline. Optional overwrite: true replaces that destination after staging; no caller/Run authority.
+  rpc Export(ExportRequest) returns (ExportResponse);
+  // Read full test output (content, byte offsets) or a complete diagnostic (diagnostic, item offsets) by tests.reportId or diagnostics.reportId from validate. Follow nextOffset until absent. Never reruns checks or tests.
+  rpc ValidationReport(ValidationReportRequest) returns (ValidationReportResponse);
+  // Validate without publishing. Runs tests by default for both stored paths and local runtime selections. Only actual passing tests plus successful checks give ok:true. Use author.validation-report for full output or diagnostics without executing again. Per frozen install: 120s; per test command: 30s. tests.output previews the last 8 KiB.
+  rpc Validate(ValidateRequest) returns (ValidateResponse);
+}
+
+message BuildRequest {
+  // Absolute Git repository path selected by Store.
+  optional string repository = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  // Full lowercase Git object ID (SHA-1 or SHA-256).
+  optional string commit = 2 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^([a-f0-9]{40}|[a-f0-9]{64})$"];
+  // Absolute destination for the built package.
+  optional string output = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  // Web compatibility identifier passed to modules.compatibility.
+  optional string web = 4 [(buf.validate.field).string.min_len = 1];
+}
+
+message BuildResponse {
+  optional string digest = 1 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+  optional string name = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
 }
 
 message ObservationPointsRequest {
-  // Module ID of the selected QQ dependency.
-  optional string module_id = 1 [(buf.validate.field).required = true];
-  // Active version hash for the exact target check.
-  optional string hash = 2 [(buf.validate.field).required = true];
+  optional string module_id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string hash = 2 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
 }
 
 message ObservationPointsResponse {
-  // Observation inventory as returned by QQ.
-  optional string json = 1 [(buf.validate.field).required = true];
+  reserved 1;
+  reserved "json";
+  optional uint32 schema = 3 [(buf.validate.field).required = true];
+  repeated ObservationPoint points = 2;
+}
+
+message ObservationPoint {
+  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string source = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string symbol = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string operation = 4 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string trigger = 5 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  repeated string fields = 6;
+  optional uint32 window_ms = 7 [(buf.validate.field).required = true];
+  optional uint32 max_count = 8 [(buf.validate.field).required = true];
+}
+
+message PlanRequest {
+  optional string title = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string content = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+}
+
+message ReviseRequest {
+  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  // The exact proposal version being revised. Author assigns the next version.
+  optional uint32 version = 2 [(buf.validate.field).required = true, (buf.validate.field).uint32.gt = 0];
+  optional string title = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string content = 4 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string changes = 5 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string feedback = 6 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+}
+
+message ProposalRequest {
+  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional uint32 version = 2 [(buf.validate.field).required = true, (buf.validate.field).uint32.gt = 0];
+}
+
+message ProposalResponse {
+  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional uint32 version = 2 [(buf.validate.field).required = true, (buf.validate.field).uint32.gt = 0];
+  optional string title = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string content = 4 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string changes = 5 [(buf.validate.field).required = true];
+  optional string feedback = 6 [(buf.validate.field).required = true];
+}
+
+message ReviewRequest {
+  // Conversation run IDs supplied by Chat, including its active run.
+  repeated string runs = 1;
+  // Omit to read the most recently saved proposal in these runs.
+  optional string proposal_id = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+message ReviewResponse {
+  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional uint32 version = 2 [(buf.validate.field).required = true, (buf.validate.field).uint32.gt = 0];
+  optional string title = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string content = 4 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string changes = 5 [(buf.validate.field).required = true];
+  optional string feedback = 6 [(buf.validate.field).required = true];
+  repeated Summary items = 7;
+}
+
+message Summary {
+  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional uint32 version = 2 [(buf.validate.field).required = true, (buf.validate.field).uint32.gt = 0];
+  optional string title = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+}
+
+message Project {
+  optional string name = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string path = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string release = 3;
+  optional string material_digest = 4 [(buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+}
+
+message ProposalsRequest {
+}
+
+message ProposalsResponse {
+  repeated Summary items = 1;
+  repeated Project projects = 2;
+}
+
+message PlanResponse {
+  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional uint32 version = 2 [(buf.validate.field).required = true, (buf.validate.field).uint32.gt = 0];
+  optional string next = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+}
+
+message ReviseResponse {
+  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional uint32 version = 2 [(buf.validate.field).required = true, (buf.validate.field).uint32.gt = 0];
+  optional string next = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+}
+
+message TemplateRequest {
+  optional string name = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string description = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  // Defaults to tool. Choose page for a Web checklist.
+  optional string variant = 3 [(buf.validate.field).string = {in: ["page", "tool"]}];
+  // New absolute project directory. Omit to receive file contents inline.
+  optional string to = 4 [(buf.validate.field).string.min_len = 1];
+}
+
+message TemplateResponse {
+  optional string kind = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string name = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string path = 3;
+  repeated TemplateFile files = 4;
+  repeated string next = 5;
+}
+
+message TemplateFile {
+  optional string path = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  // Omitted when the project was written to disk.
+  optional string content = 2;
+  // Only binary files use base64. Omitted for UTF-8 text.
+  optional string encoding = 3 [(buf.validate.field).string.const = "base64"];
+}
+
+message WriteRequest {
+  optional string path = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  // Complete UTF-8 file contents. An empty string clears the file.
+  optional string content = 2 [(buf.validate.field).required = true];
+}
+
+message WriteResponse {
+  optional string path = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional double size = 2 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+}
+
+message ReadRequest {
+  optional string path = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  // Zero-based UTF-16 code unit offset. Defaults to zero.
+  optional double offset = 2 [(buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  // Requested UTF-16 code units. Follow nextOffset if the output budget shortens the page.
+  optional double limit = 3 [(buf.validate.field).double.gt = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+}
+
+message ReadResponse {
+  optional string path = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional double size = 2 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional double offset = 3 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional double next_offset = 4 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional bool eof = 5 [(buf.validate.field).required = true];
+  optional string content = 6 [(buf.validate.field).required = true];
+}
+
+message ListRequest {
+  optional string path = 1 [(buf.validate.field).required = true];
+  optional double offset = 2 [(buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional double limit = 3 [(buf.validate.field).double.gt = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+}
+
+message ListResponse {
+  optional string path = 1 [(buf.validate.field).required = true];
+  optional double offset = 2 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional double total = 3 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional double next_offset = 4 [(buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  repeated Entry entries = 5;
+}
+
+message Entry {
+  optional string name = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string kind = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+}
+
+message Artifact {
+  optional string path = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  // Expected executable mode. Defaults to false.
+  optional bool executable = 2;
+}
+
+message BuildInfo {
+  // Build provenance in execution order. Author does not execute these commands during import.
+  repeated string commands = 1;
+  optional string toolchain = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string target = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+}
+
+message Material {
+  optional string from = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  repeated string source = 2 [(buf.validate.field).repeated.min_items = 1, (buf.validate.field).repeated.unique = true];
+  repeated Artifact artifacts = 3;
+  BuildInfo build = 4 [(buf.validate.field).required = true];
+}
+
+message ProjectSelection {
+  optional string from = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  // Development files relative to from, separate from the runtime selection.
+  repeated string files = 2 [(buf.validate.field).repeated.min_items = 1, (buf.validate.field).repeated.unique = true];
+}
+
+message ImportRequest {
+  ImportSelection input = 1 [(buf.validate.field).required = true];
+}
+
+message ImportSelection {
+  optional string from = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  repeated string source = 2 [(buf.validate.field).repeated.min_items = 1, (buf.validate.field).repeated.unique = true];
+  repeated Artifact artifacts = 3;
+  BuildInfo build = 4 [(buf.validate.field).required = true];
+  optional string to = 5 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional bool overwrite = 6;
+}
+
+message ExportRequest {
+  ExportSelection input = 1 [(buf.validate.field).required = true];
+}
+
+message ExportSelection {
+  optional string path = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string to = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional bool overwrite = 3;
+}
+
+message ImportResponse {
+  optional string path = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string record = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional double files = 3 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional double bytes = 4 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional string material_digest = 5 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+}
+
+message ExportResponse {
+  optional string path = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string to = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional double files = 3 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional double bytes = 4 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional string material_digest = 5 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+}
+
+message PackageSource {
+  optional string package = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+}
+
+message ModuleConfig {
+  PackageSource source = 1 [(buf.validate.field).required = true];
+}
+
+message DeliverRequest {
+  optional string name = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  Material material = 2 [(buf.validate.field).required = true];
+  // SHA-256 of the exact snapshot returned by validate.
+  optional string material_digest = 3 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+  // New packages/<name> directory for the reviewed release.
+  optional string to = 4 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  ProjectSelection project = 5 [(buf.validate.field).required = true];
+}
+
+message DeliverResponse {
+  optional string name = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string project_digest = 2 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+  optional string release = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string material_digest = 4 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+  optional bool tested = 5 [(buf.validate.field).required = true];
+  ModuleConfig module_config = 6 [(buf.validate.field).required = true];
+  optional string next = 7 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+}
+
+message StageRequest {
+  StageInput input = 1 [(buf.validate.field).required = true];
+}
+
+message StageInput {
+  optional string name = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string from = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string to = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  Provenance provenance = 4 [(buf.validate.field).required = true];
+  Material material = 5;
+  ProjectSelection project = 6;
+}
+
+message Provenance {
+  option (buf.validate.message).cel = {id: "origin", message: "Choose local label or kernel source identity", expression: "this.kind == 'local' ? has(this.label) && !has(this.module_id) && !has(this.hash) && !has(this.material_digest) : this.kind == 'kernel-source' && !has(this.label) && has(this.module_id) && has(this.hash) && has(this.material_digest)"};
+  optional string kind = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string label = 2 [(buf.validate.field).string.min_len = 1];
+  optional string module_id = 3 [(buf.validate.field).string.min_len = 1];
+  optional string hash = 4 [(buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+  optional string material_digest = 5 [(buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+}
+
+message Check {
+  optional string name = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional bool ok = 2 [(buf.validate.field).required = true];
+  optional string detail = 3;
+  optional string guidance = 4;
+}
+
+message StageResponse {
+  optional string name = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string dir = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string metadata = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional double files = 4 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional double bytes = 5 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional string material_digest = 6 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+  repeated Check checks = 7;
+  ModuleConfig module_config = 8 [(buf.validate.field).required = true];
+  optional bool tested = 9 [(buf.validate.field).required = true];
+  optional bool activated = 10 [(buf.validate.field).required = true];
+  optional string next = 11 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+}
+
+message SourceRequest {
+  SourceInput input = 1 [(buf.validate.field).required = true];
+}
+
+message SourceInput {
+  option (buf.validate.message).cel = {id: "admission", message: "Supply admissionId alone or name and requestKey", expression: "has(this.admission_id) ? !has(this.name) && !has(this.request_key) : has(this.name) && has(this.request_key)"};
+  option (buf.validate.message).cel = {id: "workspace", message: "Only material supports workspace", expression: "!has(this.format) || !has(this.workspace)"};
+  oneof destination {
+    option (buf.validate.oneof).required = true;
+    string format = 7 [(buf.validate.field).string.const = "git"];
+    string to = 8 [(buf.validate.field).string.min_len = 1];
+  }
+  optional string module_id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string hash = 2 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+  optional string workspace = 3 [(buf.validate.field).string.min_len = 1];
+  // Existing kernel admission. Omit to request admission using name and requestKey.
+  optional string admission_id = 4 [(buf.validate.field).string.min_len = 1];
+  optional string name = 5 [(buf.validate.field).string.min_len = 1];
+  optional string request_key = 6 [(buf.validate.field).string.min_len = 1];
+}
+
+message CheckoutRequest {
+  optional string module_id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string hash = 2 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+  optional string to = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string workspace = 4 [(buf.validate.field).string.min_len = 1];
+}
+
+message Upstream {
+  optional string url = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string branch = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+}
+
+message Target {
+  optional string name = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string module_id = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string expected_active_hash = 3 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+}
+
+message Submitter {
+  optional string module_id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string hash = 2 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+}
+
+message Admission {
+  optional string admission_id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string request_key = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  Target target = 3 [(buf.validate.field).required = true];
+  Submitter submitter = 4 [(buf.validate.field).required = true];
+}
+
+message CheckoutResponse {
+  optional string module_id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string hash = 2 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+  optional string material_digest = 3 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+  optional string repository = 4 [(buf.validate.field).string.min_len = 1];
+  optional string source_commit = 5 [(buf.validate.field).string.min_len = 1];
+  Upstream upstream = 6;
+  optional string workspace = 7 [(buf.validate.field).string.min_len = 1];
+}
+
+message SourceResponse {
+  optional string module_id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string hash = 2 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+  optional string material_digest = 3 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+  optional string repository = 4 [(buf.validate.field).string.min_len = 1];
+  optional string source_commit = 5 [(buf.validate.field).string.min_len = 1];
+  Upstream upstream = 6;
+  optional string workspace = 7 [(buf.validate.field).string.min_len = 1];
+  optional string admission_id = 8 [(buf.validate.field).string.min_len = 1];
+  Admission admission = 9;
+}
+
+message ValidationReportRequest {
+  // Caller-scoped report ID returned by validate.
+  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional double offset = 2 [(buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+}
+
+message ValidationReportResponse {
+  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  // Total UTF-8 bytes for test logs or total number of diagnostics.
+  optional double size = 2 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional double offset = 3 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional double next_offset = 4 [(buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  oneof result {
+    option (buf.validate.oneof).required = true;
+    string content = 5;
+    Diagnostic diagnostic = 6;
+  }
+}
+
+message ValidateRequest {
+  option (buf.validate.message).cel = {id: "selection", message: "Supply name and material together", expression: "has(this.material) == has(this.name)"};
+  optional string path = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional bool run_tests = 2;
+  // Index of the first preview diagnostic. For stored results use validation-report instead.
+  optional double diagnostic_offset = 3 [(buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  Material material = 4;
+  optional string material_digest = 5 [(buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+  optional string name = 6 [(buf.validate.field).string.min_len = 1];
+}
+
+message ValidateResponse {
+  optional bool ok = 1 [(buf.validate.field).required = true];
+  optional string path = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string material_digest = 3 [(buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+  repeated Check checks = 4;
+  TestRun tests = 5 [(buf.validate.field).required = true];
+  Diagnostics diagnostics = 6 [(buf.validate.field).required = true];
+}
+
+message TestRun {
+  optional bool ran = 1 [(buf.validate.field).required = true];
+  optional bool ok = 2;
+  optional int32 exit_code = 3;
+  // Test log preview. Use reportId for complete output.
+  optional string output = 4 [(buf.validate.field).required = true];
+  optional string reason = 5;
+  optional double output_bytes = 6 [(buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional bool output_truncated = 7;
+  optional string report_id = 8;
+  optional string report_error = 9;
+  optional string failed_step = 10;
+}
+
+message Diagnostics {
+  optional double total = 1 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional double shown = 2 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional double omitted = 3 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional double offset = 4 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional double next_offset = 5 [(buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  repeated Diagnostic items = 6;
+  // Read complete diagnostics from this snapshot, starting at offset zero.
+  optional string report_id = 7;
+  // Explains why the full report is unavailable.
+  optional string report_error = 8;
+}
+
+message Diagnostic {
+  optional string file = 1;
+  optional double line = 2 [(buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional double column = 3 [(buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
+  optional int32 code = 4 [(buf.validate.field).required = true];
+  optional string message = 5 [(buf.validate.field).required = true];
+  // True only for a shortened preview. Read the stored report for the full text.
+  optional bool message_truncated = 6;
 }

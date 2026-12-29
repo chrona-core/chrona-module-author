@@ -1,0 +1,64 @@
+{
+  "$defs": {
+    "chrona.author.v1.Entry.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "title": "Entry",
+      "type": "object"
+    },
+    "chrona.author.v1.ListResponse.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/chrona.author.v1.Entry.jsonschema.strict.json"
+          },
+          "type": "array"
+        },
+        "nextOffset": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        },
+        "offset": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        },
+        "path": {
+          "type": "string"
+        },
+        "total": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "path",
+        "offset",
+        "total"
+      ],
+      "title": "List Response",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.ListResponse.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.ListResponse.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

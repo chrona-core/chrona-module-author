@@ -1,24 +1,6 @@
 import { defineModule } from "chrona";
-import { z } from "zod";
-import { toolAssets } from "./tool-assets";
+import { toolAssets, pageAssets } from "./tool-assets";
 import { WorkspaceService } from "./generated/ts/chrona/author/v1/workspace_pb";
-
-const reference = z.strictObject({ id: z.string().regex(/^[0-9a-f-]{36}$/), version: z.int().positive() });
-const receiptRef = z.strictObject({ id: z.string(), version: z.number() });
-const proposal = receiptRef.extend({ title: z.string(), content: z.string(), changes: z.string(), feedback: z.string() });
-const summaries = z.array(receiptRef.extend({ title: z.string() }));
-const project = z.strictObject({ name: z.string(), path: z.string(), release: z.string().optional(), materialDigest: z.string().optional() });
-const draft = z.strictObject({
-  title: z.string().min(1).max(120).describe('Short application title.'),
-  content: z.string().min(1).max(16000).describe('Full Markdown: goal, data, costs, triggers, Mermaid behavior, simulated examples, exclusions and observable acceptance criteria.'),
-});
-const projectSelection = z.strictObject({ from: z.string(), files: z.array(z.string()) }).describe("Absolute source root and explicit project files including module.config.ts, tests, lockfile and guides. Never include secrets or installed dependencies.");
-const materialSelection = z.strictObject({
-  from: z.string().describe("Absolute runtime package directory containing module.json, not the TypeScript source checkout."),
-  source: z.array(z.string()).describe("Select at most 199 relative source paths including module.json. Sources and the generated chrona-material.json together must fit 2 MiB."),
-  artifacts: z.array(z.strictObject({ path: z.string(), executable: z.boolean().optional() })).describe("Select generated files such as dist/page.js by relative path. Set executable for executable files.").optional(),
-  build: z.strictObject({ commands: z.array(z.string()), toolchain: z.string(), target: z.string() }).describe("Record the commands, toolchain and target used to build this material."),
-});
 
 export default defineModule({
   name: "author",
@@ -32,7 +14,7 @@ export default defineModule({
     { name: "chrona-delivery", description: "准备可审核的交付、确认与激活验证", entry: "skills/chrona-delivery/SKILL.md" },
   ],
   version: "0.5.0",
-  description: "Guides the current Agent, opens app Git workspaces, builds exact commits, imports and exports materials, and reads historical receipts.",
+  description: "Guides the current Agent, opens app Git workspaces, builds exact commits, and transfers verified materials.",
 
   provides: { workspace: "1.0.0", proposals: "3.0.0" },
 
@@ -50,286 +32,32 @@ export default defineModule({
   data: { schema: 1, storage: { proposals: { kind: "sqlite" }, workspace: { kind: "tree", area: "content" } } },
 
   tools: {
-    build: {
-      contract: "workspace", agent: "never", visibility: ["modules"],
-      description: "Build an exact Store-selected Git commit into a new runtime package. Per Git command: 30s; per prepare/build command: 120s.",
-      input: z.strictObject({ repository: z.string(), commit: z.string(), output: z.string(), web: z.string().optional() }),
-      output: z.strictObject({ digest: z.string(), manifest: z.looseObject({ name: z.string() }) }),
-    },
-    "observation-points": {
-      agent: "explicit",
-      contract: "workspace",
-      method: WorkspaceService.method.observationPoints,
-      visibility: ["modules"],
-      readOnly: true,
-    },
-    plan: {
-      description: "Create the FIRST proposal only. Ask about material unresolved choices first. Send only title and content, never base or placeholder fields. Wait for the user's feedback. Never require particular wording.",
-      input: draft, output: receiptRef.extend({ next: z.string() }),
-    },
-    proposals: {
-      description: "List this conversation's proposals and actual project paths and releases. Match them using the conversation, not list order. Ask if ambiguous.",
-      readOnly: true, input: z.strictObject({}), output: z.strictObject({ items: summaries, projects: z.array(project) }),
-    },
-    proposal: {
-      description: "Read an exact current or historical proposal in this conversation. Get references from author.proposals.",
-      readOnly: true, input: reference, output: proposal,
-    },
-    revise: {
-      description: "Read the intended proposal first. Pass its id and version and the full revision. Wait for review. Never use plan to revise.",
-      input: draft.extend({ ...reference.shape, feedback: z.string().min(1).max(2000).describe('Summarize the user request.'), changes: z.string().min(1).max(1000).describe('What changed relative to the version just read.') }),
-      output: receiptRef.extend({ next: z.string() }),
-    },
-    review: {
-      description: "Read application proposals for the Chat sidebar.",
-      contract: "proposals", agent: "never", visibility: ["modules"], readOnly: true,
-      input: z.strictObject({ runs: z.array(z.string()), proposalId: z.string().optional() }), output: proposal.extend({items:summaries}),
-    },
-    template: {
-      description: "Start a new app after agreement on the Chat proposal (chrona-develop). Resume existing projects in place; use author.checkout for updates. Choose page for Web or tool for headless. Omit to for inline files.",
-      input: z.strictObject({
-        to: z.string().describe("New absolute directory in the task workspace").optional(),
-        name: z.string().describe("Lowercase application name such as read-later. Use 2–41 letters, digits or hyphens, starting with a letter."),
-        description: z.string().describe("Non-empty module description. The page template also uses it as the page description."),
-        variant: z.enum(["tool", "page"]).optional(),
-      }),
-      output: z.strictObject({
-        kind: z.literal("module-template"),
-        name: z.string(),
-        path: z.string().optional(),
-        files: z.array(z.strictObject({ path: z.string(), content: z.string().optional(), encoding: z.literal("base64").optional() })),
-        next: z.array(z.string()),
-      }),
-    },
-    write: {
-      agent: "explicit",
-      contract: "workspace",
-      description: "Write UTF-8 source text under sources/<workspace>/file. Maximum 2 MiB per file. Rejects symlinks, hard links and special files.",
-      visibility: ["modules", "owner"],
-      input: z.strictObject({ path: z.string(), content: z.string() }),
-      output: z.strictObject({ path: z.string(), size: z.int() }),
-    },
-    read: {
-      agent: "explicit",
-      contract: "workspace",
-      description: "Read UTF-8 source or staged text up to 2 MiB. size is bytes; offset/nextOffset and limit (1–2000) are UTF-16 units. Follow nextOffset to eof. Surrogate pairs stay whole even at limit 1.",
-      visibility: ["modules", "owner"],
-      idempotent: true,
-      input: z.strictObject({ path: z.string(), offset: z.number().optional(), limit: z.number().optional() }),
-      output: z.strictObject({
-        path: z.string(),
-        size: z.int(),
-        offset: z.int(),
-        nextOffset: z.int(),
-        eof: z.boolean(),
-        content: z.string(),
-      }),
-    },
-    list: {
-      agent: "explicit",
-      contract: "workspace",
-      description: "List a source or package directory in sorted pages. Follow nextOffset until null; limit is optional and the JSON budget may shorten a page. Use path '' or '.' for the public root. Unsafe entries fail the operation.",
-      visibility: ["modules", "owner"],
-      idempotent: true,
-      input: z.strictObject({ path: z.string(), offset: z.int().nonnegative().optional(), limit: z.int().positive().optional() }),
-      output: z.strictObject({
-        path: z.string(), offset: z.int(), total: z.int(), nextOffset: z.int().nullable(),
-        entries: z.array(z.strictObject({ name: z.string(), kind: z.enum(["file", "directory"]) })),
-      }),
-    },
-    restore: {
-      description: "Restore a frozen development project into a new directory before installation. Use release and materialDigest from author.deliver. Build and test the restored copy separately.",
-      input: z.strictObject({ release: z.string(), materialDigest: z.string(), to: z.string() }),
-      output: z.strictObject({ release: z.string(), to: z.string(), next: z.string() }),
-    },
-    deliver: {
-      description: "Freeze the exact local runtime selection from author.validate for user review. Rechecks compatibility and runs tests. Does not activate. Saves the selected development project separately from the package.",
-      input: z.strictObject({
-        name: z.string(), material: materialSelection,
-        project: projectSelection,
-        materialDigest: z.string().describe("Digest returned by author.validate for this selection."),
-        to: z.string().describe("Unused Author destination packages/<release>."),
-      }),
-      output: z.strictObject({
-        name: z.string(), materialDigest: z.string(), projectDigest: z.string(), release: z.string(), tested: z.literal(true),
-        moduleConfig: z.strictObject({ source: z.strictObject({ package: z.string() }) }), next: z.string(),
-      }),
-    },
-    stage: {
-      agent: "explicit",
-      description: "Freeze a runtime package after structural checks only. No tests, installation or activation. Use from=sources/<name> and to=packages/<name>. Return its material receipt and moduleConfig for review.",
-      input: z.strictObject({
-        input: z.strictObject({
-          project: projectSelection.optional(),
-          material: z.strictObject({
-            from: z.string(),
-            source: z.array(z.string()),
-            artifacts: z.array(z.strictObject({ path: z.string(), executable: z.boolean().optional() })).optional(),
-            build: z.strictObject({ commands: z.array(z.string()), toolchain: z.string(), target: z.string() }),
-          }).optional(),
-          name: z.string(),
-          from: z.string(),
-          to: z.string(),
-          provenance: z.union([
-            z.strictObject({ kind: z.enum(["local"]), label: z.string() }),
-            z.strictObject({
-              kind: z.enum(["kernel-source"]),
-              moduleId: z.string(),
-              hash: z.string(),
-              materialDigest: z.string(),
-            }),
-          ]),
-        }),
-      }),
-      output: z.strictObject({
-        name: z.string(),
-        dir: z.string(),
-        tested: z.literal(false), activated: z.literal(false),
-        metadata: z.string(),
-        files: z.int(),
-        bytes: z.int(),
-        materialDigest: z.string(),
-        receipt: z.strictObject({
-          name: z.string(),
-          dir: z.string(),
-          materialDigest: z.string(),
-        }),
-        moduleConfig: z.strictObject({ source: z.strictObject({ package: z.string() }) }),
-        next: z.string(),
-        checks: z.array(z.strictObject({ name: z.string(), ok: z.boolean(), detail: z.string().optional() })),
-      }),
-    },
-    source: {
-      agent: "explicit",
-      description: "Open the exact admitted baseline with format: git, or export its material to a new sources/<workspace>. Supply admissionId or provide name and requestKey to request admission. Material export optionally copies to a new absolute workspace.",
-      input: z.strictObject({
-        input: z.strictObject({
-          admissionId: z.string().optional(),
-          name: z.string().optional(),
-          requestKey: z.string().optional(),
-          moduleId: z.string(),
-          hash: z.string(),
-          format: z.enum(["git"]).optional(),
-          workspace: z.string().describe("Optional new absolute workspace for material export. Omit for Git.").optional(),
-          to: z.string().describe("Required destination sources/<workspace> for material export. Omit for Git.").optional(),
-        }),
-      }),
-      output: z.looseObject({}),
-    },
-    checkout: {
-      description: "Update an active app. Use modules.list for moduleId and activeHash. With to: git, omit workspace and projectRelease; compare sourceCommit with HEAD and inspect local edits before changing code. Without Git origin, export the runtime package to a new sources/<workspace>. Preserve prior data and test the requested change.",
-      input: z.strictObject({
-        moduleId: z.string().describe("Required application ID from modules.list, for example the id of the mail-review application."),
-        hash: z.string().describe("Required full 64-character activeHash from modules.list for this application."),
-        to: z.string().describe("Set to git to open the app's Git repository, or supply a new Chrona-internal relative source path such as sources/mail-review for material export."),
-        projectRelease: z.string().describe("Restore the saved project for this exact package, e.g. packages/mail-review. Requires workspace and a sources/... destination.").optional(),
-        workspace: z.string().describe("Optional new absolute host workspace directory for material export, for example /home/dev/work/mail-review. Omit for Git.").optional(),
-      }),
-      output: z.looseObject({}),
-    },
-    receipt: {
-      description: "Use receiptId alone or admissionId and requestKey from the same submission. Preserves unknown and errors, performs no retry, never selects latest.",
-      idempotent: true,
-      input: z.strictObject({
-        receiptId: z.string().describe("Exact historical receipt ID. Supply it by itself.").optional(),
-        requestKey: z.string().describe("Original submission request key. Use it when the receipt ID is unknown.").optional(),
-        admissionId: z.string().describe("Original admission ID. Pair it with requestKey to look up an admitted submission.").optional(),
-      }),
-      output: z.looseObject({}),
-    },
-    import: {
-      agent: "explicit",
-      description: "Copy selected source and binary artifacts from a trusted-local project directory into sources/<workspace>. Input JSON: {from,to,source:[...],artifacts?:[...],build?:...,overwrite?:boolean}. Set overwrite:true to replace an existing workspace.",
-      input: z.strictObject({
-        input: z.strictObject({
-          from: z.string(),
-          to: z.string(),
-          source: z.array(z.string()),
-          artifacts: z.array(z.strictObject({ path: z.string(), executable: z.boolean().optional() })),
-          build: z.strictObject({ commands: z.array(z.string()), toolchain: z.string(), target: z.string() }),
-          overwrite: z.boolean().optional(),
-        }),
-      }),
-      output: z.strictObject({ path: z.string(), record: z.string(), files: z.int(), bytes: z.int(), materialDigest: z.string() }),
-    },
-    export: {
-      agent: "explicit",
-      description: "Copy a complete own version including binary bytes and executable modes into a trusted-local absolute directory. For updates first use author.source for the exact admitted baseline. Optional overwrite: true replaces that destination after staging; no caller/Run authority.",
-      input: z.strictObject({ input: z.strictObject({ path: z.string(), to: z.string(), overwrite: z.boolean().optional() }) }),
-      output: z.strictObject({ path: z.string(), to: z.string(), files: z.int(), bytes: z.int(), materialDigest: z.string() }),
-    },
-    "validation-report": {
-      readOnly: true,
-      description: "Read full test output or a diagnostic JSON array by tests.reportId or diagnostics.reportId from validate. Append content in order using byte nextOffset until null. Never reruns checks or tests.",
-      input: z.strictObject({ id: z.string(), offset: z.int().nonnegative().optional() }),
-      output: z.strictObject({ id: z.string(), offset: z.int(), size: z.int(), nextOffset: z.int().nullable(), content: z.string() }),
-    },
-    validate: {
-      description: "Validate without publishing. Runs tests by default for both stored paths and local runtime selections. Only actual passing tests plus successful checks give ok:true. Use author.validation-report for full output or diagnostics without executing again. Per frozen install: 120s; per test command: 30s. tests.output previews the last 8 KiB.",
-      input: z.strictObject({
-        path: z.string().describe("Author workspace path such as sources/expense-ledger or packages/expense-ledger/source."),
-        runTests: z.boolean().describe("Run declared tests and discovered suites. Defaults to true. Set false for checks only.").optional(),
-        diagnosticOffset: z.int().min(0).describe("Zero-based diagnostic offset for a fresh typecheck. Positive offsets skip tests. For the original diagnostics use author.validation-report.").optional(),
-        name: z.string().describe("Application name. Required with a local workspace material selection.").optional(),
-        materialDigest: z.string().describe("Optional digest from a previous validation. Use with material to require the same selected bytes.").optional(),
-        material: materialSelection.describe("Local workspace material. Checks the exact selection without copying it into path.").optional(),
-      }),
-      output: z.strictObject({
-        ok: z.boolean(),
-        path: z.string(),
-        checks: z.array(z.strictObject({
-            name: z.string(),
-            ok: z.boolean(),
-            detail: z.string().optional(),
-            guidance: z.string().optional(),
-          })),
-        tests: z.strictObject({
-          ran: z.boolean(),
-          ok: z.boolean().nullable(),
-          exitCode: z.int().nullable(),
-          output: z.string(),
-          outputBytes: z.int().optional(), outputTruncated: z.boolean().optional(), failedStep: z.string().optional(),
-          reportId: z.string().optional(), reportError: z.string().optional(),
-          reason: z.string().nullable(),
-        }),
-        materialDigest: z.string().nullable(),
-        diagnostics: z.strictObject({
-          reportId: z.string().optional(), reportError: z.string().optional(),
-          total: z.int(),
-          shown: z.int(),
-          omitted: z.int(),
-          offset: z.int(),
-          nextOffset: z.int().nullable(),
-          items: z.array(z.strictObject({
-              file: z.string().nullable(),
-              line: z.int().nullable(),
-              column: z.int().nullable(),
-              code: z.int(),
-              message: z.string(),
-              messageTruncated: z.literal(true).optional(),
-            })),
-        }),
-      }),
-    },
+    build: { method: WorkspaceService.method.build, contract: "workspace", agent: "never", visibility: ["modules"] },
+    "observation-points": { method: WorkspaceService.method.observationPoints, agent: "explicit", contract: "workspace", visibility: ["modules"], readOnly: true },
+    plan: { method: WorkspaceService.method.plan },
+    proposals: { method: WorkspaceService.method.proposals, readOnly: true },
+    proposal: { method: WorkspaceService.method.proposal, readOnly: true },
+    revise: { method: WorkspaceService.method.revise },
+    review: { method: WorkspaceService.method.review, contract: "proposals", agent: "never", visibility: ["modules"], readOnly: true },
+    template: { method: WorkspaceService.method.template },
+    write: { method: WorkspaceService.method.write, agent: "explicit", contract: "workspace", visibility: ["modules", "owner"] },
+    read: { method: WorkspaceService.method.read, agent: "explicit", contract: "workspace", visibility: ["modules", "owner"], idempotent: true },
+    list: { method: WorkspaceService.method.list, agent: "explicit", contract: "workspace", visibility: ["modules", "owner"], idempotent: true },
+    deliver: { method: WorkspaceService.method.deliver },
+    stage: { method: WorkspaceService.method.stage, agent: "explicit" },
+    source: { method: WorkspaceService.method.source, agent: "explicit" },
+    checkout: { method: WorkspaceService.method.checkout },
+    import: { method: WorkspaceService.method.import, agent: "explicit" },
+    export: { method: WorkspaceService.method.export, agent: "explicit" },
+    "validation-report": { method: WorkspaceService.method.validationReport, readOnly: true },
+    validate: { method: WorkspaceService.method.validate },
   },
 
   build: {
     assets: [
       "LICENSE",
       ...toolAssets.map(path => `templates/tool/${path}`),
-      "templates/page/.gitignore",
-      "templates/page/AGENTS.md",
-      "templates/page/README.md",
-      "templates/page/bun.lock",
-      "templates/page/index.ts",
-      "templates/page/package.json",
-      "templates/page/preview.ts",
-      "templates/page/preview-tools.ts",
-      "templates/page/src/App.tsx",
-      "templates/page/src/Workspace.tsx",
-      "templates/page/src/checklist.ts",
-      "templates/page/src/pages.ts",
-      "templates/page/test.ts",
+      ...pageAssets.map(path => `templates/page/${path}`),
       {"path":"lib.esnext.d.ts","npm":"typescript/lib/lib.esnext.d.ts","sha256":"2ab096661c711e4a81cc464fa1e6feb929a54f5340b46b0a07ac6bbf857471f0"},
       {"path":"lib.es2024.d.ts","npm":"typescript/lib/lib.es2024.d.ts","sha256":"8fd575e12870e9944c7e1d62e1f5a73fcf23dd8d3a321f2a2c74c20d022283fe"},
       {"path":"lib.es2023.d.ts","npm":"typescript/lib/lib.es2023.d.ts","sha256":"27bdc30a0e32783366a5abeda841bc22757c1797de8681bbe81fbc735eeb1c10"},

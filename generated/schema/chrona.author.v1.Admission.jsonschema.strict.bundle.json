@@ -1,0 +1,82 @@
+{
+  "$defs": {
+    "chrona.author.v1.Admission.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "admissionId": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "requestKey": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "submitter": {
+          "$ref": "#/$defs/chrona.author.v1.Submitter.jsonschema.strict.json"
+        },
+        "target": {
+          "$ref": "#/$defs/chrona.author.v1.Target.jsonschema.strict.json"
+        }
+      },
+      "required": [
+        "admissionId",
+        "requestKey",
+        "target",
+        "submitter"
+      ],
+      "title": "Admission",
+      "type": "object"
+    },
+    "chrona.author.v1.Submitter.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "hash": {
+          "minLength": 1,
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "moduleId": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "moduleId",
+        "hash"
+      ],
+      "title": "Submitter",
+      "type": "object"
+    },
+    "chrona.author.v1.Target.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "expectedActiveHash": {
+          "minLength": 1,
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "moduleId": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "moduleId",
+        "expectedActiveHash"
+      ],
+      "title": "Target",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.Admission.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.Admission.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

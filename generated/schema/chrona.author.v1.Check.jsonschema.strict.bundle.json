@@ -1,0 +1,32 @@
+{
+  "$defs": {
+    "chrona.author.v1.Check.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "guidance": {
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "ok"
+      ],
+      "title": "Check",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.Check.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.Check.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

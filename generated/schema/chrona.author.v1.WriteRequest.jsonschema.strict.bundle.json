@@ -1,0 +1,27 @@
+{
+  "$defs": {
+    "chrona.author.v1.WriteRequest.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "description": "Complete UTF-8 file contents. An empty string clears the file.",
+          "type": "string"
+        },
+        "path": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "content"
+      ],
+      "title": "Write Request",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.WriteRequest.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.WriteRequest.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

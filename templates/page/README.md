@@ -2,7 +2,7 @@
 
 零自定义 CSS 的双语列表管理黄金样板（`src/App.tsx`），直接组合 `@chrona/web-ui` 的吸顶 `PageHeader`、`FilterBar`、`SectionPanel`、`ItemRow`（单主操作 + `⋯` 菜单）与 `Dialog`。
 
-`module.config.ts` 通过 `defineModule` 声明工具，使用 `zod` 定义输入和输出。`index.ts` 用 `defineHandlers<typeof config>` 实现工具，页面由 Web SDK 自动登记。`data.storage` 声明 `checklist` KV 资源，`page` 指向 `src/App.tsx`。标准构建自动打包 `index.ts`、`build.tests` 中的 `test.ts` 和页面 `dist/page.js`。
+在 `proto/chrona/checklist/v1/checklist.proto` 定义请求和响应，重新生成 `generated/` 后在 `module.config.ts` 绑定 `ChecklistService.method` 下的对应方法。`index.ts` 用 `defineHandlers<typeof config>` 实现工具，页面由 Web SDK 自动登记。`data.storage` 声明 `checklist` KV 资源，`page` 指向 `src/App.tsx`。标准构建自动打包 `index.ts`、`build.tests` 中的 `test.ts` 和页面 `dist/page.js`。
 
 在 `src/pages.ts` 中选择布局。默认 `layout = 'document'`，改为 `'workspace'` 即可使用带列表导航和详情的工作台。两种布局共用增删改、筛选和提示。只有工作台可打开其他应用的扩展。
 

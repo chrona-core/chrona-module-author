@@ -1,0 +1,34 @@
+syntax = "proto3";
+package chrona.checklist.v1;
+import "buf/validate/validate.proto";
+
+service ChecklistService {
+  // List the current checklist in insertion order.
+  rpc List(ListRequest) returns (ListResponse);
+  // Add an item with a stable UUID. Repeated IDs leave existing titles unchanged.
+  rpc Add(AddRequest) returns (AddResponse);
+  // Rename an existing item without changing its position.
+  rpc Rename(RenameRequest) returns (RenameResponse);
+  // Remove an existing item by UUID.
+  rpc Remove(RemoveRequest) returns (RemoveResponse);
+}
+message ListRequest {}
+message AddRequest {
+  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.uuid = true];
+  optional string title = 2 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "\\S"];
+}
+message RenameRequest {
+  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.uuid = true];
+  optional string title = 2 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "\\S"];
+}
+message RemoveRequest {
+  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.uuid = true];
+}
+message Item {
+  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.uuid = true];
+  optional string title = 2 [(buf.validate.field).required = true];
+}
+message ListResponse { repeated Item items = 1; }
+message AddResponse { repeated Item items = 1; }
+message RenameResponse { repeated Item items = 1; }
+message RemoveResponse { repeated Item items = 1; }
