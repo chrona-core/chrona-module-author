@@ -234,7 +234,16 @@ function preflightProtobuf(manifest: Record<string, unknown>, material: Material
   }
   if (!files.has(prefix + "descriptor.bin")) throw new Error(`Missing ${prefix}descriptor.bin.`);
   const { parseModuleManifest } = require("chrona/protobuf");
-  const { contracts } = parseModuleManifest(manifest, files);
+  const packageFiles = {
+    id: ref.id,
+    entries: () => [...files.keys()],
+    read: (path: string) => {
+      const bytes = files.get(path);
+      if (!bytes) throw Error(`Missing Protobuf material entry: ${path}`);
+      return new Uint8Array(bytes);
+    },
+  };
+  const { contracts } = parseModuleManifest(manifest, packageFiles);
   if (!contracts) throw new Error("Missing contracts.");
   for (const method of Object.values(ref.methods)) contracts.method(method);
   return ref.methods;
@@ -330,8 +339,12 @@ export function checkMaterial(
     for (const tool of tools) {
       if (!isObject(tool) || typeof tool.name !== "string" || !slug.test(tool.name) || seen.has(tool.name)) throw new Error("Tools require unique valid names.");
       seen.add(tool.name);
-      if (typeof tool.description !== "string" || !tool.description.length || tool.description.length > 500) throw new Error(`Tool ${tool.name} needs a description (1..500 characters).`);
-      if ("method" in tool) throw new Error("Protobuf bindings belong in protobuf.methods.");
+      if (typeof tool.description !== "string" || !tool.description.length) {
+        throw new Error(`Tool ${tool.name} needs a non-empty description.`);
+      }
+      if ("method" in tool && manifest.manifestVersion !== 2) {
+        throw new Error("Protobuf method bindings require manifestVersion 2.");
+      }
       if (Object.hasOwn(methods, tool.name)) {
         if ("parameters" in tool || "output" in tool) throw new Error(`Protobuf tool ${tool.name} repeats a legacy contract.`);
       } else {

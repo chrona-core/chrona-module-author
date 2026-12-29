@@ -43,14 +43,25 @@ export async function previewMaterials(root: string, id: string) {
       }
     }
   }
-  return files;
+  const packageFiles = {
+    id,
+    entries: () => [...files.keys()],
+    read: (path: string) => {
+      const bytes = files.get(path);
+      if (!bytes) throw Error(`Missing Protobuf material entry: ${path}`);
+      return new Uint8Array(bytes);
+    },
+    // Keep the small read-only lookup used by older page preview helpers.
+    get: (path: string) => files.get(path),
+  };
+  return packageFiles;
 }
 
 export async function previewTools(file: string) {
   const raw = await Bun.file(file).json();
   const methods = raw.protobuf?.methods;
-  if (raw.tools.some((tool: object) => 'method' in tool)) throw Error('Unexpected inline method');
   const legacy = raw.manifestVersion === 1 && !('protobuf' in raw);
+  if (legacy && raw.tools.some((tool: object) => 'method' in tool)) throw Error('Unexpected inline method');
   if (!legacy && (raw.manifestVersion !== 2 || !methods || 'descriptor' in raw.protobuf || 'schemas' in raw.protobuf)) {
     throw Error('Expected a compact Protobuf reference');
   }
@@ -60,8 +71,7 @@ export async function previewTools(file: string) {
     : { manifest: raw, contracts: undefined };
   if (files && !contracts) throw Error('Protobuf contracts unavailable');
   function schema(typeName: string) {
-    const bytes = files!.get(`contracts/protobuf/${raw.protobuf.id}/schema/${typeName}.jsonschema.strict.bundle.json`);
-    if (!bytes) throw Error(`Missing schema for ${typeName}`);
+    const bytes = files!.read(`contracts/protobuf/${raw.protobuf.id}/schema/${typeName}.jsonschema.strict.bundle.json`);
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   }
   type Tool = { name: string; visibility: string[]; parameters?: object; output?: object };
