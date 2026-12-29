@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { compileModuleOutput, moduleManifestSchema } from "@chrona/contracts/steward";
+import { compileModuleOutput, loadModuleProtobuf, moduleManifestSchema } from "@chrona/contracts/steward";
 import { buildModule, prepareModule } from "../Chrona/apps/cli/src/config";
 import { buildDeclaration } from "../Chrona/packages/host/src/runtime/build-declaration";
 import { createScriptSandbox } from "../Chrona/packages/host/src/runtime/script-sandbox";
@@ -9,6 +9,8 @@ import { normalizedToolInputSchema } from "../Chrona/packages/kernel/src/modules
 import { validateToolArgs } from "../Chrona/packages/kernel/src/modules/module-tool-contract";
 import { authorTool, type AuthorContext } from "./workflow";
 import { explainValidation } from "./validate";
+import { previewMaterials } from "./templates/page/preview-tools";
+import { toolAssets } from "./tool-assets";
 import { createSourceFiles } from "./files";
 
 const workspaceCalls = { declaration: "export interface ChronaCalls {}\n" };
@@ -26,7 +28,10 @@ function checkGuidance(steps: string[], page = false, saved = false) {
 async function templateDeclaration(files: Map<string, string>) {
   const source = files.get("module.config.ts")!;
   expect(source).toContain("export default defineModule(");
-  expect(source).toContain("from 'zod'");
+  if (files.has("generated/descriptor.bin")) {
+    expect(source).toContain("EchoService.method.execute");
+    expect(source).not.toContain("from 'zod'");
+  } else expect(source).toContain("from 'zod'");
   expect(files.get("index.ts")).toContain("defineHandlers<typeof config>");
   expect(JSON.parse(files.get("package.json")!).devDependencies.zod).toBe("4.6.7");
   expect(Bun.JSONC.parse(files.get("bun.lock")!)).toMatchObject({ packages: { zod: ["zod@4.6.7", "", {}, expect.any(String)] } });
@@ -35,25 +40,25 @@ async function templateDeclaration(files: Map<string, string>) {
     const project = join(root, "source"), cache = process.env.CHRONA_TEST_CACHE ?? join(root, "cache");
     for (const [path, content] of files) {
       await mkdir(join(project, path, ".."), { recursive: true });
-      await writeFile(join(project, path), content);
+      await writeFile(join(project, path), content, path.endsWith(".bin") ? "base64" : "utf8");
     }
     await prepareModule(project, cache);
     return (await buildDeclaration(project, cache)).declaration;
   } finally { await rm(root, { recursive: true, force: true }); }
 }
 
-test("[AUTHOR-023] [AUTHOR-001] [CONFIG-004] template returns a deterministic valid starter without touching files", async () => {
+test("[SDK-084] [AUTHOR-023] [AUTHOR-001] [CONFIG-004] template returns a deterministic valid starter without touching files", async () => {
   const context: AuthorContext = { self: { moduleId: "author-id", hash: "a".repeat(64) }, get files(): never { throw new Error("template must not access files"); }, async call() { throw new Error("template must not make routed calls"); } };
   const description = 'Track "expenses"\nby category';
   const output = await authorTool(context, "template", { name: "expenses", description }, { kind: "owner" }) as { kind: string; files: { path: string; content: string }[]; next: string[] };
   expect(output.kind).toBe("module-template");
   const files = new Map(output.files.map(file => [file.path, file.content]));
-  expect([...files.keys()]).toEqual([".gitignore", "module.config.ts", "package.json", "bun.lock", "index.ts", "test.ts"]);
+  expect([...files.keys()]).toEqual([".gitignore", "module.config.ts", ...toolAssets, "index.ts", "test.ts"]);
   const { manifest, build } = await templateDeclaration(files);
-  expect(manifest).toMatchObject({ manifestVersion: 1, version: "0.1.0", name: "expenses", description, entry: "index.ts", uses: [], tests: ["test.ts"] });
+  expect(manifest).toMatchObject({ manifestVersion: 2, version: "0.1.0", name: "expenses", description, entry: "index.ts", uses: [], tests: ["test.ts"] });
   expect(manifest.tools).toMatchObject([{ name: "execute", visibility: ["owner"], idempotent: true,
-    parameters: { properties: { input: { type: "string" } }, required: ["input"] },
-    output: { properties: { json: { type: "string" } }, required: ["json"], additionalProperties: false } }]);
+    readOnly: true, description: "Echo the input as JSON." }]);
+  expect(manifest.protobuf?.methods).toEqual({ execute: "chrona.starter.v1.EchoService/Execute" });
   expect(build.map(step => step.outputs)).toEqual([["index.ts"], ["test.ts"]]);
   checkGuidance(output.next);
 
@@ -104,7 +109,8 @@ test("[AUTHOR-023] page template writes the same bytes to a new workspace and re
       }
       if (target === "web.catalog") {
         expect(args).toEqual({ sdk: true });
-        const sdk = join(import.meta.dir, "../chrona-module-web/sdk");
+        const sdk = process.env.CHRONA_TEST_WEB_SDK;
+        if (!sdk) throw new Error("Set CHRONA_TEST_WEB_SDK to the Web SDK directory.");
         return { sdk: { buildPageJs: await readFile(join(sdk, "build-page.js"), "utf8"), webUiDts: await readFile(join(sdk, "web-ui.d.ts"), "utf8") } };
       }
       throw new Error(`unexpected call: ${target}`);
@@ -213,13 +219,14 @@ test("[AUTHOR-016] validate rejects unsupported nested parameter keywords", asyn
       throw new Error(`Unexpected call: ${target}`);
     } };
     const owner = { kind: "owner" };
-    await authorTool(context, "template", { name: "folders", description: "Rank folders", to: join(root, "source") }, owner);
-    const cache = join(root, "cache");
-    await prepareModule(join(root, "source"), cache);
-    await buildModule(join(root, "source"), workspace, { cache });
+    // This case targets the legacy keyword subset. The tool starter now uses a method.
+    await mkdir(workspace);
+    await writeFile(join(workspace, "index.ts"), "export {};\n");
+    await writeFile(join(workspace, "test.ts"), "export {};\n");
     const manifestPath = join(workspace, "module.json");
-    await chmod(manifestPath, 0o600);
-    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    const manifest = { manifestVersion: 1, version: "0.1.0", name: "folders", entry: "index.ts", tests: ["test.ts"], tools: [{
+      name: "rank", description: "Rank folders", parameters: { type: "object", properties: {} as Record<string, unknown> }, output: { type: "object" },
+    }] };
     const input = { name: "folders", path: "sources/folders",
       material: { from: workspace, source: ["module.json", "index.ts", "test.ts"], build: { commands: [], toolchain: "bun", target: "runtime" } } };
     for (const [key, parameter] of Object.entries({
@@ -311,8 +318,14 @@ test("[AUTHOR-026] [AUTHOR-025] deliver accepts a tested official tool build and
     const owner = { kind: "owner" }, name = "review-app";
     await expect(authorTool(context,'template',{name:'failed-name', description:'Occupied', to:join(root,'private')},owner)).rejects.toThrow();
     await authorTool(context, "template", { name, description: "Review fixture", variant: "tool", to: project }, owner);
+    const proto = join(project, "proto/chrona/starter/v1/echo.proto");
+    await writeFile(proto, (await readFile(proto, "utf8")).replace('Echo the input as JSON.', '记录消费或查询合计。'));
+    const generator = process.env.CHRONA_PROTO_GENERATOR;
+    if (!generator) throw new Error("Set CHRONA_PROTO_GENERATOR to the Chrona generator executable.");
+    const generated = Bun.spawnSync([generator, "--input", "proto", "--out", "generated"], { cwd: project });
+    expect(generated.exitCode, generated.stderr.toString()).toBe(0);
     const config = join(project, "module.config.ts");
-    await writeFile(config, (await readFile(config, "utf8")).replace("defineModule({", 'defineModule({ data: {schema:1, storage:{ledger:{kind:"sqlite"}}}, skills: [{ name: "review-guide", description: "Review", entry: "SKILL.md" }],').replace('Echo the input as JSON.', '记录消费或查询合计。').replace('readOnly: true,','').replace('idempotent: true','idempotent: false'));
+    await writeFile(config, (await readFile(config, "utf8")).replace("defineModule({", 'defineModule({ data: {schema:1, storage:{ledger:{kind:"sqlite"}}}, skills: [{ name: "review-guide", description: "Review", entry: "SKILL.md" }],').replace('readOnly: true,','').replace('idempotent: true','idempotent: false'));
     await writeFile(join(project,'index.ts'), `import { defineHandlers } from 'chrona';
 import { storage } from 'chrona/storage';
 import type config from './module.config';
@@ -378,7 +391,7 @@ try {
       name, material, materialDigest: report.materialDigest, project: {from: project, files}, to,
     }, owner);
     const restore = (release: string, to: string) => authorTool(context, 'restore', {release, to, materialDigest: report.materialDigest}, owner);
-    const files = ['README.md','module.config.ts','SKILL.md','test.ts','bun.lock','package.json'];
+    const files = ['README.md','module.config.ts','SKILL.md','test.ts',...toolAssets];
     const incomplete = join(root, 'incomplete');
     await deliver('packages/incomplete', files);
     await restore('packages/incomplete', incomplete);
@@ -390,6 +403,7 @@ try {
     await restore('packages/review-app', restored);
     expect(await readFile(join(restored,'README.md'),'utf8')).toBe(content);
     expect(await readFile(join(restored, "module.config.ts"), "utf8")).toBe(await readFile(config, "utf8"));
+    for (const path of toolAssets) expect(await readFile(join(restored, path))).toEqual(await readFile(join(project, path)));
     const rebuilt = join(root, 'rebuilt');
     await prepareModule(restored, cache);
     await buildModule(restored, rebuilt, { cache });
@@ -401,14 +415,30 @@ try {
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 60000);
 
-test("[AUTHOR-011] [AUTHOR-025] ordinary author material workflow passes the offline SDK author harness", async () => {
+test("[SDK-084] [AUTHOR-011] [AUTHOR-025] ordinary author material workflow passes the offline SDK author harness", async () => {
   const dataDir = await mkdtemp("/tmp/chrona-author-harness-");
   try {
     const code = join(dataDir, "platform", "store", "author");
     await mkdir(code, { recursive: true });
     await cp(join(process.env.CHRONA_TEST_RELEASE ?? join(import.meta.dirname, "../release"), "author"), code, { recursive: true });
     const manifest = moduleManifestSchema.parse(JSON.parse(await readFile(join(code, "module.json"), "utf8")));
-    expect(manifest.tools.every(tool => tool.output)).toBe(true);
+    const contracts = loadModuleProtobuf(manifest, await previewMaterials(code, manifest.protobuf!.id))!;
+    const methods = manifest.protobuf!.methods;
+    expect(methods["observation-points"]).toBe("chrona.author.v1.WorkspaceService/ObservationPoints");
+    const inventory = manifest.tools.find(tool => tool.name === "observation-points")!;
+    expect(inventory).toMatchObject({ contract: "workspace", readOnly: true, visibility: ["modules"] });
+    expect(inventory.parameters).toBeUndefined();
+    expect(inventory.output).toBeUndefined();
+    const rpc = contracts.method(methods[inventory.name]!);
+    const request = { moduleId: "", hash: "" };
+    expect(rpc.input.toJson(rpc.input.fromBinary(rpc.input.toBinary(rpc.input.fromJson(request))))).toEqual(request);
+    expect(rpc.output.toJson(rpc.output.fromJson({ json: "" }))).toEqual({ json: "" });
+    for (const invalid of [{}, { hash: "" }, { moduleId: "" }, { ...request, hash: null }, { ...request, moduleId: 0 }, { ...request, extra: true }]) {
+      expect(() => rpc.input.fromJson(invalid)).toThrow();
+    }
+    for (const invalid of [{}, { json: null }, { json: 0 }, { json: "", extra: true }]) {
+      expect(() => rpc.output.fromJson(invalid)).toThrow();
+    }
     const checkout = manifest.tools.find(tool => tool.name === "checkout")!;
     const checkoutArgs = { moduleId: "fixture-id", hash: "a".repeat(64), to: "sources/mail-review" };
     expect(validateToolArgs(checkout, checkoutArgs)).toEqual(checkoutArgs);
@@ -436,7 +466,12 @@ test("[AUTHOR-011] [AUTHOR-025] ordinary author material workflow passes the off
     expect(new Set(examples.map(example => example.tool)).size).toBe(manifest.tools.length);
     for (const example of examples) {
       const declaration = manifest.tools.find(tool => tool.name === example.tool)!;
-      expect(compileModuleOutput(declaration.output!).safeParse(example.output).success, example.tool).toBe(true);
+      if (Object.hasOwn(methods, declaration.name)) {
+        const codec = contracts.method(methods[declaration.name]!).output;
+        expect(codec.toJson(codec.fromJson(example.output))).toEqual(example.output);
+      } else {
+        expect(compileModuleOutput(declaration.output!).safeParse(example.output).success, example.tool).toBe(true);
+      }
     }
   } finally { await rm(dataDir, { recursive: true, force: true }); }
 }, 120_000);

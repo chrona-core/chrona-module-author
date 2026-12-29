@@ -257,6 +257,7 @@ export function renderWorkspacePreload(options: { processHelper?: string; hasWeb
     '      ["chrona/storage", "storage.ts"],',
     '      ["chrona/testing", "testing.ts"],',
     '      ["chrona/preview", "preview.ts"],',
+    '      ["chrona/protobuf", "protobuf.ts"],',
     '      ["chrona/process", "process.ts"],',
     '      ["chrona/transport", "transport.ts"],',
     "    ]) {",
@@ -276,6 +277,7 @@ export function workspaceCompilerOptions(options: { hasChrona: boolean; hasWebUi
       "chrona/storage": ["./.chrona/chrona/storage.d.ts"],
       "chrona/testing": ["./.chrona/chrona/testing.d.ts"],
       "chrona/preview": ["./.chrona/chrona/preview.d.ts"],
+      "chrona/protobuf": ["./.chrona/chrona/protobuf.d.ts"],
       "chrona/process": ["./.chrona/chrona/process.d.ts"],
       "chrona/transport": ["./.chrona/chrona/transport.d.ts"],
     });

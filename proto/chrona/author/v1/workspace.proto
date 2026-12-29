@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package chrona.author.v1;
+
+import "buf/validate/validate.proto";
+
+service WorkspaceService {
+  // Read the approved QQ pilot observation inventory for the supplied exact active version. A failed probe (including the 3s deadline) is not an empty inventory.
+  rpc ObservationPoints(ObservationPointsRequest) returns (ObservationPointsResponse);
+}
+
+message ObservationPointsRequest {
+  // Module ID of the selected QQ dependency.
+  optional string module_id = 1 [(buf.validate.field).required = true];
+  // Active version hash for the exact target check.
+  optional string hash = 2 [(buf.validate.field).required = true];
+}
+
+message ObservationPointsResponse {
+  // Observation inventory as returned by QQ.
+  optional string json = 1 [(buf.validate.field).required = true];
+}

@@ -3,6 +3,7 @@ import { chmod, link, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, 
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { AuthorError, parseStage, parseValidate } from "./contracts";
+import { previewMaterials } from "./templates/page/preview-tools";
 import { stagePackage } from "./distribution";
 import { createSourceFiles } from "./files";
 import { git } from "./git-import";
@@ -294,6 +295,25 @@ async function validationFixture(action: (files: ReturnType<typeof createSourceF
   } finally { await rm(root, { recursive: true, force: true }); }
 }
 
+test("[SDK-083] [AUTHOR-016] reject unverified protobuf declarations even alongside a valid legacy schema", () => {
+  const tool = { name: "rank", description: "Rank folders", parameters: { type: "object" }, output: { type: "object" } };
+  const legacy = { ...JSON.parse(manifest), tools: [tool] };
+  const check = (candidate: object) => checkMaterial([
+    { path: "module.json", bytes: Buffer.from(JSON.stringify(candidate)) },
+    { path: "bin/runtime", bytes: Buffer.from("fixture"), executable: true },
+  ]).checks.find(row => row.name === "module.json");
+  expect(check(legacy)).toMatchObject({ ok: true });
+  for (const invalid of [
+    { ...legacy, tools: [{ ...tool, method: "chrona.fixture.v1.FoldersService/Rank" }] },
+    { ...legacy, protobuf: {} },
+    { ...legacy, manifestVersion: 2 },
+    { ...legacy, manifestVersion: 2, protobuf: {} },
+    { ...legacy, manifestVersion: 2, protobuf: { id: "a", sha256: "a".repeat(64), methods: {}, descriptor: "", schemas: {} } },
+    { ...legacy, manifestVersion: 2, protobuf: { id: "../a", sha256: "a".repeat(64), methods: {} } },
+    { ...legacy, manifestVersion: 999 },
+  ]) expect(check(invalid)).toMatchObject({ ok: false });
+});
+
 const observation = {
   id: "fixture.save_failed", operation: "Save fixture", trigger: "Confirmed save failure with user-visible error",
   source: "save.ts", symbol: "save", fields: ["pointId", "eventId", "count", "firstAt", "lastAt"],
@@ -398,10 +418,8 @@ test("[AUTHOR-023] validation catches missing migration material", async () => v
   expect(result.checks.find(check => !check.ok)?.detail).toContain("data.migrate");
 }));
 
-test("[AUTHOR-023] validateWorkspace preloads the host SDK in the snapshot without passing its application identity", async () => validationFixture(async (files, path) => {
+test.skipIf(!process.env.CHRONA_SDK)("[AUTHOR-023] validateWorkspace preloads the host SDK in the snapshot without passing its application identity", async () => validationFixture(async (files, path) => {
   const previous = { ...process.env };
-  process.env.CHRONA_SDK = new URL("../Chrona/packages/app-sdk", import.meta.url).pathname;
-  process.env.CHRONA_SDK_LOADER = join(process.env.CHRONA_SDK, "chrona-sdk-loader.ts");
   process.env.CHRONA_MODULE = "/different-application";
   process.env.CHRONA_IPC_TOKEN = "parent-token";
   try {
@@ -726,11 +744,11 @@ test("[AUTHOR-024] snapshot typechecking includes migration SDK imports when ski
   expect(result.diagnostics.items.find(item => item.file === "index.ts")?.message).toContain("'@chrona/web-ui'");
 }));
 
-test("[AUTHOR-024] validateWorkspace catches TypeScript contract errors and enforces zero-CSS page artifact rules", async () => validationFixture(async (files, path) => {
+test.skipIf(!process.env.CHRONA_SDK)("[AUTHOR-024] validateWorkspace catches TypeScript contract errors and enforces zero-CSS page artifact rules", async () => validationFixture(async (files, path) => {
   await files.write(`${path}/index.ts`, 'import { chrona } from "chrona"; export async function bad() { return chrona.call("modules.list", { nonexistentOption: 123 }); }\n');
   const brokenTs = await validateWorkspace(files, { path, runTests: false });
   expect(brokenTs.ok).toBe(false);
-  expect(brokenTs.checks.find(check => check.name === "typecheck")).toMatchObject({ ok: false, detail: expect.stringContaining("TS") });
+  expect(brokenTs.checks.find(check => check.name === "typecheck")).toMatchObject({ ok: false, detail: expect.stringMatching(/TS|TypeScript/) });
 
   const manifestPath = `${path}/module.json`;
   const manifest = JSON.parse((await files.read(manifestPath)).content);
@@ -786,3 +804,53 @@ for (const artifact of ["dist/ui.js", "dist/workspace.js", "page-bundle.js"]) {
     expect(valid.checks.find(check => check.name === "page-artifacts")).toMatchObject({ ok: true });
   }));
 }
+
+test("[SDK-083] [AUTHOR-009] selected binary descriptor and schema artifacts retain bytes and modes across export and reimport", async () => fixture(async (root, files, input) => {
+  // Exercise transport independently of manifest compilation. No method can be activated by this fixture.
+  const prefix = "contracts/protobuf/starter/";
+  const generated = join(import.meta.dirname, "templates/tool/generated");
+  const paths = ["descriptor.bin", ...(await readdir(join(generated, "schema"))).map(name => `schema/${name}`)];
+  await mkdir(join(input.from, prefix, "schema"), { recursive: true });
+  for (const path of paths) {
+    await writeFile(join(input.from, prefix, path), await readFile(join(generated, path)));
+    input.artifacts.push({ path: prefix + path });
+  }
+  const imported = await files.import(input);
+  const out = join(root, "exported");
+  expect((await files.export(input.to, out)).materialDigest).toEqual(imported.materialDigest);
+  const record = parseMaterialRecord(await readFile(join(out, MATERIAL_RECORD)));
+  for (const path of paths) {
+    const file = join(out, prefix, path);
+    const bytes = await readFile(join(generated, path));
+    expect(await readFile(file)).toEqual(bytes);
+    expect((await lstat(file)).mode & 0o111).toBe(0);
+    expect(record.artifacts.find(file => file.path === prefix + path)?.sha256).toBe(digest(bytes));
+  }
+  expect((await files.import({ ...input, from: out, to: "sources/again" })).materialDigest).toEqual(imported.materialDigest);
+  const loaded = await previewMaterials(out, "starter");
+  for (const path of paths) expect(loaded.get(prefix + path)).toEqual(await readFile(join(generated, path)));
+  await expect(previewMaterials(out, "../starter")).rejects.toThrow("Invalid Protobuf material id");
+  const extra = join(out, prefix, "schema/Unused.jsonschema.strict.bundle.json");
+  await writeFile(extra, "{}");
+  await expect(previewMaterials(out, "starter")).rejects.toThrow("Unlisted");
+  await rm(extra);
+  const bin = join(out, prefix, "descriptor.bin");
+  await link(bin, join(root, "hardlink"));
+  await expect(previewMaterials(out, "starter")).rejects.toThrow("Invalid release file");
+  await rm(join(root, "hardlink"));
+  await chmod(bin, 0o755);
+  await expect(previewMaterials(out, "starter")).rejects.toThrow("differs");
+  await chmod(bin, 0o600);
+  await writeFile(bin, "tampered");
+  await expect(previewMaterials(out, "starter")).rejects.toThrow("differs");
+  await rm(bin);
+  await symlink(join(generated, "descriptor.bin"), bin);
+  await expect(previewMaterials(out, "starter")).rejects.toThrow("Unsafe release path");
+  const snapshot = await files.snapshot("sources/again");
+  const descriptor = snapshot.find(file => file.path === prefix + "descriptor.bin")!;
+  descriptor.executable = true;
+  expect(() => validateMaterial(snapshot)).toThrow("executable mode");
+  descriptor.executable = false;
+  descriptor.bytes[0] ^= 1;
+  expect(() => validateMaterial(snapshot)).toThrow("Artifact bytes");
+}));

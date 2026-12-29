@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { candidateReceiptSchema, compileModuleOutput, moduleManifestSchema } from "@chrona/contracts/steward";
+import { dirname, join } from "node:path";
+import { candidateReceiptSchema, compileModuleOutput, loadModuleProtobuf, moduleManifestSchema } from "@chrona/contracts/steward";
+import { previewMaterials } from "../templates/page/preview-tools";
 import fc from "fast-check";
 import { authorTool, type AuthorContext } from "../workflow";
 
@@ -11,7 +12,12 @@ test("[AUTHOR-016] Author publishes only foreground authoring tools for general 
   const manifest = moduleManifestSchema.parse(JSON.parse(await readFile(manifestPath, "utf8")));
   expect(manifest.admin).toBe(true);
   expect([...manifest.uses].sort()).toEqual(["agent.skill-set", "chat.proposal-context", "chat.proposal-saved", "modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
-  expect(manifest.tools.every(tool => tool.output)).toBe(true);
+  const contracts = loadModuleProtobuf(manifest, await previewMaterials(dirname(manifestPath), manifest.protobuf!.id));
+  for (const tool of manifest.tools) {
+    const methods = manifest.protobuf!.methods;
+    if (Object.hasOwn(methods, tool.name)) expect(contracts?.method(methods[tool.name]!).output).toBeDefined();
+    else expect(tool.output).toBeDefined();
+  }
   expect(manifest.tools.filter(tool => tool.agentCallable !== false && tool.agentTool !== false).map(tool => tool.name).sort())
     .toEqual(["checkout", "deliver", "plan", "proposal", "proposals", "receipt", "restore", "revise", "template", "validate", "validation-report"]);
   expect(manifest.tools.find(tool => tool.name === "validation-report")).toMatchObject({ readOnly: true, visibility: ["owner"] });

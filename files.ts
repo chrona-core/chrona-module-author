@@ -6,6 +6,7 @@ import { AuthorError, fail, relative, sourceDir, materialDir } from "./contracts
 import { digest, MATERIAL_LIMITS, MATERIAL_RECORD, parseMaterialRecord, SOURCE_LIMITS, validateMaterial, materialSummary, type ImportMaterial, type MaterialRecord, type MaterialFile, workspaceDirectory } from "./material";
 import { buildObservationInventory, OBSERVATION_DECLARATIONS, OBSERVATION_INVENTORY } from "./observation";
 import { checkDeliveryPlan, PLAN_FILE } from "./plan";
+import type { TemplateFile } from "./template";
 import { publishDirectory } from "./publish";
 export { SOURCE_LIMITS } from "./material";
 export type { MaterialFile } from "./material";
@@ -468,10 +469,10 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
       const parts = visible(path);
       return scope(async (scope, root) => snapshotFiles(scope, await directory(scope, root, parts)));
     },
-    async writeTemplate(to: string, files: { path: string; content: string }[]) {
+    async writeTemplate(to: string, files: TemplateFile[]) {
       to = workspaceDirectory(to);
       external(to);
-      const material = files.map(file => ({ path: relative(file.path), bytes: Buffer.from(file.content) }));
+      const material = files.map(file => ({ path: relative(file.path), bytes: Buffer.from(file.content, file.encoding) }));
       validateMaterial(material);
       return scope(async (scope) => {
         const parent = await absoluteDirectory(scope, dirname(to));

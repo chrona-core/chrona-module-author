@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { change, type RecordItem } from './src/checklist';
+import { previewTools } from './preview-tools';
 import { pages } from './src/pages';
 
-const manifest = await Bun.file('../release/module.json').json();
+const { manifest, tools } = await previewTools('../release/module.json');
 const assets = process.env.CHRONA_WEB_ASSETS;
 if (!assets || !await Bun.file(join(assets, 'web-entry.ts')).exists()) {
   throw Error('Set CHRONA_WEB_ASSETS to a matching built Chrona Web directory.');
@@ -23,9 +24,9 @@ class ModelError extends Error {
 }
 await mkdir(data);
 await Bun.write(join(data, 'web-host.json'), JSON.stringify({ apiKey: setupKey }));
-const ownerTools = manifest.tools.map((tool: { name: string; visibility: string[]; parameters: object; output: object }) => ({
-  target: { moduleId: app.id, tool: tool.name }, label: `${app.name}.${tool.name}`, moduleId: app.id,
-  visibility: tool.visibility, inputSchema: { ...tool.parameters, additionalProperties: false }, outputSchema: tool.output,
+const ownerTools = tools.map(({ name, visibility, inputSchema, outputSchema }) => ({
+  target: { moduleId: app.id, tool: name }, label: `${app.name}.${name}`, moduleId: app.id,
+  visibility, inputSchema, outputSchema,
 }));
 const disconnect: (() => void | Promise<void>)[] = [];
 Reflect.set(globalThis, 'chronaPreview', {
@@ -41,8 +42,14 @@ Reflect.set(globalThis, 'chronaPreview', {
         ? target.startsWith(app.name + '.') && target.slice(app.name.length + 1)
         : target.moduleId === app.id && target.tool;
       if (tool) {
-        records = change(records, tool, args);
-        return { items: records };
+        const declaration = tools.find(item => item.name === tool);
+        if (!declaration) throw new ModelError('not_found', 'Unknown tool');
+        const { rpc } = declaration;
+        rpc?.input.fromJson(args);
+        const result = { items: change(records, tool, args) };
+        rpc?.output.fromJson(result);
+        records = result.items;
+        return result;
       }
       switch (target) {
         case 'modules.list': return { items: [app] };

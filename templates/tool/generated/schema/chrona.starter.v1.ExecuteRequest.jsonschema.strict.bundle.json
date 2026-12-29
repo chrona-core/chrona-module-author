@@ -1,0 +1,22 @@
+{
+  "$defs": {
+    "chrona.starter.v1.ExecuteRequest.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "description": "Text to echo, including the empty string.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "input"
+      ],
+      "title": "Execute Request",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.starter.v1.ExecuteRequest.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.starter.v1.ExecuteRequest.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

@@ -1,0 +1,27 @@
+{
+  "$defs": {
+    "chrona.author.v1.ObservationPointsRequest.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "hash": {
+          "description": "Active version hash for the exact target check.",
+          "type": "string"
+        },
+        "moduleId": {
+          "description": "Module ID of the selected QQ dependency.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "moduleId",
+        "hash"
+      ],
+      "title": "Observation Points Request",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.ObservationPointsRequest.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.ObservationPointsRequest.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

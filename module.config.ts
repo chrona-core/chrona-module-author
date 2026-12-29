@@ -1,5 +1,7 @@
 import { defineModule } from "chrona";
 import { z } from "zod";
+import { toolAssets } from "./tool-assets";
+import { WorkspaceService } from "./generated/ts/chrona/author/v1/workspace_pb";
 
 const reference = z.strictObject({ id: z.string().regex(/^[0-9a-f-]{36}$/), version: z.int().positive() });
 const receiptRef = z.strictObject({ id: z.string(), version: z.number() });
@@ -57,11 +59,9 @@ export default defineModule({
     "observation-points": {
       agent: "explicit",
       contract: "workspace",
-      description: "Read the approved QQ pilot observation inventory for the supplied exact active version. A failed probe (including the 3s deadline) is not an empty inventory.",
+      method: WorkspaceService.method.observationPoints,
       visibility: ["modules"],
       readOnly: true,
-      input: z.strictObject({ moduleId: z.string(), hash: z.string() }),
-      output: z.strictObject({ json: z.string() }),
     },
     plan: {
       description: "Create the FIRST proposal only. Ask about material unresolved choices first. Send only title and content, never base or placeholder fields. Wait for the user's feedback. Never require particular wording.",
@@ -97,7 +97,7 @@ export default defineModule({
         kind: z.literal("module-template"),
         name: z.string(),
         path: z.string().optional(),
-        files: z.array(z.strictObject({ path: z.string(), content: z.string().optional() })),
+        files: z.array(z.strictObject({ path: z.string(), content: z.string().optional(), encoding: z.literal("base64").optional() })),
         next: z.array(z.string()),
       }),
     },
@@ -316,6 +316,7 @@ export default defineModule({
   build: {
     assets: [
       "LICENSE",
+      ...toolAssets.map(path => `templates/tool/${path}`),
       "templates/page/.gitignore",
       "templates/page/AGENTS.md",
       "templates/page/README.md",
@@ -323,6 +324,7 @@ export default defineModule({
       "templates/page/index.ts",
       "templates/page/package.json",
       "templates/page/preview.ts",
+      "templates/page/preview-tools.ts",
       "templates/page/src/App.tsx",
       "templates/page/src/Workspace.tsx",
       "templates/page/src/checklist.ts",

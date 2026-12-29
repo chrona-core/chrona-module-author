@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
+import { toolAssets } from "./tool-assets";
 
 export type TemplateInput = { name: string; description: string; variant?: "tool" | "page"; to?: string };
-export type TemplateFile = { path: string; content: string };
+export type TemplateFile = { path: string; content: string; encoding?: "base64" };
 
 function nextSteps(input: TemplateInput) {
   const page = input.variant === "page";
   return [
-    ...(!input.to ? ["Write the returned files to the application workspace."] : []),
-    page ? "Read AGENTS.md; choose the layout in src/pages.ts." : "Replace the echo example in module.config.ts, index.ts and test.ts.",
+    ...(!input.to ? ["Write the returned files to the application workspace." + (page ? "" : " Decode files marked base64 before writing.")] : []),
+    page ? "Read AGENTS.md; choose the layout in src/pages.ts." : "Replace the echo example in proto/, module.config.ts, index.ts and test.ts. Regenerate generated/ with the matching Chrona protobuf generator after changing proto/.",
     "chrona package prepare . --cache ../cache",
     "chrona package build . ../release --cache ../cache" + (page ? " --web-sdk .chrona/web-ui/build-page.js" : ""),
     "Run bun test.ts in ../release with the Chrona SDK.",
@@ -16,9 +17,17 @@ function nextSteps(input: TemplateInput) {
 
 export function moduleTemplate(input: TemplateInput): { kind: "module-template"; name: string; files: TemplateFile[]; next: string[] } {
   if (input.variant === "page") return pageTemplate(input);
-  const devDependencies = { zod: "4.6.7" };
+  const assets = toolAssets.map((path): TemplateFile => {
+    const url = new URL(`./templates/tool/${path}`, import.meta.url);
+    if (path.endsWith(".bin")) return { path, encoding: "base64", content: readFileSync(url).toString("base64") };
+    const content = readFileSync(url, "utf8");
+    if (path === "package.json" || path === "bun.lock") {
+      return { path, content: content.replace('"name": "starter"', `"name": ${JSON.stringify(input.name)}`) };
+    }
+    return { path, content };
+  });
   const config = `import { defineModule } from 'chrona';
-import { z } from 'zod';
+import { EchoService } from './generated/ts/chrona/starter/v1/echo_pb';
 
 export default defineModule({
   name: ${JSON.stringify(input.name)},
@@ -26,11 +35,9 @@ export default defineModule({
   description: ${JSON.stringify(input.description)},
   tools: {
     execute: {
-      description: 'Echo the input as JSON.',
+      method: EchoService.method.execute,
       idempotent: true,
       readOnly: true,
-      input: z.strictObject({ input: z.string() }),
-      output: z.strictObject({ json: z.string() }),
     },
   },
   build: { tests: ['test.ts'] },
@@ -42,11 +49,7 @@ export default defineModule({
     files: [
       { path: ".gitignore", content: "node_modules/\ndist/\n.chrona/\nbunfig.toml\ntsconfig.json\n" },
       { path: "module.config.ts", content: config },
-      { path: "package.json", content: JSON.stringify({ name: input.name, private: true, devDependencies }, null, 2) + "\n" },
-      { path: "bun.lock", content: JSON.stringify({
-        lockfileVersion: 2, configVersion: 1, workspaces: { "": { name: input.name, devDependencies } },
-        packages: { zod: ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="] },
-      }, null, 2) + "\n" },
+      ...assets,
       { path: "index.ts", content: `import type config from './module.config';
 import { defineHandlers } from 'chrona';
 
@@ -64,7 +67,7 @@ export default defineHandlers<typeof config>({
 }
 
 const pageFiles = [
-  ".gitignore", "AGENTS.md", "README.md", "bun.lock", "index.ts", "package.json", "preview.ts",
+  ".gitignore", "AGENTS.md", "README.md", "bun.lock", "index.ts", "package.json", "preview.ts", "preview-tools.ts",
   "src/App.tsx", "src/checklist.ts", "src/pages.ts", "src/Workspace.tsx", "test.ts",
 ];
 

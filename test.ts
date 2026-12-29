@@ -198,6 +198,9 @@ try {
   assert.equal((await result('review',{runs:['plan-run','edit-run']},chat)).content, 'Record dinner.');
   const template = await result("template", { name: "fixture", description: "A fixture" }, owner);
   assert.equal(template.kind, "module-template");
+  const descriptor = template.files.find((file: { path: string }) => file.path === "generated/descriptor.bin");
+  assert.equal(descriptor.encoding, "base64");
+  assert.deepEqual(Buffer.from(descriptor.content, "base64"), await readFile(join(paths.module, "templates/tool/generated/descriptor.bin")));
   const pageTemplate = await result("template", { name: "fixture", description: "A Web fixture", variant: "page" }, owner);
   assert.equal(pageTemplate.kind, "module-template");
   const pageFiles = (pageTemplate.files as { path: string }[]).map(file => file.path);

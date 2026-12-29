@@ -1,0 +1,22 @@
+{
+  "$defs": {
+    "chrona.starter.v1.ExecuteResponse.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "json": {
+          "description": "JSON representation of the request.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "json"
+      ],
+      "title": "Execute Response",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.starter.v1.ExecuteResponse.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.starter.v1.ExecuteResponse.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

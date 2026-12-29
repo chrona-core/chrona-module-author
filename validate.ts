@@ -5,13 +5,16 @@ import { pathToFileURL } from "node:url";
 import { dirname, join, relative as relativePath, sep } from "node:path";
 import { AuthorError, relative, materialDir, type Validate } from "./contracts";
 import type { MaterialFile, SourceFiles } from "./files";
-import { digest, MATERIAL_RECORD, materialSummary, parseMaterialRecord } from "./material";
+import { digest, MATERIAL_RECORD, materialSummary, parseMaterialRecord, validateMaterial } from "./material";
 import { buildObservationInventory, OBSERVATION_DECLARATIONS, OBSERVATION_INVENTORY } from "./observation";
 import { defaultRuntimeImports, workspaceCompilerOptions, writeWorkspaceShims } from "./workspace-sdk";
 
 export type Check = { name: string; ok: boolean; detail?: string; guidance?: string };
 export function explainValidation(name: string, detail: string): string {
   if (name === "module.json") {
+    if (detail.startsWith("Protobuf")) {
+      return "Rebuild the module from proto/ with the matching Chrona SDK. Check the generated method names, descriptor, schemas and digest together.";
+    }
     if (detail.endsWith("additionalProperties is not supported here.")) {
       return "Remove additionalProperties from the tool's parameters object. Use type: object, properties and required at its root.";
     }
@@ -208,6 +211,35 @@ const pageArtifacts = [
 const vendorJavascriptPath = /^dist\/vendor-(?:0|[1-9]\d*)\.js$/;
 export const hasPageDependencies = (material: MaterialFile[]) => material.some(file => file.path === 'dist/page.vendor.css' || vendorJavascriptPath.test(file.path));
 
+// Operate only on the frozen selection. Never open a path supplied by a candidate.
+function preflightProtobuf(manifest: Record<string, unknown>, material: MaterialFile[]) {
+  const ref = manifest.protobuf;
+  if (!isObject(ref) || !isObject(ref.methods) || typeof ref.id !== "string" || ref.id.includes("/") ||
+      Object.keys(ref).some(key => !["id", "sha256", "methods", "formatVersion"].includes(key))) {
+    throw new Error("Expected a compact Protobuf reference and method map.");
+  }
+  const prefix = `contracts/protobuf/${relative(ref.id)}/`;
+  const { record } = validateMaterial(material);
+  if (!record) throw new Error(`Missing ${MATERIAL_RECORD}.`);
+  const artifacts = new Set(record.artifacts.map(item => item.path));
+  const files = new Map<string, Uint8Array>();
+  for (const file of material) {
+    if (!file.path.startsWith("contracts/protobuf/")) continue;
+    const name = file.path.slice(prefix.length);
+    if (!file.path.startsWith(prefix) || !artifacts.has(file.path) ||
+        (name !== "descriptor.bin" && !/^schema\/[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\.jsonschema\.strict\.bundle\.json$/.test(name))) {
+      throw new Error(`Unexpected Protobuf material ${file.path}.`);
+    }
+    files.set(file.path, file.bytes);
+  }
+  if (!files.has(prefix + "descriptor.bin")) throw new Error(`Missing ${prefix}descriptor.bin.`);
+  const { parseModuleManifest } = require("chrona/protobuf");
+  const { contracts } = parseModuleManifest(manifest, files);
+  if (!contracts) throw new Error("Missing contracts.");
+  for (const method of Object.values(ref.methods)) contracts.method(method);
+  return ref.methods;
+}
+
 export function checkMaterial(
   material: MaterialFile[],
   expectedName?: string,
@@ -283,19 +315,35 @@ export function checkMaterial(
     const tools = manifest.tools ?? [];
     if (!Array.isArray(tools) || tools.length > 64) throw new Error("tools must be an array of at most 64 tools.");
     if (!tools.length && !manifest.keepAlive && !manifest.activated && !manifest.register) throw new Error("A module needs a tool or lifecycle handler.");
+    // Verify the complete release before interpreting any method, including for offline staging.
+    let methods: Record<string, unknown> = {};
+    if (manifest.manifestVersion === 2) {
+      try {
+        methods = preflightProtobuf(manifest, material);
+      } catch (error) {
+        throw new Error(`Protobuf preflight failed: ${message(error)}`);
+      }
+    } else if (manifest.manifestVersion !== 1 || "protobuf" in manifest) {
+      throw new Error("Unsupported manifest version or unexpected Protobuf material.");
+    }
     const seen = new Set<string>();
     for (const tool of tools) {
       if (!isObject(tool) || typeof tool.name !== "string" || !slug.test(tool.name) || seen.has(tool.name)) throw new Error("Tools require unique valid names.");
       seen.add(tool.name);
       if (typeof tool.description !== "string" || !tool.description.length || tool.description.length > 500) throw new Error(`Tool ${tool.name} needs a description (1..500 characters).`);
-      const params = tool.parameters;
-      if (!isObject(params) || params.type !== "object" || (params.properties !== undefined && !isObject(params.properties)) || (params.required !== undefined && (!Array.isArray(params.required) || params.required.some(key => typeof key !== "string")))) throw new Error(`Tool ${tool.name} parameters must use type: object with optional properties and required.`);
-      if (Object.hasOwn(params, "additionalProperties")) throw new Error(`Tool ${tool.name} parameters root additionalProperties is not supported here.`);
-      const unsupported = Object.keys(params).find(key => !["type", "properties", "required"].includes(key));
-      if (unsupported !== undefined) throw new Error(`Tool ${tool.name} parameters root uses unsupported keyword "${unsupported}". Keep only type, properties and required.`);
-      if (params.required?.some(key => typeof key !== "string" || !isObject(params.properties) || !Object.hasOwn(params.properties, key))) throw new Error(`Tool ${tool.name} required fields must be declared in properties.`);
-      checkParameterKeywords(tool.name, params.properties);
-      checkOutputSchema(tool.name, tool.output);
+      if ("method" in tool) throw new Error("Protobuf bindings belong in protobuf.methods.");
+      if (Object.hasOwn(methods, tool.name)) {
+        if ("parameters" in tool || "output" in tool) throw new Error(`Protobuf tool ${tool.name} repeats a legacy contract.`);
+      } else {
+        const params = tool.parameters;
+        if (!isObject(params) || params.type !== "object" || (params.properties !== undefined && !isObject(params.properties)) || (params.required !== undefined && (!Array.isArray(params.required) || params.required.some(key => typeof key !== "string")))) throw new Error(`Tool ${tool.name} parameters must use type: object with optional properties and required.`);
+        if (Object.hasOwn(params, "additionalProperties")) throw new Error(`Tool ${tool.name} parameters root additionalProperties is not supported here.`);
+        const unsupported = Object.keys(params).find(key => !["type", "properties", "required"].includes(key));
+        if (unsupported !== undefined) throw new Error(`Tool ${tool.name} parameters root uses unsupported keyword "${unsupported}". Keep only type, properties and required.`);
+        if (params.required?.some(key => typeof key !== "string" || !isObject(params.properties) || !Object.hasOwn(params.properties, key))) throw new Error(`Tool ${tool.name} required fields must be declared in properties.`);
+        checkParameterKeywords(tool.name, params.properties);
+        checkOutputSchema(tool.name, tool.output);
+      }
       if (tool.agentCallable !== undefined && typeof tool.agentCallable !== "boolean") throw new Error(`agentCallable for ${tool.name} must be a boolean.`);
       if (tool.visibility !== undefined && (!Array.isArray(tool.visibility) || !tool.visibility.length || new Set(tool.visibility).size !== tool.visibility.length || tool.visibility.some(value => !["owner", "modules", "kernel"].includes(value)))) throw new Error(`Tool ${tool.name} has invalid visibility.`);
     }
