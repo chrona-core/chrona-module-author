@@ -11,6 +11,7 @@ import { digest, MATERIAL_RECORD, materialSummary, parseExport, parseImport, par
 import { authorTool } from "./workflow";
 import { checkMaterial, validateSnapshot, validateWorkspace, verifyBindings } from "./validate";
 
+const issuer = { moduleId: "author-id", hash: "a".repeat(64) };
 const build = { commands: ["existing compiler --offline", "existing test command"], toolchain: "host tools already installed", target: "host fixture" };
 const manifest = JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "fixture", entry: { path: "bin/runtime", args: [] }, tools: [], keepAlive: true, effects: [] });
 async function fixture(action: (root: string, files: ReturnType<typeof createSourceFiles>, input: ReturnType<typeof parseImport>, binary: Buffer) => Promise<void>) {
@@ -47,7 +48,7 @@ test("source and binary record round-trips through import, atomic stage and comp
   expect((await lstat(join(source, ".gitignore"))).mode & 0o777).toBe(0o600);
   await expect(lstat(join(source, "secret.txt"))).rejects.toMatchObject({ code: "ENOENT" });
   await expect(files.read("sources/imported/bin/runtime")).rejects.toThrow("Source is not UTF-8 text");
-  const staged = await stagePackage(files, parseStage({ name: "fixture", from: input.to, to: "packages/release", provenance: { kind: "local", label: "generic binary fixture" } }));
+  const staged = await stagePackage(files, issuer, parseStage({ name: "fixture", from: input.to, to: "packages/release", provenance: { kind: "local", label: "generic binary fixture" } }));
   expect(staged.files).toBe(4);
   expect(staged.materialDigest).toBe(imported.materialDigest);
   const exported = await files.export(staged.dir, join(root, "exported"));
@@ -210,7 +211,7 @@ test("material transport preserves hidden build configuration and sources larger
   await writeFile(join(input.from, "source.rs"), source);
   const selected = parseImport({ ...input, source: [...input.source, ".cargo/config.toml", "source.rs"] });
   await files.import(selected);
-  const staged = await stagePackage(files, parseStage({ name: "fixture", from: selected.to, to: "packages/large-source", provenance: { kind: "local", label: "source transport" } }));
+  const staged = await stagePackage(files, issuer, parseStage({ name: "fixture", from: selected.to, to: "packages/large-source", provenance: { kind: "local", label: "source transport" } }));
   await files.export(staged.dir, join(root, "large-export"));
   expect(await readFile(join(root, "large-export/.cargo/config.toml"), "utf8")).toContain("offline=true");
   expect(await readFile(join(root, "large-export/source.rs"))).toEqual(source);
@@ -358,6 +359,12 @@ test("[AUTHOR-010] [CONFIG-003] stage accepts optional review files and preserve
   expect(await readdir(join(root, "content"))).toEqual([]);
   await writeFile(manifestPath, manifest);
   const prepared = await stageMaterial(input, noReview) as { materialDigest: string };
+  const material = "packages/no-review/source";
+  const receipt = `.chrona-deliveries/${digest(material)}/receipt.json`;
+  expect(JSON.parse(await readFile(join(root, "content", receipt), "utf8"))).toEqual({
+    schema: 1, ...context.self, resource: "workspace", material, name: "fixture", materialDigest: prepared.materialDigest,
+  });
+  await expect(files.write(receipt, "{}")).rejects.toThrow(AuthorError);
   expect(prepared).toMatchObject({
     dir: "packages/no-review/source", files: 4,
     name: "fixture", materialDigest: prepared.materialDigest,
@@ -518,19 +525,19 @@ test("stage reuses exact-snapshot checks, leaves invalid material unstaged and n
   const input = parseStage({ name: "fixture", from: path, to: "packages/checked", provenance: { kind: "local", label: "local checks" } });
   const original = (await files.read(`${path}/module.json`)).content;
   await files.write(`${path}/package.json`, '{"name":"fixture"}');
-  await expect(stagePackage(files, input)).rejects.toThrow("bun.lock");
+  await expect(stagePackage(files, issuer, input)).rejects.toThrow("bun.lock");
   await expect(lstat(join(root, input.to))).rejects.toMatchObject({ code: "ENOENT" });
   await files.write(`${path}/bun.lock`, '{"lockfileVersion":1,"configVersion":1,"workspaces":{"":{"name":"fixture"}},"packages":{}}\n');
   const manifest = JSON.parse(original);
   manifest.tools.push({ name: "inline", parameters: {}, output: {} });
   await files.write(`${path}/module.json`, JSON.stringify(manifest));
-  await expect(stagePackage(files, input)).rejects.toThrow("Protobuf");
+  await expect(stagePackage(files, issuer, input)).rejects.toThrow("Protobuf");
   await expect(lstat(join(root, input.to))).rejects.toMatchObject({ code: "ENOENT" });
   await files.write(`${path}/module.json`, original);
   await files.write(`${path}/fail.test.ts`, 'throw new Error("tests only run when requested");');
-  await expect(stagePackage(files, input)).rejects.toThrow("chrona-material.json");
+  await expect(stagePackage(files, issuer, input)).rejects.toThrow("chrona-material.json");
   await files.write(`${path}/chrona-material.json`, JSON.stringify({ schema: 1, source: ["module.json", "index.ts", "package.json", "bun.lock", "fail.test.ts"], artifacts: [], build: { commands: [], toolchain: "bun", target: "host" } }));
-  const staged = await stagePackage(files, input);
+  const staged = await stagePackage(files, issuer, input);
   const checked = await validateWorkspace(files, { path: staged.dir, runTests: false });
   expect(staged.checks.every(check => check.ok)).toBe(true);
   expect(checked.checks.filter(check => check.name !== "workspace" && check.name !== "typecheck")).toEqual(staged.checks);
@@ -566,7 +573,7 @@ test("snapshot tests retain selected imports without rewriting recorded source o
     'console.log("SNAPSHOT_IMPORT_PASSED");',
   ].join("\n"));
   const imported = await files.import({ ...input, source: [...input.source, "test.ts", "lib/helper.ts"] });
-  const staged = await stagePackage(files, parseStage({ name: "fixture", from: input.to, to: "packages/stable", provenance: { kind: "local", label: "snapshot checks" } }));
+  const staged = await stagePackage(files, issuer, parseStage({ name: "fixture", from: input.to, to: "packages/stable", provenance: { kind: "local", label: "snapshot checks" } }));
   const metadata = (await files.read(staged.metadata)).content;
   for (const path of [input.to, staged.dir]) {
     const result = await validateWorkspace(files, { path });
@@ -836,7 +843,11 @@ test("[SDK-083] [AUTHOR-009] selected binary descriptor and schema artifacts ret
     call: async (target, args) => { calls.push({ target, args }); return { blockers: [] }; },
   });
   expect(validation.checks).toContainEqual({ name: "module.json", ok: true });
-  expect(calls).toEqual([{ target: "modules.compatibility", args: { manifest: release, offline: true } }]);
+  const protocolFiles = Object.fromEntries(await Promise.all(paths.map(async path =>
+    [prefix + path, (await readFile(join(generated, path))).toString("base64")])));
+  expect(calls).toEqual([{ target: "modules.compatibility", args: {
+    manifest: release, offline: true, protobufMaterial: { id: "starter", files: protocolFiles },
+  } }]);
   const out = join(root, "exported");
   expect((await files.export(input.to, out)).materialDigest).toEqual(imported.materialDigest);
   const record = parseMaterialRecord(await readFile(join(out, MATERIAL_RECORD)));

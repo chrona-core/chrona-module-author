@@ -465,13 +465,17 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
     },
     ...materialTransfers(scope, external),
     /** Whole-stage atomic publication; no existing destination is ever replaced. */
-    async stage(path: string, files: MaterialFile[], metadata: string, project?: MaterialFile[]) {
+    async stage(path: string, files: MaterialFile[], metadata: string, issuer: { moduleId: string; hash: string }, project?: MaterialFile[]) {
       const parts = visible(path);
       if (parts.length !== 2 || parts[0] !== "packages") return fail("Expected a package stage.");
       for (const file of files) relative(`${path}/source/${file.path}`);
       validateMaterial(files);
       return scope(async (scope, root) => {
         const parent = await directory(scope, root, ["packages"], true);
+        const deliveries = await directory(scope, root, [".chrona-deliveries"], true);
+        const material = `${path}/source`;
+        const { name, materialDigest } = JSON.parse(metadata);
+        const receipt = { schema: 1, moduleId: issuer.moduleId, hash: issuer.hash, resource: "workspace", material, name, materialDigest };
         await publish(scope, parent, parts[1], async temporary => {
           await mkdir(child(temporary, "source"), { mode: 0o700 });
           const source = await directory(scope, temporary, ["source"]);
@@ -482,6 +486,14 @@ export function createSourceFiles(content: string, privateRoots: string[] = []) 
           }
           await put(temporary, "provenance.json", { path: "provenance.json", bytes: Buffer.from(metadata) });
         });
+        // Only an immutable stage gets a public reference. Source writes cannot address this namespace.
+        try {
+          await publish(scope, deliveries, digest(material), temporary => put(temporary, "receipt.json", {
+            path: "receipt.json", bytes: Buffer.from(JSON.stringify(receipt)),
+          }));
+        } catch {
+          throw new AuthorError("source_io", `Material saved at ${path}; delivery receipt publication failed.`);
+        }
       });
     },
   };

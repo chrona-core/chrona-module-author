@@ -305,6 +305,7 @@ test("[SDK-084] [AUTHOR-011] [AUTHOR-025] ordinary author material workflow pass
     const contracts = loadModuleProtobuf(manifest, await previewMaterials(code, manifest.protobuf!.id))!;
     const methods = manifest.protobuf!.methods;
     expect(methods["observation-points"]).toBe("chrona.author.v1.WorkspaceService/ObservationPoints");
+    expect(manifest.optional?.["qq.channels"]).toBe("^2.0.0");
     const inventory = manifest.tools.find(tool => tool.name === "observation-points")!;
     expect(inventory).toMatchObject({ contract: "workspace", readOnly: true, visibility: ["modules"] });
     expect(inventory.parameters).toBeUndefined();

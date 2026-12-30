@@ -11,6 +11,7 @@ import { paths, startModule } from "chrona/testing";
 
 const version = "a".repeat(64), materialDigest = "b".repeat(64);
 const source = { admissionId: "admission-1", moduleId: "fixture-id", hash: version, to: "sources/imported" };
+const issuer = { moduleId: "author-id", hash: "a".repeat(64) };
 const stage = { name: "fixture", from: "sources/work", to: "packages/release", provenance: { kind: "local", label: "Offline fixture" } };
 const manifestText = JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "fixture", entry: "index.ts", tools: [], keepAlive: true, effects: [] });
 const workspaceCalls = (args: Record<string, unknown>) => {
@@ -61,16 +62,16 @@ try {
   await assert.rejects(createSourceFiles(join(root, "alias")).read("sources/work/index.ts"), { code: "unsafe_source" });
 
   await files.write("sources/work/module.json", JSON.stringify({ name: "other", entry: "index.ts" }));
-  await assert.rejects(stagePackage(files, parseStage(stage)), /manifest name/);
+  await assert.rejects(stagePackage(files, issuer, parseStage(stage)), /manifest name/);
   await assert.rejects(readFile(join(content, "packages/release/provenance.json")), { code: "ENOENT" });
   await files.write("sources/work/module.json", JSON.stringify({ name: "fixture", entry: "missing.ts" }));
-  await assert.rejects(stagePackage(files, parseStage(stage)), /entry/);
+  await assert.rejects(stagePackage(files, issuer, parseStage(stage)), /entry/);
   await files.write("sources/work/module.json", manifestText);
   await symlink(outside, join(content, "packages"));
-  await assert.rejects(stagePackage(files, parseStage(stage)), AuthorError);
+  await assert.rejects(stagePackage(files, issuer, parseStage(stage)), AuthorError);
   await rm(join(content, "packages"));
   await files.write("sources/work/chrona-material.json", JSON.stringify({ schema: 1, source: ["module.json", "index.ts", "lib/note.txt"], artifacts: [], build: { commands: [], toolchain: "bun", target: "host" } }));
-  const staged = await stagePackage(files, parseStage(stage));
+  const staged = await stagePackage(files, issuer, parseStage(stage));
   assert.equal(staged.dir, "packages/release/source"); assert.equal(staged.files, 4);
   assert.equal(await readFile(join(content, staged.dir, "module.json"), "utf8"), manifestText);
   const metadata = JSON.parse(await readFile(join(content, staged.metadata), "utf8"));
@@ -83,7 +84,7 @@ try {
     assert.equal(await oldSource.readFile("utf8"), "export const fixture = true;\n", "write replaces the old inode rather than truncating it");
   } finally { await oldSource.close(); }
   assert.equal(await readFile(join(content, staged.dir, "index.ts"), "utf8"), "export const fixture = true;\n");
-  await assert.rejects(stagePackage(files, parseStage(stage)), AuthorError);
+  await assert.rejects(stagePackage(files, issuer, parseStage(stage)), AuthorError);
   assert.notEqual(packageMaterial("fixture", await files.snapshot("sources/work"), parseStage(stage).provenance).metadata.materialDigest, metadata.materialDigest);
   assert.throws(() => packageMaterial("fixture", [{ path: "module.json", bytes: Buffer.from(manifestText) }], parseStage(stage).provenance), /entry/);
   const currentMaterial = await files.snapshot("sources/work");
@@ -96,7 +97,7 @@ try {
   await files.write("sources/deep/module.json", JSON.stringify({ manifestVersion: 1, version: "0.1.0", name: "fixture", entry: { path: deepEntry, runtime: "bun" }, keepAlive: true, effects: [] }));
   await files.write(`sources/deep/${deepEntry}`, "export const deep = true;");
   await files.write("sources/deep/chrona-material.json", JSON.stringify({ schema: 1, source: ["module.json", deepEntry], artifacts: [], build: { commands: [], toolchain: "bun", target: "host" } }));
-  const deep = await stagePackage(files, parseStage({ ...stage, from: "sources/deep", to: "packages/deep" }));
+  const deep = await stagePackage(files, issuer, parseStage({ ...stage, from: "sources/deep", to: "packages/deep" }));
   assert.equal(await readFile(join(content, deep.dir, deepEntry), "utf8"), "export const deep = true;");
   assert.ok((await files.list("packages")).entries.some(entry => entry.name === "deep"), "portable nested source paths survive staging");
 
@@ -122,6 +123,11 @@ try {
 // Real SDK protocol, fake kernel, own temporary content only. No model, network or live database.
 const sourceResult = { moduleId: "fixture-id", hash: version, materialDigest };
 const workspacePrefix = ".chrona-resources/workspace/";
+const qqInventory = { schema: 1, points: [{
+  id: 'qq.execution_failed', operation: 'QQ message execution', trigger: 'Execution failure',
+  source: 'agent-conversations.ts', symbol: 'refresh', fields: ['pointId', 'eventId', 'count', 'firstAt', 'lastAt'],
+  windowMs: 60000, maxCount: 1000,
+}] };
 let inventoryUnavailable = false;
 const runtime = await startModule("index.ts", { stubs: {
   'chat.proposal-context': () => ({runs:['plan-run','edit-run']}),
@@ -131,7 +137,7 @@ const runtime = await startModule("index.ts", { stubs: {
   'qq.observation-points': (args: Record<string, unknown>) => {
     assert.deepEqual(args, {});
     if (inventoryUnavailable) throw new Error("Inventory probe failed");
-    return { json: '{"schema":1,"points":[]}' };
+    return qqInventory;
   },
   "modules.describe": () => ({ id: source.moduleId, name: "fixture", activeHash: version }),
   "modules.admit": () => ({ admissionId: source.admissionId }),
@@ -293,7 +299,9 @@ try {
   const inventory = { moduleId: 'qq', hash: version };
   assert.ok((await tool('observation-points', inventory, owner)).error);
   assert.ok((await tool('observation-points', { ...inventory, moduleId: 'other' }, mind)).error);
-  assert.deepEqual(await result('observation-points', inventory, mind), { schema: 1, points: [] });
+  assert.ok((await tool('observation-points', inventory, chat)).error);
+  assert.deepEqual(await result('observation-points', inventory, mind), qqInventory);
+  assert.deepEqual(runtime.calls.at(-1)?.params.expectedTarget, inventory);
   inventoryUnavailable = true;
   const unavailable = await tool('observation-points', inventory, mind);
   assert.ok(unavailable.error);

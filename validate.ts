@@ -596,7 +596,15 @@ export async function validateSnapshot(
   const { checks, declaredTests, tsEntry, manifest } = checkMaterial(material, options.expectedName);
   if (options.call && manifest && checks.every(check => check.ok)) {
     const page = material.find(file => file.path === "dist/page.js")?.bytes.toString("utf8");
-    const result = await options.call("modules.compatibility", page ? { manifest, page } : { manifest, offline: true }) as { blockers: string[] };
+    const protobuf = manifest.protobuf;
+    const protobufMaterial = isObject(protobuf) ? {
+      id: protobuf.id,
+      files: Object.fromEntries(material.filter(file => file.path.startsWith("contracts/protobuf/"))
+        .map(file => [file.path, file.bytes.toString("base64")])),
+    } : undefined;
+    const result = await options.call("modules.compatibility", {
+      manifest, ...(page ? { page } : { offline: true }), ...(protobufMaterial && { protobufMaterial }),
+    }) as { blockers: string[] };
     for (const detail of result.blockers) checks.push({ name: "module.json", ok: false, detail, guidance: explainValidation("module.json", detail) });
   }
   if (!manifest || checks.some(check => !check.ok)) {

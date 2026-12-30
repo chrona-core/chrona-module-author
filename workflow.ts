@@ -101,7 +101,7 @@ export async function authorTool(context: AuthorContext, id: string, args: Recor
       requirePassingStageChecks(validation.checks);
       if (!validation.tests.ran || !validation.tests.ok) throw new AuthorError("invalid", "Delivery requires passing application tests.");
       const frozen = packageMaterial(target, snapshot, input.provenance);
-      await context.files.stage(input.to, frozen.files, JSON.stringify({ ...frozen.metadata, projectDigest }), sources);
+      await context.files.stage(input.to, frozen.files, JSON.stringify({ ...frozen.metadata, projectDigest }), context.self, sources);
       return { name: target, projectDigest, release: input.to, materialDigest: frozen.metadata.materialDigest, tested: true,
         moduleConfig: { source: { package: await context.files.workspacePath(input.to + "/source") } },
         next: "Runtime tested, not activated. See chrona-delivery for review." };
@@ -111,7 +111,7 @@ export async function authorTool(context: AuthorContext, id: string, args: Recor
       const input = parseStage(fields);
       const imported = material === undefined ? undefined : await context.files.import(parseAuthoringMaterial(material, input.from),
         files => requirePassingStageChecks(checkMaterial(files, input.name).checks));
-      const staged = await stagePackage(context.files, input, imported?.materialDigest,
+      const staged = await stagePackage(context.files, context.self, input, imported?.materialDigest,
         project === undefined ? undefined : await snapshotProject(context.files, project));
       const { name, dir } = staged;
       return {
