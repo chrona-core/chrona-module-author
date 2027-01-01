@@ -373,7 +373,9 @@ try {
     await prepareModule(project, cache);
     await buildModule(project, release, { cache });
     const { source, artifacts, build } = await Bun.file(join(release, "chrona-material.json")).json();
-    const material = { from: release, source, artifacts: artifacts.map(({ path }: { path: string }) => ({ path })), build };
+    // SDK evidence belongs to the original record, never to caller-supplied BuildInfo.
+    const { commands, toolchain, target } = build;
+    const material = { from: release, source, artifacts: artifacts.map(({ path }: { path: string }) => ({ path })), build: { commands, toolchain, target } };
     const report = await authorTool(context, "validate", { name, path: "sources/review-app", material }, owner) as { ok: boolean; materialDigest: string };
     expect(report, JSON.stringify(report).slice(0, 1400)).toMatchObject({ ok: true });
     await writeFile(join(project, 'README.md'), content);
@@ -384,6 +386,7 @@ try {
     const result = await deliver('packages/review-app', [...files,'index.ts']);
     expect(result).toMatchObject({ tested: true, materialDigest: report.materialDigest });
     expect(await readFile(join(root, "private/packages/review-app/source/SKILL.md"), "utf8")).toBe("Review guide");
+    expect(await readFile(join(root, "private/packages/review-app/source/chrona-material.json"))).toEqual(await readFile(join(release, "chrona-material.json")));
     const direct = {name,release,project:{from:project,files:[...files,'index.ts']}};
     const delivered = await authorTool(context,'deliver',direct,owner) as {release:string;materialDigest:string};
     expect(delivered.release).toMatch(/^packages\//);

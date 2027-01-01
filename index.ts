@@ -58,6 +58,10 @@ on("tool", async event => {
       const { name, release, materialDigest } = result as { name: string; release: string; materialDigest: string };
       projects.record(run, { name, path: (event.args.project as {from: string}).from, release, materialDigest });
     }
+    // ProtoJSON emits repeated fields even when no workspace preparation was needed.
+    if ((event.id === 'source' || event.id === 'checkout') && result && typeof result === 'object') {
+      return { result: { next: [], ...result } };
+    }
     return { result };
   }
   catch (error) {

@@ -280,8 +280,8 @@ try {
     await writeFile(join(workspace, "index.ts"), `${diagnosticsSource}\n// changed bytes`);
     assert.equal((await tool("validate", continuation, entry)).errorCode, "conflict");
   } finally { await rm(workspace, { recursive: true, force: true }); }
-  assert.deepEqual(await result("source", input(source), entry), sourceResult);
-  assert.deepEqual(await result("checkout", { moduleId: source.moduleId, hash: source.hash, to: "sources/mail-review" }), sourceResult);
+  assert.deepEqual(await result("source", input(source), entry), { ...sourceResult, next: [] });
+  assert.deepEqual(await result("checkout", { moduleId: source.moduleId, hash: source.hash, to: "sources/mail-review" }), { ...sourceResult, next: [] });
   for (const path of ["sources/imported", "sources/mail-review"]) {
     assert.equal((await result("read", { path: `${path}/index.ts` }, owner) as { content: string }).content, "export const imported = true;\n");
   }
