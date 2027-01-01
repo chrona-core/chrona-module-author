@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { parseModuleMaterial } from "@chrona/contracts/module-material";
+import { sdkEvidence, sdkSource } from "@chrona/runtime-config/sdk-evidence";
 import fc from "fast-check";
 import { materialSummary, parseImport, parseMaterialRecord, validateMaterial, type MaterialFile } from "./material";
 import { buildObservationInventory } from "./observation";
@@ -51,6 +53,53 @@ test("material records round-trip and bind artifact bytes and mode to explicit m
     expect(() => parseMaterialRecord(Buffer.from(JSON.stringify({ ...record, artifacts: [...record.artifacts, record.artifacts[0]] }))))
       .toThrow("Duplicate material paths");
   }));
+});
+
+test("[HOST-053] preserve standard provider and consumer SDK evidence without treating it as approval", () => {
+  const file = (path: string, text: string) => ({ path, bytes: Buffer.from(text) });
+  const provider = [
+    file("sdk/catalog-sdk/index.js", "export const catalog = {}"), file("sdk/catalog-sdk/build.js", "export {}"),
+    file("sdk/catalog-sdk/protobuf.json", "{}"),
+    file("sdk/catalog-sdk/runtime.json", JSON.stringify({ specifier: "@test/catalog", path: "catalog.js",
+      externals: { shared: "shared.js" }, resourceLoader: { path: "shared.js", sha256: sha256(Buffer.from("export const value = 1")), prefix: "/items/" } })),
+    file("catalog.js", "export const publish = 1"), file("shared.js", "export const value = 1"),
+  ];
+  function snapshot(name: string, outputs: MaterialFile[], imports = {}) {
+    const manifest = { name };
+    const sdk = sdkEvidence(manifest, outputs, imports, false);
+    const record = parseModuleMaterial({ schema: 1, source: ["module.json"],
+      artifacts: outputs.map(({ path, bytes }) => ({ path, sha256: sha256(bytes) })),
+      build: { commands: [], toolchain: "bun", target: "host", sdk } });
+    const files = [file("module.json", JSON.stringify(manifest)), ...outputs, file("chrona-material.json", JSON.stringify(record))];
+    expect(validateMaterial(files).record).toEqual(record);
+    return { files, record };
+  }
+  const catalog = snapshot("catalog", provider);
+  const source = sdkSource("catalog", materialSummary(catalog.files).materialDigest, provider);
+  const client = snapshot("client", [file("main.js", 'import { publish } from "@test/catalog"; import { value } from "shared"; publish(value);')], { catalog: source });
+  const sdk = client.record.build.sdk!;
+  expect(sdk.imports.catalog).toMatchObject({ symbols: ["publish"], externalSymbols: { shared: ["value"] }, unverified: false });
+  const encode = (sdk: unknown) => Buffer.from(JSON.stringify({ ...client.record, build: { ...client.record.build, sdk } }));
+  const pending = { ...sdk, unbound: true, imports: { catalog: { ...sdk.imports.catalog, unverified: true } } };
+  expect(parseMaterialRecord(encode(pending)).build.sdk).toEqual(pending);
+  const changed = client.files.map(file => file.path === "chrona-material.json" ? { ...file, bytes: encode(pending) } : file);
+  expect(materialSummary(changed).materialDigest).not.toBe(materialSummary(client.files).materialDigest);
+  for (const patch of [{ digest: "bad" }, { builder: null }, { symbols: [""] }, { approved: true }, { unverified: 0 },
+    { runtime: { ...source.runtime, path: "../catalog.js" } }, { runtime: { ...source.runtime, exports: [] } },
+    { externalSymbols: { shared: [false] } }]) {
+    expect(() => parseMaterialRecord(encode({ ...sdk, imports: { catalog: { ...sdk.imports.catalog, ...patch } } }))).toThrow();
+  }
+  for (const invalid of [null, {}, { ...sdk, unbound: "false" }, { ...sdk, imports: { Catalog: sdk.imports.catalog } }]) {
+    expect(() => parseMaterialRecord(encode(invalid))).toThrow(/build.sdk/);
+  }
+  const runtime = catalog.record.build.sdk!.runtime!;
+  for (const entry of [runtime, runtime.externals!.shared!, runtime.resourceLoader!]) {
+    const original = entry.sha256;
+    entry.sha256 = "0".repeat(64);
+    const changed = catalog.files.map(item => item.path === "chrona-material.json" ? file(item.path, JSON.stringify(catalog.record)) : item);
+    expect(() => validateMaterial(changed)).toThrow(/build.sdk.runtime/);
+    entry.sha256 = original;
+  }
 });
 
 test("observation declarations round-trip into exact inventory bytes and reject undeclared fields", () => {

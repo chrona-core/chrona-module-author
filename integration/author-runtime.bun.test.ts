@@ -1,12 +1,19 @@
 import { snapshotModuleMaterial, storeVersionMaterial } from "../../Chrona/packages/kernel/src/modules/module-artifacts";
-import { installTestModuleVersion, selectTestVersion } from "../../Chrona/packages/kernel/src/__testing__/module-release-test-fixture";
+import { installTestModuleVersion, selectTestVersion, storeTestModuleMaterial } from "../../Chrona/packages/kernel/src/__testing__/module-release-test-fixture";
+import { buildGeneration } from "../../Chrona/packages/kernel/src/modules/generation-store";
+import { activateGeneration } from "../../Chrona/packages/kernel/src/modules/module-generation";
+import { trialRegistrations } from "../../Chrona/packages/kernel/src/modules/generation-trial";
+import { Database } from "bun:sqlite";
 import { checkoutModule } from "../../Chrona/packages/kernel/src/modules/module-files";
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { moduleManifestSchema } from "../../Chrona/packages/contracts/src/steward";
+import { moduleManifestSchema, createModuleProtobuf, protobufMaterialDigest, protobufMaterialRoot } from "../../Chrona/packages/contracts/src/steward";
+import { moduleSupervisor } from '../../Chrona/packages/kernel/src/modules/module-supervisor';
+import { moduleContext } from '../../Chrona/packages/kernel/src/modules/module-context';
+import { setStatusIn } from '../../Chrona/packages/kernel/src/modules/module-status';
 import { createTools } from "../../Chrona/packages/kernel/src/tools";
 import { createStewardRuntime } from "../../Chrona/apps/server/src/steward-runtime";
 import { createSqliteAdapter } from "../../Chrona/packages/db/src/db";
@@ -58,7 +65,7 @@ async function fixture() {
     const owner = { ...kernelOrigin(workspaceId), caller: { kind: "owner" as const, via: null } };
     const call = async (target: string, args: Record<string, unknown>, key?: string) =>
       (await callSync(runtime.ports, owner, target, args, { key, timeoutMs: 15_000 })).output;
-    return { db, fileCaller, call, content: join(root, "platform/content", author.id, ".chrona-resources/workspace"), root, close };
+    return { db, workspaceId, authorHash: hash, ports: runtime.ports, fileCaller, call, content: join(root, "platform/content", author.id, ".chrona-resources/workspace"), root, close };
   } catch (error) { await close(); throw error; }
 }
 
@@ -136,6 +143,75 @@ async function releaseWorkspace(root: string) {
   return { from, plan, source: ["module.json", "index.ts", ".gitignore", "PLAN.md", "observation-declarations.json"],
     artifacts: [{ path: "bin/payload", executable: true }], build: { commands: [], toolchain: "bun", target: "offline-fixture" } };
 }
+
+test('[AUTHOR-029] real registration, rejection, reads and pause at the submission boundary', async () => {
+  const f = await fixture();
+  try {
+    const id = 'submission-fixture', method = 'chrona.author.v1.SubmissionChecker/Check';
+    const dir = join(import.meta.dir,'../generated');
+    const paths = ['descriptor.bin',...(await readdir(join(dir,'schema'))).map(name=>'schema/'+name)];
+    const extraFiles = await Promise.all(paths.map(async path=>({path:`${protobufMaterialRoot(id)}/${path}`,bytes:await readFile(join(dir,path))})));
+    const row = await f.db.module.create({data:{workspaceId:f.workspaceId,name:'reviewer',status:'active'}});
+    const manifest = moduleManifestSchema.parse({manifestVersion:2,name:row.name,version:'1.0.0',entry:'index.ts',effects:[],
+      register:true,requires:{'author.submission':'^1.0.0','kernel.lifecycle':'^1.1.0'},
+      uses:['module-callback.mount','author.submission-set'],registrationKeys:{'author.submission-set':['check']},
+      tools:[{name:'inspect',method,description:'Inspect selected material',visibility:['modules'],readOnly:true}],
+      protobuf:createModuleProtobuf({id,sha256:protobufMaterialDigest(extraFiles),methods:{inspect:method}})});
+    const source = `import {on,chrona,applicationCall} from 'chrona';
+      import {appendFileSync,existsSync} from 'node:fs';
+      on('register',async()=>{
+        const mount=await applicationCall('module-callback.mount',{recipientId:chrona.dependencies.author,tool:'inspect'});
+        const receipt=await applicationCall('author.submission-set',mount);
+        if(receipt.ok!==true || receipt.registrationKey!=='check') throw Error('Invalid submission receipt');
+      });
+      on('tool',event=>{
+        if(existsSync(chrona.paths.data+'/seen')) {
+          appendFileSync(chrona.paths.data+'/seen','disconnect\\n');
+          process.exit(1);
+        }
+        appendFileSync(chrona.paths.data+'/seen',event.args.operation+' '+event.args.tested+'\\n');
+        return {result:{ok:false,reason:'fixture declined'}};
+      });`;
+    const context = moduleContext(f.ports, f.workspaceId);
+    const hash = await storeTestModuleMaterial(context.platform, manifest, 'reviewer', source, extraFiles);
+    await f.db.moduleVersion.create({ data: { moduleId: row.id, hash, manifest: JSON.parse(JSON.stringify(manifest)),
+      source: 'user', status: 'approved', intent: { prepare: true }, report: {} } });
+    const author = await f.db.module.findFirstOrThrow({where:{workspaceId:f.workspaceId,name:'author'}});
+    const database = join(f.root,'platform/data',author.id,'.chrona-resources/submissions/main.sqlite');
+    const lock = {author:f.authorHash,reviewer:hash};
+    const trial = await trialRegistrations(context,lock,{});
+    expect(trial.registrations).toEqual([{target:'author.submission-set',providerId:author.id,providerHash:f.authorHash,
+      moduleId:row.id,name:row.name,hash,keys:['check']}]);
+    await expect(stat(database)).rejects.toMatchObject({code:'ENOENT'});
+    const target = await buildGeneration(context, { sources: {
+      'chrona.config.ts': 'export default {modules:{author:{},reviewer:{}}};',
+    } }, lock, f.db, { trial: true });
+    await activateGeneration(context, target.id);
+    const supervisor = moduleSupervisor(f.ports);
+    await supervisor.reconcile();
+    while (!supervisor.idle()) await Bun.sleep(10);
+    expect(supervisor.registration(row.id,hash)).toMatchObject({state:'ready'});
+    using registered = new Database(database,{readonly:true});
+    expect(registered.query('SELECT owner,hash FROM checks').all()).toEqual([{owner:row.id,hash}]);
+    const {plan,...material} = await releaseWorkspace(f.root);
+    const submit = () => f.call('author.stage',{input:{name:app,from:'sources/initial',to:'packages/review',material,
+      provenance:{kind:'local',label:'check'}}});
+    await expect(submit()).rejects.toThrow('fixture declined');
+    await expect(stat(join(f.content,'packages/review'))).rejects.toMatchObject({code:'ENOENT'});
+    const seen = () => readFile(join(f.root,'platform/data',row.id,'seen'),'utf8');
+    await supervisor.settleModule(author.id);
+    await supervisor.settleModule(row.id);
+    await f.call('modules.health',{}); await f.call('modules.health',{});
+    expect(await seen()).toBe('stage false\n');
+    await expect(submit()).rejects.toThrow('submission check result unknown');
+    await expect(stat(join(f.content,'packages/review'))).rejects.toMatchObject({code:'ENOENT'});
+    await supervisor.settleModule(author.id);
+    await f.call('modules.health',{}); await f.call('modules.health',{});
+    await f.db.$transaction(tx=>setStatusIn(moduleContext(f.ports,f.workspaceId),tx,row.id,'paused','user'));
+    await expect(submit()).resolves.toMatchObject({name:app});
+    expect(await seen()).toBe('stage false\ndisconnect\n');
+  } finally { await f.close(); }
+},60_000);
 
 test("[AUTHOR-009] Author stages exact Git workspace bytes without installing a candidate", async () => {
   const f = await fixture();

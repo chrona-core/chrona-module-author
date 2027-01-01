@@ -1,0 +1,43 @@
+{
+  "$defs": {
+    "chrona.author.v1.DeliveryProject.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "projectDigest": {
+          "minLength": 1,
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "release": {
+          "minLength": 1,
+          "pattern": "^packages/[a-z][a-z0-9-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "release",
+        "projectDigest"
+      ],
+      "title": "Delivery Project",
+      "type": "object"
+    },
+    "chrona.author.v1.DeliveryProjects.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/chrona.author.v1.DeliveryProject.jsonschema.strict.json"
+          },
+          "type": "array"
+        }
+      },
+      "title": "Delivery Projects",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.DeliveryProjects.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.DeliveryProjects.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

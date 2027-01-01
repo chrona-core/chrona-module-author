@@ -1,8 +1,12 @@
 import { expect, test } from "bun:test";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadModuleProtobuf, moduleManifestSchema } from "@chrona/contracts/steward";
 import { buildModule, prepareModule } from "../Chrona/apps/cli/src/config";
+import { localSdk, sdkPackage } from "../Chrona/apps/cli/src/sdk-package";
+import { prepareProjectSdk } from "../Chrona/apps/cli/src/project-sdk";
+import type { TemplateFile } from "./template";
 import { buildDeclaration } from "../Chrona/packages/host/src/runtime/build-declaration";
 import { createScriptSandbox } from "../Chrona/packages/host/src/runtime/script-sandbox";
 import { authorTool, type AuthorContext } from "./workflow";
@@ -14,16 +18,26 @@ import { createSourceFiles } from "./files";
 const workspaceCalls = { declaration: "export interface ChronaCalls {}\n" };
 
 function checkGuidance(steps: string[], page = false, saved = false) {
-  expect(steps).toHaveLength(saved ? 4 : 5);
-  expect(steps.join(" ").includes("Write the returned files")).toBe(!saved);
-  expect(steps.at(-4)).toContain(page ? "src/pages.ts" : "echo");
-  expect(steps.at(-3)).toContain("chrona package prepare");
-  expect(steps.at(-2)).toContain("chrona package build");
-  expect(steps.at(-2)?.includes("--web-sdk")).toBe(page);
+  const text = steps.join("\n");
+  expect(text.includes("Write the returned files")).toBe(!saved);
+  expect(text).toContain(page ? "src/pages.ts" : "echo");
+  expect(text).not.toContain("--web-sdk");
+  expect(steps).toContain("chrona package prepare . --cache ../cache");
+  const binding = page ? ' --sdk-package "web@${SDK_DIGEST_1:?}=${SDK_DIR_1:?}"' : "";
+  expect(steps).toContain(`chrona package sdk .${binding}`);
+  expect(steps).toContain(`chrona package build . ../release --cache ../cache${binding}`);
+  if (page) expect(text).toContain("complete approved package");
+  else expect(text).not.toContain("--sdk-package");
   expect(steps.at(-1)).toContain("bun test.ts");
 }
 
-async function templateDeclaration(files: Map<string, string>) {
+function webSdk() {
+  const { CHRONA_TEST_WEB_PACKAGE: path, CHRONA_TEST_WEB_DIGEST: digest } = process.env;
+  if (!path || !digest) throw Error("Set CHRONA_TEST_WEB_PACKAGE and CHRONA_TEST_WEB_DIGEST to the verified Web runtime package and digest.");
+  return localSdk(sdkPackage(`web@${digest}=${path}`));
+}
+
+async function templateDeclaration(files: Map<string, string>, loadSdk?: ReturnType<typeof webSdk>) {
   const source = files.get("module.config.ts")!;
   expect(source).toContain("export default defineModule(");
   expect(source).toContain(".method.");
@@ -31,15 +45,15 @@ async function templateDeclaration(files: Map<string, string>) {
   expect(files.get("index.ts")).toContain("defineHandlers<typeof config>");
   expect(JSON.parse(files.get("package.json")!).devDependencies.zod).toBe("4.6.7");
   expect(Bun.JSONC.parse(files.get("bun.lock")!)).toMatchObject({ packages: { zod: ["zod@4.6.7", "", {}, expect.any(String)] } });
-  const root = await mkdtemp("/tmp/chrona-template-");
+  const root = await mkdtemp(join(tmpdir(), "chrona-template-"));
   try {
-    const project = join(root, "source"), cache = process.env.CHRONA_TEST_CACHE ?? join(root, "cache");
+    const project = join(root, "source"), cache = process.env.CHRONA_TEST_BUILD_CACHE ?? process.env.CHRONA_TEST_CACHE ?? join(root, "cache");
     for (const [path, content] of files) {
       await mkdir(join(project, path, ".."), { recursive: true });
       await writeFile(join(project, path), content, path.endsWith(".bin") ? "base64" : "utf8");
     }
-    await prepareModule(project, cache);
-    return (await buildDeclaration(project, cache)).declaration;
+    if (!process.env.CHRONA_TEST_BUILD_CACHE) await prepareModule(project, cache);
+    return (await buildDeclaration(project, cache, { loadSdk })).declaration;
   } finally { await rm(root, { recursive: true, force: true }); }
 }
 
@@ -69,11 +83,17 @@ test("[AUTHOR-023] [AUTHOR-001] [CONFIG-004] [WEB-073] page template ships the a
   expect(await authorTool(context, "template", request, { kind: "owner" })).toEqual(output);
   const files = new Map(output.files.map(file => [file.path, file.content]));
   expect([...files.keys()].filter(path => path.endsWith(".config.ts"))).toEqual(["module.config.ts"]);
-  const { manifest, build } = await templateDeclaration(files);
-  expect(manifest).toMatchObject({ name: "expenses", register: true, registrationKeys: { "web.page-set": ["main"] }, uses: ["web.page-set"],
+  const { manifest } = await templateDeclaration(files, webSdk());
+  expect(manifest).toMatchObject({ name: "expenses", register: true, registrationKeys: { "web.page-set": ["main"] }, uses: ["module-callback.mount", "web.page-set"],
     storage: { checklist: { kind: "kv" } }, data: { schema: 1 } });
-  expect(manifest.tools.map(tool => tool.method)).toEqual(["List", "Add", "Rename", "Remove"].map(name => `chrona.checklist.v1.ChecklistService/${name}`));
-  expect(build.find(step => step.type === "page")).toMatchObject({ entry: "src/App.tsx", outputs: ["dist/page.js"] });
+  expect(manifest.tools.map(tool => tool.method)).toEqual([
+    ...["List", "Add", "Rename", "Remove"].map(name => `chrona.checklist.v1.ChecklistService/${name}`),
+    "chrona.web.v1.PageAssetService/Read",
+  ]);
+  expect(manifest.tools.at(-1)).toMatchObject({ name: "page-assets", visibility: ["modules"], readOnly: true, agentCallable: false });
+  expect(files.get("module.config.ts")).toContain("defineModule(base, page({");
+  expect(files.get("module.config.ts")).not.toMatch(/\bpage:|web\.page-set|page-assets|module-callback|dependencies:/);
+  expect(files.get("preview.ts")).not.toMatch(/page-set|caller:|Bun\.build/);
   expect(files.get("src/App.tsx")).toContain("@chrona/web-ui");
   const source = files.get("module.config.ts");
   expect(source).toContain(".method.");
@@ -92,7 +112,7 @@ test("[AUTHOR-023] [AUTHOR-001] [CONFIG-004] [WEB-073] page template ships the a
 });
 
 test("[AUTHOR-023] page template writes the same bytes to a new workspace and returns paths only", async () => {
-  const root = await mkdtemp("/tmp/chrona-author-template-");
+  const root = await mkdtemp(join(tmpdir(), "chrona-author-template-"));
   try {
     const content = join(root, "private"), to = join(root, "application");
     await mkdir(content);
@@ -101,33 +121,41 @@ test("[AUTHOR-023] page template writes the same bytes to a new workspace and re
         expect(args).toEqual({ uses: ["web.page-set"], admin: false });
         return workspaceCalls;
       }
-      if (target === "web.catalog") {
-        expect(args).toEqual({ sdk: true });
-        const sdk = process.env.CHRONA_TEST_WEB_SDK;
-        if (!sdk) throw new Error("Set CHRONA_TEST_WEB_SDK to the Web SDK directory.");
-        return { sdk: { buildPageJs: await readFile(join(sdk, "build-page.js"), "utf8"), webUiDts: await readFile(join(sdk, "web-ui.d.ts"), "utf8") } };
-      }
       throw new Error(`unexpected call: ${target}`);
     } };
     const input = { name: "expenses", description: "Track expenses", variant: "page" };
-    const inline = await authorTool(context, "template", input, { kind: "owner" }) as { files: { path: string; content: string }[] };
-    const saved = await authorTool(context, "template", { ...input, to }, { kind: "owner" });
+    const inline = await authorTool(context, "template", input, { kind: "owner" }) as { files: TemplateFile[]; next: string[] };
+    const saved = await authorTool(context, "template", { ...input, to }, { kind: "owner" }) as { files: { path: string }[]; next: string[] };
+    const unavailable = "SDK preparation for web unavailable. Project preserved. Check the local target and approval for this operation.";
+    expect(inline.next).not.toContain(unavailable);
+    expect(saved.next).toEqual(inline.next.slice(1));
+    const deniedPath = join(root, "unapproved");
+    const denied = await authorTool({ ...context, async projectSdk() { throw new Error("Approval required"); } },
+      "template", { ...input, to: deniedPath }, { kind: "owner" });
+    expect(denied).toEqual({ ...saved, path: deniedPath, next: [unavailable, ...inline.next.slice(1)] });
+    expect(await Bun.file(join(deniedPath, ".chrona/sdk.json")).exists()).toBeFalse();
+    for (const file of inline.files) expect((await readFile(join(deniedPath, file.path))).toString(file.encoding)).toEqual(file.content);
     expect(saved).toMatchObject({ path: to, files: inline.files.map(({ path }) => ({ path })) });
     checkGuidance(saved.next, true, true);
     expect(saved.files.every(file => Object.keys(file).length === 1 && "path" in file)).toBe(true);
     for (const file of inline.files) expect((await readFile(join(to, file.path))).toString(file.encoding)).toEqual(file.content);
-    expect(await readFile(join(to, "bunfig.toml"), "utf8")).toContain(".chrona/preload.ts");
-    const config = JSON.parse(await readFile(join(to, "tsconfig.json"), "utf8"));
+    for (const path of ["bunfig.toml", "tsconfig.json", ".chrona/preload.ts", ".chrona/web-ui/build-page.js"]) expect(await Bun.file(join(to, path)).exists()).toBe(false);
+    await expect(prepareProjectSdk(to)).rejects.toThrow("Missing target SDK provider: web");
+    const loadSdk = webSdk();
+    await prepareProjectSdk(to, loadSdk);
+    const config = JSON.parse(await readFile(join(to, ".chrona/tsconfig.json"), "utf8"));
     expect(config.compilerOptions.paths["@chrona/web-ui"]).toBeDefined();
-    expect(config.compilerOptions.paths["chrona/storage"]).toEqual(["./.chrona/chrona/storage.d.ts"]);
-    const release = join(root, "release"), cache = join(root, "cache");
-    await prepareModule(to, cache);
-    await buildModule(to, release, { cache, webSdk: join(to, ".chrona/web-ui/build-page.js") });
+    expect(config.compilerOptions.paths["@chrona/web-sdk"]).toBeDefined();
+    const release = join(root, "release"), cache = process.env.CHRONA_TEST_BUILD_CACHE ?? join(root, "cache");
+    if (!process.env.CHRONA_TEST_BUILD_CACHE) await prepareModule(to, cache);
+    await expect(buildModule(to, release, { cache })).rejects.toThrow("Missing target SDK provider: web");
+    expect(await Bun.file(join(release, "module.json")).exists()).toBe(false);
+    await buildModule(to, release, { cache, loadSdk });
     const pageTest = Bun.spawnSync([process.execPath, "--no-install", "test.ts"], { cwd: release });
     expect(pageTest.exitCode, pageTest.stderr.toString()).toBe(0);
     const data = join(root, "test-data");
     await mkdir(data);
-    const check = Bun.spawnSync([process.execPath, "--no-install", "-e", `
+    const check = Bun.spawnSync([process.execPath, "--no-install", "--preload", join(process.env.CHRONA_SDK!, "chrona-sdk-loader.ts"), "-e", `
       import { startModule } from 'chrona/testing';
       import assert from 'node:assert/strict';
       const item = { id: crypto.randomUUID(), title: 'saved' };
@@ -139,10 +167,8 @@ test("[AUTHOR-023] page template writes the same bytes to a new workspace and re
           assert.deepEqual(result.result?.result, { items: [item] });
         } finally { await app.stop(); }
       }
-    `], { cwd: to, env: { PATH: process.env.PATH, CHRONA_MODULE: release, CHRONA_DATA: data } });
-    expect(check.stderr.toString()).toBe("");
-    expect(check.exitCode).toBe(0);
-    expect(await readFile(join(to, ".chrona/web-ui/build-page.js"), "utf8")).toContain("buildChronaPage");
+    `], { cwd: release, env: { PATH: process.env.PATH, CHRONA_SDK: process.env.CHRONA_SDK, CHRONA_PROCESS_HELPER: process.env.CHRONA_PROCESS_HELPER, CHRONA_MODULE: release, CHRONA_DATA: data } });
+    expect(check.exitCode, check.stderr.toString()).toBe(0);
     expect(await readFile(join(to, ".chrona/chrona/calls.d.ts"), "utf8")).toBe(workspaceCalls.declaration);
     await expect(authorTool(context, "template", { ...input, to }, { kind: "owner" })).rejects.toThrow();
   } finally {
@@ -159,7 +185,8 @@ test("validation guidance translates common material errors into the next edit",
 test("[AUTHOR-001] page and module descriptions preserve long Unicode text", async () => {
   const description = "a".repeat(159) + "😀" + "长描述".repeat(200) + "tail";
   const template = await authorTool({} as AuthorContext, "template", { name: "notes", variant: "page", description }, { kind: "owner" }) as { files: { content: string }[]; next: string[] };
-  expect(template.files[0].content.split(JSON.stringify(description))).toHaveLength(3);
+  expect(template.files[0].content.split(JSON.stringify(description))).toHaveLength(2);
+  expect(template.files[0].content).toContain("description: base.description");
   expect(template.next.join(" ")).not.toContain("shortened");
 });
 
@@ -198,6 +225,71 @@ test("[AUTHOR-016] validate installs locked JSX types before checking a page sna
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('[AUTHOR-028] checkout discovers only matching deliveries and restores a pinned project, never a runtime substitute', async () => {
+  const root = await mkdtemp('/tmp/chrona-project-');
+  try {
+    const files = createSourceFiles(join(root, 'private'));
+    await mkdir(join(root, 'private'));
+    const runtime = [{path:'index.ts', bytes:Buffer.from('compiled')}];
+    const project = [{path:'module.config.ts', bytes:Buffer.from('original')}, {path:'bin', bytes:Buffer.from([0,255]), executable:true}];
+    const { materialSummary } = await import('./material');
+    const digest = materialSummary(runtime).materialDigest;
+    const self = {moduleId:'author', hash:'a'.repeat(64)};
+    const ref = {release:'packages/first',projectDigest:materialSummary(project).materialDigest};
+    for (const [release,name,materialDigest] of [['first','sample',digest],['other','another',digest],['old','sample','b'.repeat(64)],['second','sample',digest]] as const) {
+      const snapshot = release === 'second' ? project.slice(0,1) : project;
+      await files.stage('packages/'+release,runtime,JSON.stringify({name,materialDigest,projectDigest:materialSummary(snapshot).materialDigest}),self,snapshot);
+    }
+    const base = {moduleId:'sample-id',hash:digest};
+    const keys: (string | undefined)[] = [];
+    const context: AuthorContext = {self,files,async call(target,_args,options) {
+      if (target === 'modules.admit') keys.push(options?.key);
+      if(target==='modules.describe') return {id:base.moduleId,name:'sample',activeHash:digest};
+      if(target==='modules.admit') return {admissionId:'authorized'};
+      if(target==='modules.source') return {...base,materialDigest:digest};
+      if(target==='workspace-local.calls') return workspaceCalls;
+      if(target==='web.catalog') return {runtime:'react'};
+      throw Error(target);
+    }};
+    const checkout = (args:Record<string,unknown>) => authorTool(context,'checkout',{...base,to:'sources/check',...args},{kind:'owner'});
+    expect(await checkout({discoverProjects:true})).toMatchObject({projects:{items:[ref,{release:'packages/second',projectDigest:materialSummary(project.slice(0,1)).materialDigest}]}});
+    const workspace = join(root,'new');
+    await expect(checkout({workspace,project:{...ref,projectDigest:'c'.repeat(64)}})).rejects.toThrow();
+    await expect(checkout({workspace,project:{...ref,release:'packages/other'}})).rejects.toThrow();
+    await expect(checkout({workspace,hash:'b'.repeat(64),project:ref})).rejects.toThrow();
+    expect(await checkout({workspace,project:ref})).toMatchObject({workspace,project:ref,materialDigest:digest});
+    expect(await readFile(join(workspace,'bin'))).toEqual(Buffer.from([0,255]));
+    expect((await Bun.file(join(workspace,'bin')).stat()).mode & 0o100).toBeTruthy();
+    await writeFile(join(workspace,'module.config.ts'),'user edit');
+    await expect(checkout({workspace,project:ref})).rejects.toThrow();
+    expect(await readFile(join(workspace,'module.config.ts'),'utf8')).toBe('user edit');
+    const auto = (workspace: string) => authorTool(context, 'checkout', {...base, workspace}, {kind:'owner'});
+    const fresh = join(root, 'automatic');
+    expect(await auto(fresh)).toMatchObject({projects:{items:[ref,expect.anything()]}});
+    const firstKey = keys.at(-1);
+    expect(firstKey).toBeTruthy();
+    await auto(fresh);
+    expect(keys.at(-1)).toBe(firstKey);
+    const upgraded = {...context, self:{...self, hash: 'd'.repeat(64)}};
+    await authorTool(upgraded, 'checkout', {...base, workspace:fresh}, {kind:'owner'});
+    expect(keys.at(-1)).toBeTruthy();
+    expect(keys.at(-1)).not.toBe(firstKey);
+    expect(await readdir(root)).not.toContain('automatic');
+    const chosen = join(root, 'chosen');
+    expect(await authorTool(context, 'checkout', {...base,workspace:chosen,project:ref}, {kind:'owner'})).toMatchObject({workspace:chosen,project:ref});
+    await rm(join(root,'private/packages/second'),{recursive:true});
+    expect(await auto(fresh)).toMatchObject({workspace:fresh,project:ref});
+    await expect(auto(fresh)).rejects.toThrow();
+    await writeFile(join(root,'private/packages/first/project/bin'),'drift');
+    await expect(auto(join(root,'drift'))).rejects.toThrow();
+    await expect(checkout({workspace:join(root,'drift'),project:ref})).rejects.toThrow();
+    await rm(join(root,'private/packages/first'),{recursive:true});
+    expect(await auto(join(root,'drift'))).toMatchObject({projects:{items:[]}});
+    await expect(checkout({workspace:join(root,'drift'),project:ref})).rejects.toThrow();
+    expect(await readdir(root)).not.toContain('drift');
+  } finally { await rm(root,{recursive:true,force:true}); }
 });
 
 test("[AUTHOR-026] [AUTHOR-025] deliver accepts a tested official tool build and retains its skill", async () => {
@@ -292,6 +384,19 @@ try {
     const result = await deliver('packages/review-app', [...files,'index.ts']);
     expect(result).toMatchObject({ tested: true, materialDigest: report.materialDigest });
     expect(await readFile(join(root, "private/packages/review-app/source/SKILL.md"), "utf8")).toBe("Review guide");
+    const direct = {name,release,project:{from:project,files:[...files,'index.ts']}};
+    const delivered = await authorTool(context,'deliver',direct,owner) as {release:string;materialDigest:string};
+    expect(delivered.release).toMatch(/^packages\//);
+    expect(delivered).toMatchObject({tested:true});
+    expect(await readFile(join(root,'private',delivered.release,'source/chrona-material.json'))).toEqual(await readFile(join(release,'chrona-material.json')));
+    await expect(authorTool(context,'deliver',{...direct, materialDigest:'f'.repeat(64)},owner)).rejects.toThrow();
+    await expect(authorTool(context,'deliver',{...direct,material},owner)).rejects.toThrow();
+    await writeFile(join(release,'extra.txt'),'unexpected');
+    await expect(authorTool(context,'deliver',direct,owner)).rejects.toThrow(/outside its record/);
+    await rm(join(release,'extra.txt'));
+    await rm(join(release,artifacts[0].path));
+    await writeFile(join(release,artifacts[0].path),'drift');
+    await expect(authorTool(context,'deliver',direct,owner)).rejects.toThrow(/differ from the material record/);
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 60000);
 
@@ -320,14 +425,18 @@ test("[SDK-084] [AUTHOR-011] [AUTHOR-025] ordinary author material workflow pass
     for (const invalid of [{}, { json: null }, { json: 0 }, { json: "", extra: true }]) {
       expect(() => rpc.output.fromJson(invalid)).toThrow();
     }
-    const plan = contracts.method(methods.plan!).input;
-    const draft = { title: "标题".repeat(121), content: " 正文 ".repeat(16001) };
-    expect(plan.toJson(plan.fromJson(draft))).toEqual(draft);
-    expect(() => plan.fromJson({...draft, base: {}})).toThrow();
+    expect(methods.plan).toBeUndefined();
+    expect(manifest.provides).toMatchObject({submission:'1.0.0'});
     const checkout = contracts.method(methods.checkout!).input;
     expect(() => checkout.fromJson(request)).toThrow();
-    expect([...manifest.uses].sort()).toEqual(["agent.skill-set", "chat.proposal-context", "chat.proposal-saved", "modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
-    for (const tool of manifest.tools) expect(tool.visibility).toEqual(["write", "read", "list"].includes(tool.name) ? ["modules", "owner"] : ['observation-points', 'build', 'review'].includes(tool.name) ? ['modules'] : ['owner']);
+    checkout.fromJson({...request, workspace:'/tmp/app'});
+    const validate = contracts.method(methods.validate!).input;
+    validate.fromJson({name:'sample',release:'/tmp/build'});
+    expect(() => validate.fromJson({name:'sample'})).toThrow();
+    const deliver = contracts.method(methods.deliver!).input;
+    deliver.fromJson({name:'sample',release:'/tmp/build',project:{from:'/tmp/project',files:['module.config.ts']}});
+    expect([...manifest.uses].sort()).toEqual(["agent.skill-set", "module-callback.describe", "module-callback.invoke", "modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
+    for (const tool of manifest.tools) expect(tool.visibility).toEqual(["write", "read", "list"].includes(tool.name) ? ["modules", "owner"] : ['observation-points', 'build', 'projects', 'submission-set'].includes(tool.name) ? ['modules'] : ['owner']);
     const sandbox = createScriptSandbox({ dataDir, executionMode: "trusted-local" });
     const contentDir = join(dataDir, "content"), moduleData = join(dataDir, "module-data");
     await mkdir(contentDir); await mkdir(moduleData);

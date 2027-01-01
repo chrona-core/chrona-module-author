@@ -2,22 +2,24 @@ syntax = "proto3";
 package chrona.author.v1;
 import "buf/validate/validate.proto";
 
+message SubmissionSetRequest {
+  optional string callback_id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.uuid = true];
+}
+message SubmissionSetResponse {
+  optional bool ok = 1 [(buf.validate.field).required = true];
+  optional string registration_key = 2 [(buf.validate.field).required = true, (buf.validate.field).string.const = "check"];
+}
+
 service WorkspaceService {
+  // Register the caller's mounted read-only submission check for this version.
+  rpc SubmissionSet(SubmissionSetRequest) returns (SubmissionSetResponse);
   // Build an exact Store-selected Git commit into a new runtime package. Per Git command: 30s; per prepare/build command: 120s.
   rpc Build(BuildRequest) returns (BuildResponse);
   // Read the QQ inventory for an exact active version. A failed probe is an error, including the 3s deadline.
   rpc ObservationPoints(ObservationPointsRequest) returns (ObservationPointsResponse);
-  // Create the FIRST proposal only. Ask about material unresolved choices first. Send only title and content, never base or placeholder fields. Wait for the user's feedback. Never require particular wording.
-  rpc Plan(PlanRequest) returns (PlanResponse);
-  // List this conversation's proposals and actual project paths and releases. Match them using the conversation, not list order. Ask if ambiguous.
-  rpc Proposals(ProposalsRequest) returns (ProposalsResponse);
-  // Read an exact current or historical proposal in this conversation. Get references from author.proposals.
-  rpc Proposal(ProposalRequest) returns (ProposalResponse);
-  // Read the intended proposal first. Pass its id and version and the full revision. Wait for review. Never use plan to revise.
-  rpc Revise(ReviseRequest) returns (ReviseResponse);
-  // Read application proposals for the Chat sidebar.
-  rpc Review(ReviewRequest) returns (ReviewResponse);
-  // Start a new app after agreement on the Chat proposal (chrona-develop). Resume existing projects in place; use author.checkout for updates. Choose page for Web or tool for headless. Omit to for inline files.
+  // Read project facts for the conversation runs resolved by the workflow module.
+  rpc Projects(ProjectsRequest) returns (ProjectsResponse);
+  // Start a new app. Resume existing projects in place; use author.checkout for updates. Choose page for Web or tool for headless. Omit to for inline files.
   rpc Template(TemplateRequest) returns (TemplateResponse);
   // Write UTF-8 text under sources/<workspace>/file. Unsafe links and special files are rejected.
   rpc Write(WriteRequest) returns (WriteResponse);
@@ -25,13 +27,13 @@ service WorkspaceService {
   rpc Read(ReadRequest) returns (ReadResponse);
   // List a source or package directory in sorted pages. Follow nextOffset until absent; limit is optional and the JSON budget may shorten a page. Use path '' or '.' for the public root. Unsafe entries fail the operation.
   rpc List(ListRequest) returns (ListResponse);
-  // Freeze the exact local runtime selection from author.validate for user review. Rechecks compatibility and runs tests. Does not activate. Saves the selected development project separately from the package.
+  // Validate and test once, then freeze that exact runtime and a separate development project for review. Supply name, release (absolute CLI build directory) and project. No prior validate or activation. Alternatively supply material instead of release.
   rpc Deliver(DeliverRequest) returns (DeliverResponse);
   // Freeze a runtime package after structural checks only. No tests, installation or activation. Use from=sources/<name> and to=packages/<name>. Return its material digest and moduleConfig for review.
   rpc Stage(StageRequest) returns (StageResponse);
   // Open the exact admitted baseline with format: git, or export its material to a new sources/<workspace>. Supply admissionId or provide name and requestKey to request admission. Material export optionally copies to a new absolute workspace.
   rpc Source(SourceRequest) returns (SourceResponse);
-  // Open the exact active version. Set to to git for a repository or sources/<workspace> for material. Only material may be copied to a fresh absolute workspace.
+  // Use moduleId and hash from modules.describe with a fresh absolute workspace. Omit to for automatic checkout. Returns pinned Git repository, restored workspace for one matching project, or projects.items for zero/multiple matches. Choose a project explicitly to resolve ambiguity. discoverProjects lists only for local builds. Explicit to=git opens Git, to=sources/<name> exports runtime material.
   rpc Checkout(CheckoutRequest) returns (CheckoutResponse);
   // Copy explicit source and artifact selections with build metadata from an absolute local directory to sources/<workspace>. Overwrite only when explicitly requested.
   rpc Import(ImportRequest) returns (ImportResponse);
@@ -39,7 +41,7 @@ service WorkspaceService {
   rpc Export(ExportRequest) returns (ExportResponse);
   // Read full test output (content, byte offsets) or a complete diagnostic (diagnostic, item offsets) by tests.reportId or diagnostics.reportId from validate. Follow nextOffset until absent. Never reruns checks or tests.
   rpc ValidationReport(ValidationReportRequest) returns (ValidationReportResponse);
-  // Validate without publishing. Runs tests by default for both stored paths and local runtime selections. Only actual passing tests plus successful checks give ok:true. Use author.validation-report for full output or diagnostics without executing again. Per frozen install: 120s; per test command: 30s. tests.output previews the last 8 KiB.
+  // Optional standalone validation. For local builds supply name and release (absolute CLI build directory) or name and material. Omit path. Stored packages require path. Runs tests by default. Read long diagnostics with validation-report.
   rpc Validate(ValidateRequest) returns (ValidateResponse);
 }
 
@@ -50,7 +52,7 @@ message BuildRequest {
   optional string commit = 2 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^([a-f0-9]{40}|[a-f0-9]{64})$"];
   // Absolute destination for the built package.
   optional string output = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-  // Web compatibility identifier passed to modules.compatibility.
+  // Retired. Explicit values are rejected; this cannot select an SDK.
   optional string web = 4 [(buf.validate.field).string.min_len = 1];
 }
 
@@ -82,58 +84,6 @@ message ObservationPoint {
   optional uint32 max_count = 8 [(buf.validate.field).required = true];
 }
 
-message PlanRequest {
-  optional string title = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-  optional string content = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-}
-
-message ReviseRequest {
-  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-  // The exact proposal version being revised. Author assigns the next version.
-  optional uint32 version = 2 [(buf.validate.field).required = true, (buf.validate.field).uint32.gt = 0];
-  optional string title = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-  optional string content = 4 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-  optional string changes = 5 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-  optional string feedback = 6 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-}
-
-message ProposalRequest {
-  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-  optional uint32 version = 2 [(buf.validate.field).required = true, (buf.validate.field).uint32.gt = 0];
-}
-
-message ProposalResponse {
-  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-  optional uint32 version = 2 [(buf.validate.field).required = true, (buf.validate.field).uint32.gt = 0];
-  optional string title = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-  optional string content = 4 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-  optional string changes = 5 [(buf.validate.field).required = true];
-  optional string feedback = 6 [(buf.validate.field).required = true];
-}
-
-message ReviewRequest {
-  // Conversation run IDs supplied by Chat, including its active run.
-  repeated string runs = 1;
-  // Omit to read the most recently saved proposal in these runs.
-  optional string proposal_id = 2 [(buf.validate.field).string.min_len = 1];
-}
-
-message ReviewResponse {
-  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-  optional uint32 version = 2 [(buf.validate.field).required = true, (buf.validate.field).uint32.gt = 0];
-  optional string title = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-  optional string content = 4 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-  optional string changes = 5 [(buf.validate.field).required = true];
-  optional string feedback = 6 [(buf.validate.field).required = true];
-  repeated Summary items = 7;
-}
-
-message Summary {
-  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-  optional uint32 version = 2 [(buf.validate.field).required = true, (buf.validate.field).uint32.gt = 0];
-  optional string title = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-}
-
 message Project {
   optional string name = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
   optional string path = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
@@ -141,25 +91,14 @@ message Project {
   optional string material_digest = 4 [(buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
 }
 
-message ProposalsRequest {
+message LegacyReference { optional string id = 1; optional uint32 version = 2; }
+message LegacySummary { optional string id = 1; optional uint32 version = 2; optional string title = 3; }
+message LegacyDraft {
+  optional string id = 1; optional uint32 version = 2; optional string title = 3;
+  optional string content = 4; optional string changes = 5; optional string feedback = 6;
 }
-
-message ProposalsResponse {
-  repeated Summary items = 1;
-  repeated Project projects = 2;
-}
-
-message PlanResponse {
-  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-  optional uint32 version = 2 [(buf.validate.field).required = true, (buf.validate.field).uint32.gt = 0];
-  optional string next = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-}
-
-message ReviseResponse {
-  optional string id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-  optional uint32 version = 2 [(buf.validate.field).required = true, (buf.validate.field).uint32.gt = 0];
-  optional string next = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-}
+message ProjectsRequest { repeated string runs = 1; LegacyReference legacy = 2; }
+message ProjectsResponse { repeated Project projects = 1; repeated LegacySummary items = 2; LegacyDraft draft = 3; }
 
 message TemplateRequest {
   optional string name = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
@@ -296,6 +235,7 @@ message ExportResponse {
   optional double files = 3 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
   optional double bytes = 4 [(buf.validate.field).required = true, (buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
   optional string material_digest = 5 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+  repeated string next = 6;
 }
 
 message PackageSource {
@@ -307,13 +247,15 @@ message ModuleConfig {
 }
 
 message DeliverRequest {
+  option (buf.validate.message).cel = {id: "runtime", message: "Supply release or material", expression: "has(this.release) != has(this.material)"};
   optional string name = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-  Material material = 2 [(buf.validate.field).required = true];
-  // SHA-256 of the exact snapshot returned by validate.
-  optional string material_digest = 3 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
-  // New packages/<name> directory for the reviewed release.
-  optional string to = 4 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  Material material = 2;
+  // Optional pin from a previous validation.
+  optional string material_digest = 3 [(buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+  // Omit to allocate a new packages directory.
+  optional string to = 4 [(buf.validate.field).string.min_len = 1];
   ProjectSelection project = 5 [(buf.validate.field).required = true];
+  optional string release = 6 [(buf.validate.field).string.min_len = 1];
 }
 
 message DeliverResponse {
@@ -390,11 +332,19 @@ message SourceInput {
   optional string request_key = 6 [(buf.validate.field).string.min_len = 1];
 }
 
+message DeliveryProject {
+  optional string release = 1 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^packages/[a-z][a-z0-9-]*$"];
+  optional string project_digest = 2 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
+}
+
 message CheckoutRequest {
+  option (buf.validate.message).cel = {id: "destination", message: "Supply workspace, discoverProjects or to", expression: "has(this.to) || has(this.workspace) || (has(this.discover_projects) && this.discover_projects)"};
   optional string module_id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
   optional string hash = 2 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
-  optional string to = 3 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  optional string to = 3 [(buf.validate.field).string.min_len = 1];
   optional string workspace = 4 [(buf.validate.field).string.min_len = 1];
+  optional bool discover_projects = 5;
+  DeliveryProject project = 6;
 }
 
 message Upstream {
@@ -420,6 +370,10 @@ message Admission {
   Submitter submitter = 4 [(buf.validate.field).required = true];
 }
 
+message DeliveryProjects {
+  repeated DeliveryProject items = 1;
+}
+
 message CheckoutResponse {
   optional string module_id = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
   optional string hash = 2 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
@@ -428,6 +382,9 @@ message CheckoutResponse {
   optional string source_commit = 5 [(buf.validate.field).string.min_len = 1];
   Upstream upstream = 6;
   optional string workspace = 7 [(buf.validate.field).string.min_len = 1];
+  DeliveryProjects projects = 8;
+  DeliveryProject project = 9;
+  repeated string next = 10;
 }
 
 message SourceResponse {
@@ -440,6 +397,7 @@ message SourceResponse {
   optional string workspace = 7 [(buf.validate.field).string.min_len = 1];
   optional string admission_id = 8 [(buf.validate.field).string.min_len = 1];
   Admission admission = 9;
+  repeated string next = 10;
 }
 
 message ValidationReportRequest {
@@ -462,14 +420,15 @@ message ValidationReportResponse {
 }
 
 message ValidateRequest {
-  option (buf.validate.message).cel = {id: "selection", message: "Supply name and material together", expression: "has(this.material) == has(this.name)"};
-  optional string path = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  option (buf.validate.message).cel = {id: "selection", message: "Supply stored path or name with exactly one local selection", expression: "has(this.name) ? (has(this.material) != has(this.release)) : (has(this.path) && !has(this.material) && !has(this.release))"};
+  optional string path = 1 [(buf.validate.field).string.min_len = 1];
   optional bool run_tests = 2;
   // Index of the first preview diagnostic. For stored results use validation-report instead.
   optional double diagnostic_offset = 3 [(buf.validate.field).double.gte = 0, (buf.validate.field).double.lte = 9007199254740991, (buf.validate.field).cel = {id: "integer", message: "Expected an integer", expression: "this == double(int(this))"}];
   Material material = 4;
   optional string material_digest = 5 [(buf.validate.field).string.pattern = "^[a-f0-9]{64}$"];
   optional string name = 6 [(buf.validate.field).string.min_len = 1];
+  optional string release = 7 [(buf.validate.field).string.min_len = 1];
 }
 
 message ValidateResponse {

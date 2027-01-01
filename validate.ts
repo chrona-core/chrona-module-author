@@ -1,20 +1,27 @@
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { pathToFileURL } from "node:url";
 import { dirname, join, relative as relativePath, sep } from "node:path";
 import { AuthorError, name as moduleName, slug, relative, materialDir, type Validate } from "./contracts";
 import type { MaterialFile, SourceFiles } from "./files";
-import { digest, MATERIAL_RECORD, materialSummary, parseMaterialRecord, validateMaterial } from "./material";
+import { digest, MATERIAL_RECORD, materialSummary, parseMaterialRecord, validateMaterial, type MaterialRecord } from "./material";
 import { buildObservationInventory, OBSERVATION_DECLARATIONS, OBSERVATION_INVENTORY } from "./observation";
-import { defaultRuntimeImports, workspaceCompilerOptions, writeWorkspaceShims } from "./workspace-sdk";
+import { workspaceCompilerOptions, writeWorkspaceShims } from "./workspace-sdk";
 
 export type Check = { name: string; ok: boolean; detail?: string; guidance?: string };
 export function explainValidation(name: string, detail: string): string {
-  if (name === "module.json") {
-    if (detail.includes("Protobuf")) {
-      return "Rebuild the module from proto/ with the matching Chrona SDK. Check the generated method names, descriptor, schemas and digest together.";
-    }
+  if (detail.includes("Unknown page tool")) {
+    return "Declare and implement the missing business tool or remove that action from page() in module.config.ts, then rebuild.";
+  }
+  if (detail.includes("build.sdk")) {
+    return "Rebuild with the selected provider package. For offline builds use --sdk-package <provider>@<approved-digest>=<directory> with the complete approved package; do not edit the material record.";
+  }
+  if (name === "page-artifacts") {
+    return "Check page() in module.config.ts and rebuild with the selected Web SDK. Include the complete output of chrona package build.";
+  }
+  if (name === "runtime-artifact") return "Rebuild the runtime entry and migration from their sources with chrona package build.";
+  if (name === "module.json" && detail.includes("Protobuf")) {
+    return "Rebuild the module from proto/ with the matching Chrona SDK. Check the generated method names, descriptor, schemas and digest together.";
   }
   if (name === "typecheck" && /TS2558: Expected 0 type arguments/.test(detail)) {
     return "Remove explicit type arguments from the calls flagged by TS2558. Check the workspace SDK declarations for their signatures, then run validate again.";
@@ -22,7 +29,7 @@ export function explainValidation(name: string, detail: string): string {
   const rules: Array<[string, string]> = [
     ["Missing module.json", "Select the generated module.json as source from the built package. For module.config.ts run chrona package prepare and chrona package build first; do not hand-write the manifest."],
     ["Top-level scopes", 'Declare routed targets in uses and set admin: true only for required kernel governance. Keep OAuth scopes in the credential declaration.'],
-    ["uses must", 'List each target once using "<module>.<tool>", "<module>.*" or "*".'],
+    ["uses must", 'List each target once using "<module>.<tool>" or "<module>.*".'],
     ["Module entry must be a file", "Set entry to an existing source file inside the material."],
     ["String entry must be", "Use a root .ts, .py or .sh entry, or declare an object entry with a runtime."],
     ["Package manifest name does not match", "Check the target name against module.config.ts and rebuild if the declaration changed."],
@@ -34,7 +41,6 @@ export function explainValidation(name: string, detail: string): string {
     ["tests must name", "Check build.tests and include each declared root .ts, .py or .sh script in the package."],
     ["tests failed", "Read tests.output, fix the reported application error, then run validate again."],
     ["TypeScript", "Fix the reported TypeScript type or contract mismatch in the module source, then run validate again."],
-    ["Build and include dist/page.js", "Build with chrona package build and the matching --web-sdk, then select dist/page.js in artifacts from the output directory."],
   ];
   return rules.find(([prefix]) => detail.startsWith(prefix))?.[1] ?? `Inspect the ${name} check, correct the material named in the error, then run validate again.`;
 }
@@ -71,32 +77,187 @@ const message = (error: unknown) => error instanceof AggregateError ? `${error.m
 const script = /^[A-Za-z0-9_-]+\.(ts|py|sh)$/;
 function validUse(target: unknown): boolean {
   if (typeof target !== "string") return false;
-  if (target === "*") return true;
   const [module, tool, extra] = target.split(".");
   return extra === undefined && slug.test(module) && tool !== undefined && (tool === "*" || slug.test(tool));
 }
 const suite = /(?:^|\/)[^/]+(?:\.test|_test|\.spec|_spec)\.[jt]sx?$/;
 const skipped = (reason: string): Tests => ({ ran: false, output: "", reason });
 
-const pageImports = new Set([...Object.keys(defaultRuntimeImports), "react/jsx-dev-runtime"]);
+const registrationPath = "page-registration.json";
+const inventoryPath = "page-assets.json";
 const inlineReactPattern = /__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE|reconcilerVersion/;
+const vendorJavascript = /^vendor-(?:0|[1-9]\d*)\.js$/;
 
-const pageArtifacts = [
-  ["dist/page.js", "dist/page.css"],
-  ["dist/ui.js", "dist/ui.css"],
-  ["dist/workspace.js", "dist/workspace.css"],
-  ["page-bundle.js", null],
-] as const;
-const vendorJavascriptPath = /^dist\/vendor-(?:0|[1-9]\d*)\.js$/;
-export const hasPageDependencies = (material: MaterialFile[]) => material.some(file => file.path === 'dist/page.vendor.css' || vendorJavascriptPath.test(file.path));
-function preflightProtobuf(manifest: Record<string, unknown>, material: MaterialFile[]) {
+function pageImports(record: MaterialRecord | undefined, name: unknown) {
+  const sdk = record?.build.sdk, web = sdk?.imports.web;
+  const origin = `${name}: ${MATERIAL_RECORD} build.sdk.imports.web`;
+  if (!sdk || !web) throw Error(`${origin} is missing.`);
+  const source = `${origin} (${web.digest})`;
+  if (sdk.unbound || web.unverified) throw Error(`${source}: ${sdk.unbound ? "build.sdk.unbound" : "unverified"} is true; Web imports are not verified.`);
+  if (!web.protobuf) throw Error(`${source}: missing protobuf digest.`);
+  const runtime = web.runtime;
+  if (runtime?.specifier !== "@chrona/web-ui") throw Error(`${source}: expected runtime.specifier @chrona/web-ui, got ${runtime?.specifier ?? "no runtime"}.`);
+  if (!web.symbols.length) throw Error(`${source}: no imported symbols for ${runtime.specifier}.`);
+  const imports = new Map([[runtime.specifier, web.symbols]]);
+  for (const key of Object.keys(runtime.externals ?? {})) {
+    if (imports.has(key) || /^[./]|:/.test(key)) throw Error(`${source}: invalid runtime.externals key ${key}.`);
+    imports.set(key, web.externalSymbols?.[key] ?? []);
+  }
+  for (const [provider, other] of Object.entries(sdk.imports)) {
+    if (provider === "web" || !other.runtime) continue;
+    for (const key of [other.runtime.specifier, ...Object.keys(other.runtime.externals ?? {})]) {
+      if (imports.has(key)) throw Error(`${source}: ${key} also belongs to build.sdk.imports.${provider} (${other.digest}).`);
+    }
+  }
+  for (const key of Object.keys(web.externalSymbols ?? {})) {
+    if (!Object.hasOwn(runtime.externals ?? {}, key)) throw Error(`${source}: externalSymbols.${key} has no runtime.externals entry.`);
+  }
+  return { source, imports };
+}
+
+// Inspect the emitted imports, never load application code. The host still has to
+// compare the original SDK source and exports against the selected provider.
+function checkPageScript(path: string, text: string, web: ReturnType<typeof pageImports>, vendors: Set<string>, main: boolean) {
+  if (!text || inlineReactPattern.test(text)) throw Error(`${path}: expected nonempty JavaScript without inline React or ReactDOM.`);
+  let source;
+  try { source = new Bun.Transpiler({ loader: "js" }).scan(text); }
+  catch (error) { throw Error(`${path}: ${message(error)}`); }
+  if (main && !source.exports.includes("default")) throw Error(`${path}: expected a default React component export.`);
+  const { imports } = web;
+  const allowed = (key: string) => {
+    if (!imports.has(key) && !vendors.has(key)) throw Error(`${path}: ${key} is not in the shared Web import map (${web.source}) or declared vendor files.`);
+  };
+  for (const item of source.imports) allowed(item.path);
+  const ts: typeof import("typescript") = require("typescript");
+  const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  function visit(node: import("typescript").Node) {
+    if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        ts.isIdentifier(node.expression) && node.expression.text === "require")) {
+      const key = node.arguments[0];
+      if (!key || !ts.isStringLiteralLike(key) || !vendors.has(key.text)) throw Error(`${path}: unverified dynamic import.`);
+    }
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+      const key = node.moduleSpecifier.text;
+      allowed(key);
+      const symbols = imports.get(key);
+      if (symbols) {
+        const clause = ts.isImportDeclaration(node) ? node.importClause : undefined;
+        const names = ts.isExportDeclaration(node) ? node.exportClause : clause?.namedBindings;
+        const required = clause?.name ? ["default"] : [];
+        if (names && "elements" in names) {
+          for (const item of names.elements) required.push((item.propertyName ?? item.name).text);
+        } else if (names && ts.isNamespaceImport(names) && key !== "@chrona/web-ui") {
+          const namespace = names.name;
+          function member(item: import("typescript").Node) {
+            if (ts.isIdentifier(item) && item !== namespace && item.text === namespace.text) {
+              const parent = item.parent;
+              if (!ts.isPropertyAccessExpression(parent) || parent.expression !== item) throw Error(`${path}: unverified ${key} namespace in ${web.source}.`);
+              required.push(parent.name.text);
+            }
+            ts.forEachChild(item, member);
+          }
+          member(file);
+          if (!required.length) throw Error(`${path}: unverified ${key} namespace in ${web.source}.`);
+        } else if (!clause || names) throw Error(`${path}: unverified ${key} import in ${web.source}.`);
+        for (const name of required) if (!symbols.includes(name)) {
+          throw Error(`${path}: ${key} import ${name} missing from ${web.source}.`);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(file);
+}
+
+function checkPageRegistration(manifest: Record<string, unknown>, registration: Record<string, unknown>) {
+  const keys = isObject(manifest.registrationKeys) && manifest.registrationKeys["web.page-set"];
+  if (!Array.isArray(keys) || !keys.length || keys.some(id => typeof id !== "string" || !slug.test(id)) || new Set(keys).size !== keys.length) {
+    throw Error("module.json: expected distinct registrationKeys[web.page-set].");
+  }
+  const required = isObject(manifest.requires) && manifest.requires["web.pages"];
+  if (typeof required !== "string" || !required) throw Error("module.json: missing Web SDK dependency requires[web.pages].");
+  if (manifest.register !== true || !Array.isArray(manifest.uses) || !manifest.uses.includes("web.page-set") || !manifest.uses.includes("module-callback.mount")) {
+    throw Error("module.json: expected register, web.page-set and module-callback.mount from the Web SDK.");
+  }
+  const tools = Array.isArray(manifest.tools) ? manifest.tools.filter(isObject) : [];
+  const reader = tools.find(item => item.name === "page-assets");
+  if (reader?.method !== "chrona.web.v1.PageAssetService/Read" || reader.readOnly !== true || reader.agentCallable !== false ||
+      !Array.isArray(reader.visibility) || reader.visibility.length !== 1 || reader.visibility[0] !== "modules") {
+    throw Error("module.json: expected the private, read-only Web SDK page-assets tool.");
+  }
+  // The dynamic SDK form contains just the assets. Its actions and actual keys
+  // are only observable at registration, not in the entry script.
+  if (!("pages" in registration) && !("assets" in registration)) return registration;
+  const { pages, assets } = registration;
+  if (!Array.isArray(pages) || !isObject(assets) || Object.keys(registration).length !== 2) throw Error(`Invalid ${registrationPath}: expected pages and assets.`);
+  const remaining = new Set(keys);
+  for (const page of pages) {
+    if (!isObject(page) || !remaining.delete(page.id)) throw Error(`${registrationPath}: unexpected or duplicate page id ${JSON.stringify(page?.id)}; expected ${JSON.stringify(keys)}.`);
+    const field = `${manifest.name}: ${registrationPath} page ${page.id}`;
+    if (typeof page.title !== "string" || !page.title || ["javascript", "css", "vendorJavascript", "vendorCss", "assets"].some(key => key in page)) {
+      throw Error(`${field}: expected a titled page without inline resources.`);
+    }
+    function action(name: unknown, key: string) {
+      if (typeof name !== "string" || name === "page-assets" || !tools.some(tool => tool.name === name)) {
+        throw Error(`${field}.${key}: Unknown page tool ${JSON.stringify(name)} in module.json.`);
+      }
+    }
+    if (page.tools !== undefined) {
+      if (!Array.isArray(page.tools)) throw Error(`${field}.tools must be an array.`);
+      for (const name of page.tools) action(name, "tools");
+    }
+    for (const key of ["content", "transfer"]) if (key in page) {
+      const item = page[key];
+      action(isObject(item) ? item.tool : undefined, `${key}.tool`);
+    }
+  }
+  if (remaining.size) throw Error(`${registrationPath}: missing registrationKeys[web.page-set]: ${[...remaining].join(", ")}.`);
+  return assets;
+}
+
+function checkPageAssets(assets: Record<string, unknown>, inventory: Record<string, unknown>, artifacts: Map<string, MaterialFile>, web: ReturnType<typeof pageImports>) {
+  if (Object.keys(assets).some(key => !["javascript", "css", "vendorCss", "vendorJavascript"].includes(key))) throw Error(`Unexpected asset field in ${registrationPath}.`);
+  const refs = new Map<string, unknown>([["page.js", assets.javascript]]);
+  if ("css" in assets) refs.set("page.css", assets.css);
+  if ("vendorCss" in assets) refs.set("vendor.css", assets.vendorCss);
+  const vendors = new Set<string>();
+  if ("vendorJavascript" in assets) {
+    if (!isObject(assets.vendorJavascript)) throw Error(`Invalid ${registrationPath} vendorJavascript.`);
+    for (const [name, ref] of Object.entries(assets.vendorJavascript)) {
+      if (!vendorJavascript.test(name)) throw Error(`Invalid vendor filename ${name}.`);
+      refs.set(name, ref);
+      vendors.add(`./${name}`);
+    }
+  }
+  for (const name of Object.keys(inventory)) if (!refs.has(name)) throw Error(`${inventoryPath}: unregistered resource ${name}.`);
+  const seen = new Set<string>();
+  for (const [name, ref] of refs) {
+    const path = inventory[name];
+    if (typeof path !== "string" || !artifacts.has(path) || seen.has(path) || !path.endsWith(name.endsWith(".js") ? ".js" : ".css")) {
+      throw Error(`${inventoryPath}: expected a distinct recorded artifact for ${name}, got ${JSON.stringify(path)}.`);
+    }
+    seen.add(path);
+    const { bytes } = artifacts.get(path)!;
+    if (!isObject(ref) || Object.keys(ref).length !== 2 || ref.name !== name || ref.sha256 !== digest(bytes)) throw Error(`${registrationPath}: ${name} name or SHA-256 does not match ${path}.`);
+    if (name === "page.js" && bytes.length > 256 * 1024) throw Error(`${path}: page JavaScript exceeds the Web 256 KiB limit.`);
+    if (name === "page.css" && bytes.length > 64 * 1024) throw Error(`${path}: custom page CSS exceeds 64 KiB.`);
+    let text: string;
+    try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+    catch { throw Error(`${path}: expected UTF-8 page resource.`); }
+    if (name.endsWith(".js")) checkPageScript(path, text, web, vendors, name === "page.js");
+    else {
+      const rules = name === "vendor.css" ? text : text.replace(/\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/g, " ");
+      if (/@(?:import|scope)\b/i.test(rules)) throw Error(`${path}: bundle CSS before Web applies its scope.`);
+    }
+  }
+}
+function preflightProtobuf(manifest: Record<string, unknown>, material: MaterialFile[], record?: MaterialRecord) {
   const ref = manifest.protobuf;
   if (!isObject(ref) || !isObject(ref.methods) || typeof ref.id !== "string" || ref.id.includes("/") ||
       Object.keys(ref).some(key => !["id", "sha256", "methods", "formatVersion"].includes(key))) {
     throw new Error("Expected a compact Protobuf reference and method map.");
   }
   const prefix = `contracts/protobuf/${relative(ref.id)}/`;
-  const { record } = validateMaterial(material);
   if (!record) throw new Error(`Missing ${MATERIAL_RECORD}.`);
   const artifacts = new Set(record.artifacts.map(item => item.path));
   const files = new Map<string, Uint8Array>();
@@ -134,32 +295,39 @@ export function verifyBindings(material: MaterialFile[]) {
     const manifest = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(file.bytes));
     if (!isObject(manifest)) throw Error("Invalid manifest");
     const name = moduleName(manifest.name);
-    verifyMethods(manifest, material);
+    verifyMethods(manifest, material, validateMaterial(material).record);
     return { name };
   } catch (error) {
     throw new AuthorError("invalid", `Cannot verify module bindings: ${message(error)}`);
   }
 }
 
-function verifyMethods(manifest: Record<string, unknown>, material: MaterialFile[]) {
+function verifyMethods(manifest: Record<string, unknown>, material: MaterialFile[], record?: MaterialRecord) {
   const tools = manifest.tools ?? [];
   if (!Array.isArray(tools)) throw Error("Expected tools array");
   if (manifest.manifestVersion === 1 && !tools.length && !("protobuf" in manifest) &&
       !material.some(f => f.path.startsWith("contracts/protobuf/"))) return;
   if (manifest.manifestVersion !== 2) throw Error("Public tools require manifest v2 Protobuf methods");
-  const methods = preflightProtobuf(manifest, material);
+  const methods = preflightProtobuf(manifest, material, record);
   if (Object.keys(methods).length !== tools.length || tools.some(tool => !isObject(tool) || typeof tool.name !== "string" ||
       typeof tool.method !== "string" || !Object.hasOwn(methods, tool.name) || methods[tool.name] !== tool.method ||
       "parameters" in tool || "input" in tool || "output" in tool)) throw Error("Expected only matching Protobuf methods");
 }
 
+export function agentCoverageHint(manifest: Record<string, unknown> | undefined, hasPage: boolean, checksOk: boolean = true): Check | undefined {
+  const tools = Array.isArray(manifest?.tools) ? manifest.tools.filter(tool => !isObject(tool) || tool.name !== "page-assets") : [];
+  if (!hasPage || !checksOk || !tools.length || !tools.every(tool => isObject(tool) && tool.agentCallable === false)) return undefined;
+  return { name: "agent-coverage", ok: true,
+    detail: "All declared business tools in this page package disable Agent calls.",
+    guidance: "If users need chat actions, check the intended business operations and permissions. Page-only apps need no change." };
+}
+
 export function checkMaterial(
   material: MaterialFile[],
   expectedName?: string,
-  allowedRuntimeImports: ReadonlySet<string> = pageImports,
 ) {
   const checks: Check[] = [], indexed = new Map(material.map(file => [file.path, file]));
-  let tsEntry: string | undefined;
+  const tsScripts = new Set<string>();
   const check = (name: string, action: () => void) => {
     try { action(); checks.push({ name, ok: true }); }
     catch (error) { const detail = message(error); checks.push({ name, ok: false, detail, guidance: explainValidation(name, detail) }); }
@@ -167,7 +335,9 @@ export function checkMaterial(
   function json(file: string): Record<string, unknown> {
     const item = indexed.get(file);
     if (!item) throw new Error(`Missing ${file}.`);
-    const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(item.bytes));
+    let value: unknown;
+    try { value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(item.bytes)); }
+    catch { throw Error(`${file} must be UTF-8 JSON.`); }
     if (!isObject(value)) throw new Error(`${file} must be a JSON object.`);
     return value;
   }
@@ -186,14 +356,16 @@ export function checkMaterial(
     if (!indexed.get(OBSERVATION_INVENTORY)?.bytes.equals(expected)) throw new Error(`Rebuild ${OBSERVATION_INVENTORY} from the declarations.`);
     if (artifact.sha256 !== digest(expected)) throw new Error(`Update the SHA-256 of ${OBSERVATION_INVENTORY} in ${MATERIAL_RECORD}.`);
   });
-  let manifest: Record<string, unknown> | undefined;
+  let manifest: Record<string, unknown> | undefined, record: MaterialRecord | undefined;
   let declaredTests: string[] = [];
   check("module.json", () => {
     manifest = json("module.json");
+    record = validateMaterial(material).record;
     moduleName(manifest.name);
     if (manifest.description !== undefined && (typeof manifest.description !== "string" || !manifest.description.length)) throw new Error("Module description must be a non-empty string.");
     if (expectedName !== undefined && manifest.name !== expectedName) throw new Error("Package manifest name does not match the selected target.");
-    if ("run" in manifest || "pages" in manifest) throw new Error("Use entry instead of run; register pages through web.page-set in the register handler.");
+    if ("page" in manifest || "pages" in manifest) throw Error("module.json: use page() in module.config.ts, not a top-level page or pages field.");
+    if ("run" in manifest) throw Error("Use entry instead of run.");
     if ("scopes" in manifest) throw new Error("Top-level scopes is obsolete.");
     if (manifest.admin !== undefined && typeof manifest.admin !== "boolean") throw new Error("admin must be a boolean.");
     const { uses } = manifest;
@@ -206,7 +378,7 @@ export function checkMaterial(
       if (typeof migration !== "string" || !script.test(migration) || !indexed.has(migration)) {
         throw new Error("data.migrate must name an existing root .ts/.py/.sh script in the selected material.");
       }
-      if (migration.endsWith(".ts")) tsEntry = migration;
+      if (migration.endsWith(".ts")) tsScripts.add(migration);
     }
     const declared = manifest.entry;
     const entry = relative(isObject(declared) ? declared.path : declared);
@@ -214,12 +386,12 @@ export function checkMaterial(
     if (!file) throw new Error("Module entry must be a file inside the workspace.");
     if (typeof declared === "string") {
       if (!script.test(declared)) throw new Error("String entry must be a root .ts/.py/.sh script; use {path,runtime?,args?} for other entries.");
-      if (declared.endsWith(".ts")) tsEntry = declared;
+      if (declared.endsWith(".ts")) tsScripts.add(declared);
     } else if (isObject(declared)) {
       if (Object.keys(declared).some(key => !["path", "args", "runtime"].includes(key)) || /\p{Cc}/u.test(entry) || entry.split("/").some(part => part.toLowerCase() === ".git")) throw new Error("Invalid entry object.");
       if (declared.args !== undefined && (!Array.isArray(declared.args) || declared.args.some(arg => typeof arg !== "string" || arg.includes("\0")))) throw new Error("Entry args must be an array of literal strings without NUL.");
       if (declared.runtime !== undefined && (typeof declared.runtime !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(declared.runtime))) throw new Error("Invalid entry runtime. Use a program name without paths, spaces or arguments.");
-      if (declared.runtime && /\.tsx?$/.test(entry)) tsEntry = entry;
+      if (declared.runtime && /\.tsx?$/.test(entry)) tsScripts.add(entry);
       if (declared.runtime === undefined && !file.executable) throw new Error("Native entry must be executable; import it as an executable artifact or declare a runtime.");
     }
     if (manifest.effects !== undefined && (!Array.isArray(manifest.effects) || manifest.effects.some(effect => effect !== "network") || new Set(manifest.effects).size !== manifest.effects.length)) {
@@ -229,7 +401,7 @@ export function checkMaterial(
     if (!Array.isArray(tools)) throw new Error("tools must be an array.");
     if (!tools.length && !manifest.keepAlive && !manifest.activated && !manifest.register) throw new Error("A module needs a tool or lifecycle handler.");
     // Verify the complete release before interpreting any method, including for offline staging.
-    verifyMethods(manifest, material);
+    verifyMethods(manifest, material, record);
     const seen = new Set<string>();
     for (const tool of tools) {
       if (!isObject(tool) || typeof tool.name !== "string" || !slug.test(tool.name) || seen.has(tool.name)) throw new Error("Tools require unique valid names.");
@@ -245,58 +417,32 @@ export function checkMaterial(
       declaredTests = manifest.tests as string[];
     }
   });
-  const vendorJavascript = material.filter(file => vendorJavascriptPath.test(file.path));
-  const pages = pageArtifacts.filter(([javascript, css]) => indexed.has(javascript) || (css && indexed.has(css)));
-  const vendor = indexed.get("dist/page.vendor.css");
-  if (vendorJavascript.length || pages.length || vendor) check("page-artifacts", () => {
-    if ((vendorJavascript.length || vendor) && !indexed.has("dist/page.js")) throw new Error("Build and include dist/page.js when registering a Web page.");
-    const pageSources = pages.map(([path, cssPath]) => {
-      const file = indexed.get(path);
-      if (!file) throw new Error(`Build and include ${path} when registering a Web page.`);
-      const javascript = file.bytes.toString("utf8");
-      if (path !== "page-bundle.js") return { javascript, css: cssPath ? indexed.get(cssPath)?.bytes.toString("utf8") ?? "" : "" };
-      // Files and Remind store their browser sources as two literal exports for the Bun entry.
-      const literals = /^export const javascript = (.*?);\nexport const css = (.*?);\n$/s.exec(javascript);
-      if (!literals) throw new Error("Build page-bundle.js with literal javascript and css exports.");
-      const page: unknown = JSON.parse(literals[1]!);
-      const css: unknown = JSON.parse(literals[2]!);
-      if (typeof page !== "string" || typeof css !== "string") throw new Error("Build page-bundle.js with literal javascript and css exports.");
-      return { javascript: page, css };
-    });
-    if (vendor) {
-      if (/@(?:import|scope)\b/i.test(vendor.bytes.toString("utf8"))) throw new Error("Bundle vendor CSS before Web applies its scope.");
-      if (!indexed.has("package.json") || !indexed.has("bun.lock")) throw new Error("Vendor CSS requires package.json and bun.lock.");
-      const pkg = json("package.json");
-      const styles = pkg.chronaPageVendorStyles;
-      if (!Array.isArray(styles) || !styles.length || styles.some(specifier => {
-        if (typeof specifier !== "string" || !/^(?:@[\w.-]+\/)?[\w-][\w.-]*\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.css$/.test(specifier)) return true;
-        const name = specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
-        return ![pkg.dependencies, pkg.devDependencies].some(dependencies => isObject(dependencies) && Object.hasOwn(dependencies, name));
-      })) throw new Error("Declare vendor stylesheet exports from direct dependencies in package.json chronaPageVendorStyles.");
+  // Standard Bun packages ship bundled JavaScript even for an index.ts entry.
+  // Check those bytes as runtime artifacts, not as the original TypeScript.
+  const artifacts = new Map(record?.artifacts.map(({ path }) => [path, indexed.get(path)!]));
+  const bundled = [...tsScripts].filter(path => record?.build.sdk && artifacts.has(path));
+  if (bundled.length) check("runtime-artifact", () => {
+    const js = new Bun.Transpiler({ loader: "js" });
+    for (const path of bundled) {
+      const bytes = artifacts.get(path)!.bytes;
+      try { js.scan(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+      catch (error) { throw Error(`${path}: ${message(error)}`); }
     }
-    if (vendorJavascript.length) {
-      if (!indexed.has("package.json") || !indexed.has("bun.lock")) throw new Error("Vendor JavaScript requires package.json and bun.lock.");
-      const imports = json("package.json").chronaPageVendorJavascript;
-      if (!isObject(imports) || !Object.keys(imports).length) throw new Error("Declare dependency exports in package.json chronaPageVendorJavascript.");
+  });
+  const tsSources = [...tsScripts].filter(path => !bundled.includes(path));
+  if (tsScripts.size) {
+    for (const { path } of material) {
+      if (path.startsWith("src/") && /\.tsx?$/.test(path) && !suite.test(path) && !tsScripts.has(path) && !artifacts.has(path)) tsSources.push(path);
     }
-    const allowedImports = new Set([...allowedRuntimeImports, ...vendorJavascript.map(file => `./${file.path.slice('dist/'.length)}`)]);
-    const transpiler = new Bun.Transpiler({ loader: "js" });
-    const checkJavascript = (javascript: string, page: boolean) => {
-      if (inlineReactPattern.test(javascript)) throw new Error("Page must not inline React or ReactDOM; use the shared Web runtime.");
-      const source = transpiler.scan(javascript);
-      if ((page && !source.exports.includes("default")) || source.imports.some(item => !allowedImports.has(item.path))) {
-        throw new Error("Build a default React page against the shared Web import map and its declared dependency files.");
-      }
-    };
-    for (const { javascript, css } of pageSources) {
-      if (Buffer.byteLength(javascript) > 256 * 1024) throw new Error("Page JavaScript exceeds the Web 256 KiB limit.");
-      checkJavascript(javascript, true);
-      if (Buffer.byteLength(css) > 64 * 1024) throw new Error("Custom page CSS exceeds 64 KiB; compose @chrona/web-ui slot components instead.");
-      // Keep real at-rules out of scoped CSS, not examples in comments or quoted content.
-      const rules = css.replace(/\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/g, " ");
-      if (/@(?:import|scope)\b/i.test(rules)) throw new Error("Bundle page CSS before Web applies its scope.");
-    }
-    for (const { bytes } of vendorJavascript) checkJavascript(bytes.toString("utf8"), false);
+  }
+  const hasPage = indexed.has(registrationPath) || indexed.has(inventoryPath) ||
+    Array.isArray(manifest?.tools) && manifest.tools.some(tool => isObject(tool) && tool.method === "chrona.web.v1.PageAssetService/Read") ||
+    isObject(manifest?.registrationKeys) && "web.page-set" in manifest.registrationKeys;
+  if (hasPage && manifest && (record || !indexed.has(MATERIAL_RECORD))) check("page-artifacts", () => {
+    const web = pageImports(record, manifest!.name);
+    for (const path of [inventoryPath, registrationPath]) if (!artifacts.has(path)) throw Error(`Missing recorded artifact ${path}.`);
+    const assets = checkPageRegistration(manifest!, json(registrationPath));
+    checkPageAssets(assets, json(inventoryPath), artifacts, web);
   });
   check("dependencies", () => {
     if (indexed.has("package.json")) {
@@ -306,11 +452,13 @@ export function checkMaterial(
     }
     if (indexed.has("pyproject.toml") && !indexed.has("uv.lock")) throw new Error("pyproject.toml requires uv.lock in the workspace.");
   });
-  return { checks, declaredTests, tsEntry, manifest };
+  const coverage = agentCoverageHint(manifest, hasPage, checks.every(check => check.ok));
+  if (coverage) checks.push(coverage);
+  return { checks, declaredTests, tsSources, manifest };
 }
 
 async function typecheckSnapshot(
-  workspace: string, material: MaterialFile[], tsEntry: string, migration: unknown,
+  workspace: string, tsSources: string[],
   hasNodeModules: boolean, shims: { hasChrona: boolean; hasWebUi: boolean },
 ): Promise<Typecheck> {
   let tsModule: typeof import("typescript");
@@ -322,11 +470,7 @@ async function typecheckSnapshot(
     return { check: { name: "typecheck", ok: false, detail: "TypeScript compiler unavailable; type checking is incomplete.", guidance: "Restore the Author TypeScript compiler before validating again." }, diagnostics: [] };
   }
   const roots = [
-    join(workspace, tsEntry),
-    ...(typeof migration === "string" && migration !== tsEntry && migration.endsWith(".ts") ? [join(workspace, migration)] : []),
-    ...material
-      .filter(file => file.path.startsWith("src/") && (file.path.endsWith(".ts") || file.path.endsWith(".tsx")) && !suite.test(file.path))
-      .map(file => join(workspace, file.path)),
+    ...tsSources.map(path => join(workspace, path)),
     join(workspace, ".chrona/globals.d.ts"),
   ];
   const { options, errors } = tsModule.parseJsonConfigFileContent({
@@ -391,7 +535,7 @@ async function typecheckSnapshot(
 
 async function runSnapshotChecks(
   material: MaterialFile[],
-  options: { manifest: Record<string, unknown>; tsEntry?: string; commands: string[][]; runTests: boolean; installTypecheckDependencies?: boolean; call?: (target: string, args: Record<string, unknown>) => Promise<unknown> },
+  options: { manifest: Record<string, unknown>; tsSources: string[]; commands: string[][]; runTests: boolean; installTypecheckDependencies?: boolean; call?: (target: string, args: Record<string, unknown>) => Promise<unknown> },
   save?: (bytes: Buffer) => string,
 ): Promise<{ typecheck?: Typecheck; tests: Tests }> {
   let output = Buffer.alloc(0), started = false, outputBytes = 0;
@@ -416,10 +560,6 @@ async function runSnapshotChecks(
       ...(reportId ? { reportId } : {}), ...(outputTruncated && !reportId ? { reportError: "Complete output could not be stored." } : {}) };
   };
   const skipTests = (reason: Parameters<typeof skipped>[0]) => ({ ...skipped(reason), ...evidence() });
-  const vendorFailure = (cause: unknown): { tests: Tests } => {
-    append(message(cause));
-    return { tests: { ran: false, ok: false, ...evidence(), reason: "vendor_artifact_mismatch" } };
-  };
   try {
     // Execute the checked bytes without letting test outputs rewrite source or staged provenance.
     workspace = await mkdtemp(join(tmpdir(), "author-tests-"));
@@ -428,7 +568,7 @@ async function runSnapshotChecks(
       await mkdir(dirname(target), { recursive: true });
       await writeFile(target, file.bytes, { mode: file.executable ? 0o700 : 0o600 });
     }
-    const { uses = [], admin = false, data: moduleData, storage } = options.manifest;
+    const { uses = [], admin = false, storage } = options.manifest;
     const shims = await writeWorkspaceShims(workspace, { uses: uses as string[], admin: admin as boolean, call: options.call, writeProjectConfigs: false });
     const { CHRONA_SDK, CHRONA_SDK_LOADER, CHRONA_PROCESS_HELPER, ...host } = process.env;
     const env = Object.fromEntries(Object.entries(host).filter(([key]) => !key.startsWith("CHRONA_")));
@@ -441,10 +581,8 @@ async function runSnapshotChecks(
     if (CHRONA_PROCESS_HELPER) env.CHRONA_PROCESS_HELPER = CHRONA_PROCESS_HELPER;
     const hasPython = material.some(file => file.path === "pyproject.toml");
     const hasNode = material.some(file => file.path === "package.json");
-    const vendor = material.find(file => file.path === 'dist/page.vendor.css');
-    const vendorJavascript = material.filter(file => vendorJavascriptPath.test(file.path));
-    const shouldPrepare = Boolean(vendor) || vendorJavascript.length > 0 || options.runTests && options.commands.length > 0;
-    const installNode = hasNode && (shouldPrepare || Boolean(options.tsEntry && options.installTypecheckDependencies));
+    const shouldPrepare = options.runTests && options.commands.length > 0;
+    const installNode = hasNode && (shouldPrepare || Boolean(options.tsSources.length && options.installTypecheckDependencies));
     const preparation: string[][] = [];
     if (installNode) preparation.push([process.execPath, "install", "--frozen-lockfile", "--ignore-scripts", "--no-progress", "--backend=copyfile"]);
     if (shouldPrepare && hasPython) preparation.push(["uv", "sync", "--frozen", "--no-install-project", "--no-python-downloads"]);
@@ -455,7 +593,7 @@ async function runSnapshotChecks(
       const deadlineMs = preparing ? 120_000 : 30_000;
       const preload = join(workspace!, ".chrona/preload.ts");
       const argv = !preparing && program === process.execPath
-        ? [...args.slice(0, 2), "--preload", CHRONA_SDK && CHRONA_SDK_LOADER && !shims.hasWebUi ? CHRONA_SDK_LOADER : preload, ...args.slice(2)]
+        ? [...args.slice(0, 2), "--preload", CHRONA_SDK && CHRONA_SDK_LOADER ? CHRONA_SDK_LOADER : preload, ...args.slice(2)]
         : args;
       const executable = hasPython && program === "python3" ? join(workspace!, ".venv", "bin", "python") : program!;
       const child = spawn(executable, argv, { cwd: workspace, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -505,42 +643,8 @@ async function runSnapshotChecks(
       if (!step.ok) return { tests: step.result };
     }
 
-    if (vendorJavascript.length) {
-      try {
-        if (!shims.hasWebUi) throw Error("A Web SDK with vendor JavaScript support is required");
-        const sdk = await import(pathToFileURL(join(workspace, '.chrona/web-ui/build-page.js')).href);
-        if (typeof sdk.buildChronaVendorJavascript !== 'function') throw Error("A Web SDK with vendor JavaScript support is required");
-        const pkg = await Bun.file(join(workspace, 'package.json')).json();
-        const rebuilt = await sdk.buildChronaVendorJavascript(workspace, pkg.chronaPageVendorJavascript) as Record<string, string>;
-        if (Object.keys(rebuilt).length !== vendorJavascript.length) throw Error("Vendor JavaScript files differ from the locked dependency build");
-        for (const file of vendorJavascript) {
-          const name = file.path.slice('dist/'.length);
-          if (!Object.hasOwn(rebuilt, name) || !file.bytes.equals(Buffer.from(rebuilt[name]!))) {
-            throw Error(`Vendor JavaScript differs from the locked dependency build: ${file.path}`);
-          }
-        }
-      } catch (cause) {
-        return vendorFailure(cause);
-      }
-    }
-    if (vendor) {
-      try {
-        const manifest = material.find(file => file.path === 'package.json')!;
-        const styles = JSON.parse(manifest.bytes.toString('utf8')).chronaPageVendorStyles as string[];
-        const chunks = await Promise.all(styles.map(async specifier => {
-          const path = Bun.resolveSync(specifier, workspace!);
-          if (!path.includes('/node_modules/') || !path.endsWith('.css')) throw Error('Invalid dependency stylesheet');
-          const output = await Bun.build({ entrypoints: [path], target: 'browser', minify: true });
-          if (!output.success || output.outputs.length !== 1 || output.outputs[0]?.loader !== 'css') throw Error('Invalid stylesheet build');
-          return output.outputs[0].text();
-        }));
-        if (!vendor.bytes.equals(Buffer.from(chunks.join('\n').trim()))) throw Error('Vendor CSS differs from the locked dependency stylesheets');
-      } catch (cause) {
-        return vendorFailure(cause);
-      }
-    }
-    const typecheck = options.tsEntry
-      ? await typecheckSnapshot(workspace, material, options.tsEntry, isObject(moduleData) ? moduleData.migrate : undefined, installNode, shims)
+    const typecheck = options.tsSources.length
+      ? await typecheckSnapshot(workspace, options.tsSources, installNode, shims)
       : undefined;
     if (typecheck && !typecheck.check.ok) {
       return {
@@ -593,9 +697,8 @@ export async function validateSnapshot(
   if (options.expectedMaterialDigest !== undefined && options.expectedMaterialDigest !== materialDigest) {
     throw new AuthorError("conflict", "Selected material changed during preparation.");
   }
-  const { checks, declaredTests, tsEntry, manifest } = checkMaterial(material, options.expectedName);
+  const { checks, declaredTests, tsSources, manifest } = checkMaterial(material, options.expectedName);
   if (options.call && manifest && checks.every(check => check.ok)) {
-    const page = material.find(file => file.path === "dist/page.js")?.bytes.toString("utf8");
     const protobuf = manifest.protobuf;
     const protobufMaterial = isObject(protobuf) ? {
       id: protobuf.id,
@@ -603,7 +706,7 @@ export async function validateSnapshot(
         .map(file => [file.path, file.bytes.toString("base64")])),
     } : undefined;
     const result = await options.call("modules.compatibility", {
-      manifest, ...(page ? { page } : { offline: true }), ...(protobufMaterial && { protobufMaterial }),
+      manifest, offline: true, ...(protobufMaterial && { protobufMaterial }),
     }) as { blockers: string[] };
     for (const detail of result.blockers) checks.push({ name: "module.json", ok: false, detail, guidance: explainValidation("module.json", detail) });
   }
@@ -617,7 +720,7 @@ export async function validateSnapshot(
   if (suites.length) commands.push([process.execPath, "--no-install", "test", ...suites]);
   // A legacy diagnostic continuation may recheck source, but must never rerun application tests.
   const runTests = requested !== false && diagnosticOffset === 0;
-  if (!tsEntry && (!runTests || !commands.length) && !hasPageDependencies(material)) {
+  if (!tsSources.length && (!runTests || !commands.length)) {
     return {
       ok: false,
       path,
@@ -628,14 +731,14 @@ export async function validateSnapshot(
     };
   }
   const { reports } = options;
-  const run = (save?: (bytes: Buffer) => string) => runSnapshotChecks(material, { manifest, tsEntry, commands, runTests, installTypecheckDependencies: options.installTypecheckDependencies, call: options.call }, save);
+  const run = (save?: (bytes: Buffer) => string) => runSnapshotChecks(material, { manifest, tsSources, commands, runTests, installTypecheckDependencies: options.installTypecheckDependencies, call: options.call }, save);
   const { typecheck, tests } = reports ? await reports.files.withReport(reports.owner, run) : await run();
   if (typecheck) checks.push(typecheck.check);
   if (tests.ok === false) {
     const preparationFailed = tests.reason?.startsWith("dependency_install_");
     checks.push({ name: preparationFailed ? "test-environment" : "tests", ok: false,
       detail: tests.reason === "dependency_install_timeout" ? "Frozen dependency installation timed out; see tests.output."
-        : preparationFailed ? "Frozen dependency installation failed; see tests.output." : tests.reason === 'vendor_artifact_mismatch' ? tests.output : "Local snapshot tests failed; see tests.output." });
+        : preparationFailed ? "Frozen dependency installation failed; see tests.output." : "Local snapshot tests failed; see tests.output." });
   }
   const all = typecheck?.diagnostics ?? [];
   const diagnostics: ValidationResult["diagnostics"] = diagnosticPage(all, diagnosticOffset);

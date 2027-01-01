@@ -103,13 +103,14 @@
           "minLength": 1,
           "type": "string"
         },
+        "release": {
+          "minLength": 1,
+          "type": "string"
+        },
         "runTests": {
           "type": "boolean"
         }
       },
-      "required": [
-        "path"
-      ],
       "title": "Validate Request",
       "type": "object"
     }

@@ -1,0 +1,26 @@
+{
+  "$defs": {
+    "chrona.author.v1.LegacySummary.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "version": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "title": "Legacy Summary",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.LegacySummary.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.LegacySummary.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

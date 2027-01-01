@@ -129,9 +129,16 @@ const qqInventory = { schema: 1, points: [{
   windowMs: 60000, maxCount: 1000,
 }] };
 let inventoryUnavailable = false;
+const checker = {kind:'module',module:'reviewer',moduleId:'reviewer-id',hash:version} as const;
+let enabled = false, allow = false;
+const inspected: Record<string,unknown>[] = [];
 const runtime = await startModule("index.ts", { stubs: {
-  'chat.proposal-context': () => ({runs:['plan-run','edit-run']}),
-  'chat.proposal-saved': () => ({ok:true}),
+  'modules.health': () => ({items:enabled ? [{module:checker.module,moduleId:checker.moduleId,activeHash:version,configuredStatus:'active',registration:{keys:{'author.submission-set':['check']},state:'ready'}}] : []}),
+  'module-callback.describe': () => ({...checker,readOnly:true}),
+  'module-callback.invoke': ({args}:Record<string,unknown>) => {
+    inspected.push(args as Record<string,unknown>);
+    return allow ? {ok:true} : {ok:false,reason:'review declined'};
+  },
   "workspace-local.calls": workspaceCalls,
   "modules.compatibility": () => ({ blockers: [], warnings: [] }),
   'qq.observation-points': (args: Record<string, unknown>) => {
@@ -166,21 +173,9 @@ async function result(id: string, args: Record<string, unknown>, caller: Paramet
 }
 try {
   const chat = {kind:'module', module:'chat', moduleId:'chat', hash:'a'.repeat(64)} as const;
-  async function agent(id: string, run: string, args: Record<string,unknown>) {
-    const reply = await runtime.send({trigger:{kind:'tool', id, firedAt:now, caller:chat, args,
-      call:{id:id+'-call',key:null,attempt:1,chain:[],executionRunId:run}},now,params:{}});
-    assert.equal(reply.error, undefined, id + ': ' + reply.error);
-    outputExamples.push({tool:id,output:reply.result!.result});
-    return reply.result!.result;
-  }
-  const draft = { title: 'Ledger', content: 'Record lunch. Ask if the amount is missing.' };
-  const first = await agent('plan','plan-run',draft);
-  const [ref] = (await agent('proposals','edit-run',{})).items;
-  assert.equal(ref.id,first.id);
-  assert.equal((await agent('proposal','edit-run',{id:ref.id,version:1})).content, draft.content);
-  const {id,version} = await agent('revise','edit-run',{id:ref.id,version:1,...draft,content:'Record dinner.',feedback:'Dinner',changes:'Lunch → dinner'});
-  assert.deepEqual({id,version},{id:first.id,version:2});
-  assert.equal((await result('review',{runs:['plan-run','edit-run']},chat)).content, 'Record dinner.');
+  assert.ok((await tool('projects',{runs:[]},chat)).error);
+  const workflow = {...chat,module:'author-workflow',moduleId:'workflow-id'};
+  assert.deepEqual(await result('projects',{runs:['plan-run']},workflow),{projects:[],items:[]});
   const template = await result("template", { name: "fixture", description: "A fixture" }, owner);
   assert.equal(template.kind, "module-template");
   const descriptor = template.files.find((file: { path: string }) => file.path === "generated/descriptor.bin");
@@ -212,16 +207,23 @@ try {
     const testedSelection = { name: "fixture", material: testedMaterial };
     await writeFile(join(workspace, "module.config.ts"), "export default {};\n");
     const review = async () => {
-      const { materialDigest } = await result("validate", { ...testedSelection, path: "sources/fixture" }, entry) as { materialDigest: string };
+      const { materialDigest } = await result("validate", testedSelection, entry) as { materialDigest: string };
       return { ...testedSelection, project: { from: workspace, files: ["module.config.ts", "index.ts"] }, materialDigest, to: "packages/tested" };
     };
     await writeFile(join(workspace, "test.sh"), "exit 1\n");
     await writeFile(join(workspace, "module.json"), JSON.stringify({ ...JSON.parse(manifestText), tests: ["test.sh"] }));
     const failed = await review();
     assert.ok((await tool("deliver", failed, entry)).error);
+    assert.ok((await tool("deliver", { ...testedSelection, project: failed.project, to: failed.to }, entry)).error);
     await writeFile(join(workspace, "test.sh"), "exit 0\n");
     assert.equal((await tool("deliver", failed, entry)).errorCode, "conflict");
     const reviewed = await review();
+    await result('submission-set',{callbackId:crypto.randomUUID()},checker);
+    enabled = true;
+    assert.match(String((await tool('deliver',reviewed,entry)).error),/review declined/);
+    assert.equal(inspected[0].materialDigest,reviewed.materialDigest);
+    assert.equal(inspected[0].tested,true);
+    allow = true;
     const delivered = await result("deliver", reviewed, entry) as { materialDigest: string; moduleConfig: { source: { package: string } } };
     assert.equal(delivered.materialDigest, reviewed.materialDigest);
     assert.equal(await readFile(join(delivered.moduleConfig.source.package, "test.sh"), "utf8"), "exit 0\n");
@@ -229,7 +231,14 @@ try {
     await writeFile(join(workspace, "payload.bin"), binary);
     await writeFile(join(workspace, ".gitignore"), "payload.bin\n");
     await result("import", input({ from: workspace, to: "sources/binary", source: ["module.json", "index.ts", ".gitignore"], artifacts: [{ path: "payload.bin" }], build: { commands: ["existing build"], toolchain: "existing tools", target: "fixture" } }), entry);
-    const binaryStage = await result("stage", input({ ...stage, project: reviewed.project, from: "sources/binary", to: "packages/binary" }), entry) as { dir: string };
+    const stageArgs = input({ ...stage, project: reviewed.project, from: 'sources/binary', to: 'packages/binary' });
+    allow = false;
+    assert.match(String((await tool('stage',stageArgs,entry)).error),/review declined/);
+    assert.equal(inspected[2].tested,false);
+    assert.deepEqual(inspected.map(item=>item.operation),['deliver','deliver','stage']);
+    enabled = false;
+    const binaryStage = await result('stage', stageArgs, entry) as {dir:string};
+    assert.equal(inspected.length,3);
     await result("export", input({ path: binaryStage.dir, to: join(workspace, "exported") }), entry);
     assert.deepEqual(await readFile(join(workspace, "exported/payload.bin")), binary);
     assert.ok((await tool("export", input({ path: binaryStage.dir, to: join(workspace, "exported") }), entry)).error);
@@ -309,7 +318,7 @@ try {
   assert.deepEqual(runtime.calls.at(-1)?.params.expectedTarget, { moduleId: 'qq', hash: version });
   const targets = runtime.calls.map((call: { params: { target?: string } }) => targetName(call.params.target));
   assert.ok(targets.includes("workspace-local.calls"));
-  assert.deepEqual(targets.filter(target => target !== "modules.compatibility" && target !== "web.catalog" && target !== "workspace-local.calls"), ["chat.proposal-context", "chat.proposal-saved", ...Array(3).fill("chat.proposal-context"), "chat.proposal-saved", "modules.source", "modules.describe", "modules.admit", "modules.source", "qq.observation-points", "qq.observation-points"]);
+  assert.deepEqual(targets.filter(target => !['modules.health','module-callback.describe','module-callback.invoke'].includes(target) && target !== "modules.compatibility" && target !== "web.catalog" && target !== "workspace-local.calls"), ["modules.source", "modules.describe", "modules.admit", "modules.source", "qq.observation-points", "qq.observation-points"]);
   assert.ok(!targets.some((target: string) => target.startsWith("agent.") || target.startsWith("secrets.")));
   await writeFile(join(paths.data, "output-examples.json"), JSON.stringify(outputExamples));
   console.log("author: bounded files, distribution, exact forwarding, caller visibility passed");

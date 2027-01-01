@@ -17,7 +17,7 @@ test("[AUTHOR-016] Author rejects every identity reserved by the current kernel"
 test("[AUTHOR-016] Author publishes only foreground authoring tools for general agent discovery", async () => {
   const manifest = moduleManifestSchema.parse(JSON.parse(await readFile(manifestPath, "utf8")));
   expect(manifest.admin).toBe(true);
-  expect([...manifest.uses].sort()).toEqual(["agent.skill-set", "chat.proposal-context", "chat.proposal-saved", "modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
+  expect([...manifest.uses].sort()).toEqual(["agent.skill-set", "module-callback.describe", "module-callback.invoke", "modules.*", "qq.observation-points", "web.catalog", "workspace-local.calls"]);
   const contracts = loadModuleProtobuf(manifest, await previewMaterials(dirname(manifestPath), manifest.protobuf!.id));
   for (const tool of manifest.tools) {
     const methods = manifest.protobuf!.methods;
@@ -25,7 +25,7 @@ test("[AUTHOR-016] Author publishes only foreground authoring tools for general 
     expect(tool.method).toBe(methods[tool.name]);
   }
   expect(manifest.tools.filter(tool => tool.agentCallable !== false && tool.agentTool !== false).map(tool => tool.name).sort())
-    .toEqual(["checkout", "deliver", "plan", "proposal", "proposals", "revise", "template", "validate", "validation-report"]);
+    .toEqual(["checkout", "deliver", "template", "validate", "validation-report"]);
   expect(manifest.tools.find(tool => tool.name === "validation-report")).toMatchObject({ readOnly: true, visibility: ["owner"] });
   expect(manifest.tools.find(tool => tool.name === "build")).toMatchObject({ agentCallable: false });
 });

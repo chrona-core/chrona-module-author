@@ -1,0 +1,104 @@
+{
+  "$defs": {
+    "chrona.author.v1.LegacyDraft.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "changes": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        },
+        "feedback": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "version": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "title": "Legacy Draft",
+      "type": "object"
+    },
+    "chrona.author.v1.LegacySummary.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "version": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "title": "Legacy Summary",
+      "type": "object"
+    },
+    "chrona.author.v1.Project.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "materialDigest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "path": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "release": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path"
+      ],
+      "title": "Project",
+      "type": "object"
+    },
+    "chrona.author.v1.ProjectsResponse.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "draft": {
+          "$ref": "#/$defs/chrona.author.v1.LegacyDraft.jsonschema.strict.json"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/chrona.author.v1.LegacySummary.jsonschema.strict.json"
+          },
+          "type": "array"
+        },
+        "projects": {
+          "items": {
+            "$ref": "#/$defs/chrona.author.v1.Project.jsonschema.strict.json"
+          },
+          "type": "array"
+        }
+      },
+      "title": "Projects Response",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.ProjectsResponse.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.ProjectsResponse.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

@@ -2,9 +2,10 @@ import { verifyBindings, type TypeScriptDiagnostic } from "./validate";
 import { closeSync, constants, openSync, writeSync, type BigIntStats } from "node:fs";
 import { lstat, mkdir, open, realpath, rename, unlink, opendir, rm, type FileHandle } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { basename, dirname, resolve, sep } from "node:path";
-import { AuthorError, fail, relative, sourceDir, materialDir } from "./contracts";
-import { digest, MATERIAL_RECORD, SOURCE_LIMITS, validateMaterial, materialSummary, type ImportMaterial, type MaterialRecord, type MaterialFile, workspaceDirectory } from "./material";
+import { AuthorError, fail, hash, relative, sourceDir, materialDir } from "./contracts";
+import { buildInfo, digest, MATERIAL_RECORD, SOURCE_LIMITS, parseMaterialRecord, validateMaterial, materialSummary, type ImportMaterial, type MaterialRecord, type MaterialFile, workspaceDirectory } from "./material";
 import { buildObservationInventory, OBSERVATION_DECLARATIONS, OBSERVATION_INVENTORY } from "./observation";
 import { checkDeliveryPlan, PLAN_FILE } from "./plan";
 import type { TemplateFile } from "./template";
@@ -124,24 +125,39 @@ async function copyFiles(scope: Scope, root: FileHandle, files: MaterialFile[]) 
     await put(parent, parts.at(-1)!, file);
   }
 }
-async function snapshotFiles(scope: Scope, root: FileHandle): Promise<MaterialFile[]> {
-  let recordStat;
-  try { recordStat = await lstat(child(root, MATERIAL_RECORD)); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-  if (recordStat) {
-    safeFile(recordStat);
-    await readBytes(scope, root, MATERIAL_RECORD);
+async function readRecord(scope: Scope, root: FileHandle) {
+  const path = child(root, MATERIAL_RECORD);
+  const stat = async () => lstat(path).catch(error => { if (error.code !== "ENOENT") throw error; });
+  const existing = await stat();
+  if (!existing) {
+    scope.checks.push(async () => {
+      if (await stat()) throw new AuthorError("conflict", "Material record appeared during snapshot.");
+    });
+    return;
   }
-  const files: MaterialFile[] = [];
+  safeFile(existing);
+  return readBytes(scope, root, MATERIAL_RECORD);
+}
+async function snapshotFiles(scope: Scope, root: FileHandle, requireRecord = false): Promise<MaterialFile[]> {
+  const recordFile = await readRecord(scope, root);
+  const files: MaterialFile[] = recordFile ? [recordFile] : [];
+  let selected: Set<string> | undefined;
+  if (requireRecord) {
+    if (!recordFile) return fail("Missing build record.");
+    const record = parseMaterialRecord(recordFile.bytes);
+    selected = new Set([...record.source, ...record.artifacts.map(item => item.path)]);
+  }
   async function visit(parent: FileHandle, prefix: string) {
     const before = fingerprint(await parent.stat({ bigint: true }));
     for await (const item of await opendir(`/proc/self/fd/${parent.fd}`)) {
       const path = relative(prefix + item.name);
+      if (recordFile && path === MATERIAL_RECORD) continue;
       const stat = await lstat(child(parent, item.name));
       if (stat.isDirectory()) {
         const dir = await anchoredDirectory(scope, parent, item.name);
         await visit(dir, `${path}/`);
       } else {
+        if (selected && !selected.has(path)) return fail("Material contains a file outside its record.");
         safeFile(stat);
         const file = await readBytes(scope, parent, item.name);
         files.push({ ...file, path });
@@ -202,6 +218,7 @@ function materialTransfers(scope: SourceScope, external: (path: string) => void)
     action: (scope: Scope, root: FileHandle, destination: string, files: MaterialFile[]) => Promise<T>) {
     external(input.from);
     const parts = sourceDir(input.to).split("/");
+    const build = buildInfo(input.build);
     const sources = new Set(input.source);
     const artifacts = [...input.artifacts];
     const generateInventory = authoring && sources.has(OBSERVATION_DECLARATIONS)
@@ -210,6 +227,7 @@ function materialTransfers(scope: SourceScope, external: (path: string) => void)
     for (const path of [...sources, ...artifacts.map(file => file.path), ...(generateInventory ? [OBSERVATION_INVENTORY] : []), MATERIAL_RECORD]) relative(`${input.to}/${path}`);
     return scope(async (scope, root) => {
       const from = await absoluteDirectory(scope, input.from);
+      const recordFile = await readRecord(scope, from);
       const files: MaterialFile[] = [];
       for (const selected of [...input.source.map(path => ({ path, source: true })), ...input.artifacts.map(file => ({ ...file, source: false }))]) {
         const path = relative(selected.path).split("/");
@@ -219,19 +237,41 @@ function materialTransfers(scope: SourceScope, external: (path: string) => void)
         files.push({ ...file, path: selected.path });
       }
       if (sources.has(PLAN_FILE)) checkDeliveryPlan(files.find(file => file.path === PLAN_FILE)!.bytes);
+      if (recordFile) {
+        // Keep the original bytes and mode. Membership and artifact modes are
+        // checked against both selections; paths must also retain their roles.
+        files.push(recordFile);
+        const { record } = validateMaterial(files);
+        const { sdk, ...notes } = record!.build;
+        if (!isDeepStrictEqual(notes, build)) throw new AuthorError("conflict", "Selected build information differs from chrona-material.json.");
+        if (sources.size !== record!.source.length || record!.source.some(path => !sources.has(path))) {
+          throw new AuthorError("conflict", "Selected sources and artifacts differ from chrona-material.json.");
+        }
+        return action(scope, root, parts[1]!, files);
+      }
       if (generateInventory) {
         const declaration = files.find(file => file.path === OBSERVATION_DECLARATIONS)!;
         const bytes = buildObservationInventory(declaration.bytes, sources);
         files.push({ path: OBSERVATION_INVENTORY, bytes });
         artifacts.push({ path: OBSERVATION_INVENTORY });
       }
-      const record: MaterialRecord = { schema: 1, source: input.source, artifacts: artifacts.map(artifact => ({ ...artifact, sha256: digest(files.find(file => file.path === artifact.path)!.bytes) })), build: input.build };
+      const record: MaterialRecord = { schema: 1, source: input.source, artifacts: artifacts.map(artifact => ({ ...artifact, sha256: digest(files.find(file => file.path === artifact.path)!.bytes) })), build };
       files.push({ path: MATERIAL_RECORD, bytes: Buffer.from(`${JSON.stringify(record, null, 2)}\n`) });
       validateMaterial(files);
       return action(scope, root, parts[1]!, files);
     });
   }
   return {
+    async snapshotRelease(from: string) {
+      external(workspaceDirectory(from));
+      return scope(async scope => {
+        const root = await absoluteDirectory(scope, from);
+        const files = await snapshotFiles(scope, root, true);
+        const plan = files.find(file => file.path === PLAN_FILE);
+        if (plan) checkDeliveryPlan(plan.bytes);
+        return files;
+      });
+    },
     async snapshotProject(from: string, paths: string[]) {
       external(workspaceDirectory(from));
       if (!paths.includes("module.config.ts")) return fail("Select the development project including module.config.ts.");
@@ -278,6 +318,40 @@ function materialTransfers(scope: SourceScope, external: (path: string) => void)
             throw new AuthorError("conflict", "Different material already occupies this directory. Import changed files to a fresh sources/<workspace> directory.");
         }
         return { path: input.to, record: `${input.to}/${MATERIAL_RECORD}`, ...summary };
+      });
+    },
+    async deliveryProjects(name: string, materialDigest: string) {
+      return scope(async (scope, root) => {
+        const projects: { release: string; projectDigest: string }[] = [];
+        let packages;
+        try { packages = await directory(scope, root, ['packages']); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return projects; throw error; }
+        for await (const item of await opendir(`/proc/self/fd/${packages.fd}`)) {
+          if (!/^[a-z][a-z0-9-]*$/.test(item.name)) continue;
+          const stage = await anchoredDirectory(scope, packages, item.name);
+          const meta = JSON.parse((await readBytes(scope, stage, 'provenance.json')).bytes.toString('utf8'));
+          if (meta.name === name && meta.materialDigest === materialDigest && meta.projectDigest !== undefined)
+            projects.push({ release: `packages/${item.name}`, projectDigest: hash(meta.projectDigest) });
+        }
+        await unchanged(scope);
+        return projects.sort((a, b) => a.release.localeCompare(b.release));
+      });
+    },
+    async exportProject(name: string, materialDigest: string, project: { release: string; projectDigest: string }, to: string) {
+      external(workspaceDirectory(to));
+      const parts = visible(project.release);
+      if (parts.length !== 2 || parts[0] !== 'packages') return fail('Expected packages/<stage>.');
+      return scope(async (scope, root) => {
+        const stage = await directory(scope, root, parts);
+        const meta = JSON.parse((await readBytes(scope, stage, 'provenance.json')).bytes.toString('utf8'));
+        if (meta.name !== name || meta.materialDigest !== materialDigest || meta.projectDigest !== project.projectDigest)
+          throw new AuthorError('conflict', 'Delivery does not match the admitted application and selected project.');
+        const runtime = await snapshotFiles(scope, await anchoredDirectory(scope, stage, 'source'));
+        const files = await snapshotFiles(scope, await anchoredDirectory(scope, stage, 'project'));
+        if (materialSummary(runtime).materialDigest !== materialDigest || materialSummary(files).materialDigest !== project.projectDigest)
+          throw new AuthorError('conflict', 'Delivery material or project changed after staging.');
+        const parent = await absoluteDirectory(scope, dirname(to));
+        await publish(scope, parent, basename(to), temporary => copyFiles(scope, temporary, files));
       });
     },
     async export(path: string, to: string, overwrite = false, expectedDigest?: string) {

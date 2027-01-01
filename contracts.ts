@@ -71,8 +71,8 @@ export function parseTemplate(value: unknown): { name: string; description: stri
   if (typeof row.description !== "string" || !row.description.length) return fail("Module description must be a non-empty string.");
   return { name: name(row.name), description: row.description, variant, ...(row.to === undefined ? {} : { to: workspaceDirectory(row.to) }) };
 }
-export function parseCheckout(row: Record<string, unknown>): Omit<Source, "admissionId"> {
-  return { moduleId: text(row.moduleId), hash: hash(row.hash), to: row.to === "git" ? "git" : sourceDir(row.to) };
+export function parseCheckout(row: Record<string, unknown>): Omit<Source, "admissionId" | "to"> & { to?: string } {
+  return { moduleId: text(row.moduleId), hash: hash(row.hash), ...(row.to === undefined ? {} : { to: row.to === "git" ? "git" : sourceDir(row.to) }) };
 }
 export function parseSource(value: unknown): Source {
   const row = object(value, ["admissionId", "moduleId", "hash", "to"]);
@@ -109,9 +109,18 @@ export function integer(value: unknown, fallback: number, max: number): number {
 }
 
 export type Validate = { path: string; runTests?: boolean; diagnosticOffset?: number };
-export function parseValidate(value: unknown): Validate {
-  const row = object(value, ["path", "runTests", "diagnosticOffset"], ["path"]);
+export function parseValidate(value: unknown, localSelection = false): Validate {
+  const row = object(value, ["path", "runTests", "diagnosticOffset"], localSelection ? [] : ["path"]);
   const runTests = row.runTests === undefined ? undefined : typeof row.runTests === "boolean" ? row.runTests : fail("Expected a boolean runTests flag.");
-  return { path: materialDir(row.path), ...(runTests === undefined ? {} : { runTests }),
+  let path: string;
+  try {
+    path = localSelection ? sourceDir(row.path === undefined ? "sources/check" : row.path) : materialDir(row.path);
+  } catch (error) {
+    if (!(error instanceof AuthorError)) throw error;
+    return fail(localSelection
+      ? 'For local validation use path: "sources/check" and put the absolute build directory in material.from.'
+      : 'Use an existing Author path such as "sources/check" or "packages/check/source". For local files supply name and release or material.');
+  }
+  return { path, ...(runTests === undefined ? {} : { runTests }),
     ...(row.diagnosticOffset === undefined ? {} : { diagnosticOffset: integer(row.diagnosticOffset, 0, Number.MAX_SAFE_INTEGER) }) };
 }

@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { moduleTemplate } from "./template";
 import { chmod, link, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -7,7 +8,7 @@ import { previewMaterials } from "./templates/page/preview-tools";
 import { stagePackage } from "./distribution";
 import { createSourceFiles } from "./files";
 import { git } from "./git-import";
-import { digest, MATERIAL_RECORD, materialSummary, parseExport, parseImport, parseMaterialRecord, validateMaterial } from "./material";
+import { digest, MATERIAL_RECORD, type MaterialFile, materialSummary, parseExport, parseImport, parseMaterialRecord, validateMaterial } from "./material";
 import { authorTool } from "./workflow";
 import { checkMaterial, validateSnapshot, validateWorkspace, verifyBindings } from "./validate";
 
@@ -59,6 +60,58 @@ test("source and binary record round-trips through import, atomic stage and comp
   await files.export(input.to, join(root, "baseline"));
   expect(await readFile(join(root, "baseline/bin/runtime"))).toEqual(Buffer.from(binary));
   expect((await readdir(join(root, "content/packages"))).sort()).toEqual(["release"]);
+}));
+
+test("[AUTHOR-024] [HOST-053] explicit selections preserve the release record through staging, export and reimport", async () => fixture(async (root, files, input, binary) => {
+  const sdk = { unbound: false, imports: {} };
+  const record = { schema: 1 as const, source: [...input.source].reverse(), artifacts: [{ ...input.artifacts[0]!, sha256: digest(binary) }], build: { ...build, sdk } };
+  const bytes = Buffer.from(JSON.stringify(record) + "\r\n");
+  const path = join(input.from, MATERIAL_RECORD);
+  await writeFile(path, bytes, { mode: 0o700 });
+  const selected = await files.snapshotSelection(input);
+  expect(selected.find(file => file.path === MATERIAL_RECORD)).toEqual({ path: MATERIAL_RECORD, bytes, executable: true });
+  const summary = materialSummary(selected);
+  expect(await files.import(input)).toMatchObject(summary);
+  const staged = await stagePackage(files, issuer, parseStage({ name: "fixture", from: input.to, to: "packages/release", provenance: { kind: "local", label: "SDK fixture" } }));
+  expect(staged).toMatchObject(summary);
+  const out = join(root, "out");
+  expect(await files.export(staged.dir, out)).toMatchObject(summary);
+  expect(await readFile(join(out, MATERIAL_RECORD))).toEqual(bytes);
+  expect(materialSummary(await files.snapshotRelease(out))).toEqual(summary);
+  expect(await files.import({ ...input, from: out, to: "sources/again" })).toMatchObject(summary);
+  expect(validateMaterial(await files.snapshot("sources/again")).record).toEqual(record);
+}));
+
+test("[AUTHOR-024] [HOST-053] manual BuildInfo cannot supply SDK evidence or replace a conflicting record", async () => fixture(async (root, files, input, binary) => {
+  const sdk = { unbound: false, imports: {} };
+  const forged = { ...input, build: { ...build, sdk } };
+  expect(() => parseImport(forged)).toThrow(AuthorError);
+  await expect(files.import(forged)).rejects.toThrow(AuthorError);
+  const path = join(input.from, MATERIAL_RECORD);
+  await writeFile(path, "{}");
+  await expect(files.import(input)).rejects.toThrow(AuthorError);
+  await writeFile(path, JSON.stringify({ schema: 1, source: input.source, artifacts: [{ ...input.artifacts[0], sha256: digest(binary) }], build: { ...build, sdk } }));
+  for (const patch of [{ commands: [...build.commands].reverse() }, { toolchain: "other" }, { target: "other" }]) {
+    await expect(files.snapshotSelection({ ...input, build: { ...build, ...patch } })).rejects.toMatchObject({ code: "conflict" });
+  }
+  await expect(files.import({ ...input, source: [...input.source, "bin/runtime"], artifacts: [] })).rejects.toThrow(/sources and artifacts/);
+  await expect(files.import({ ...input, source: ["module.json"] })).rejects.toThrow(/missing files/);
+  await writeFile(join(input.from, "bin/runtime"), "changed");
+  await expect(files.import(input)).rejects.toMatchObject({ code: "conflict" });
+  await rm(path);
+  await symlink(join(input.from, "module.json"), path);
+  await expect(files.import(input)).rejects.toMatchObject({ code: "unsafe_source" });
+  await expect(lstat(join(root, "content", input.to))).rejects.toMatchObject({ code: "ENOENT" });
+}));
+
+test("[AUTHOR-016] automatic build selection requires a record and checks selected notes", async () => fixture(async (root, files) => {
+  const release = join(root, "build");
+  await mkdir(release);
+  await expect(files.snapshotRelease(release)).rejects.toThrow(/Missing build record/);
+  await writeFile(join(release, "chrona-material.json"), JSON.stringify({schema:1,source:["module.json","PLAN.md"],artifacts:[],build}));
+  await writeFile(join(release, "module.json"), manifest);
+  await writeFile(join(release, "PLAN.md"), " ");
+  await expect(files.snapshotRelease(release)).rejects.toThrow(/non-empty UTF-8/);
 }));
 
 test("imports and exports never replace existing files, empty directories, symlinks or snapshots", async () => fixture(async (root, files, input) => {
@@ -247,6 +300,17 @@ test("overwrite exports replace an existing directory completely and reject alia
   await expect(files.import({ ...input, overwrite: true })).rejects.toMatchObject({ code: "unsafe_source" });
   expect(await readFile(join(to, "bin/runtime"))).toEqual(Buffer.from(binary));
 }));
+
+test("[AUTHOR-016] distinguish local selection labels from stored material paths", () => {
+  expect(parseValidate({}, true)).toEqual({ path: "sources/check" });
+  expect(() => parseValidate({})).toThrow();
+  expect(parseValidate({ path: "sources/check" }, true).path).toBe("sources/check");
+  for (const path of ["/tmp/release", "packages/check", "packages/check/source", "sources/../check", "sources/Bad"]) {
+    expect(() => parseValidate({ path }, true)).toThrow(/sources\/check.*material\.from/);
+  }
+  expect(() => parseValidate({ path: "packages/check" })).toThrow(/packages\/check\/source/);
+  expect(parseValidate({ path: "packages/check/source" }).path).toBe("packages/check/source");
+});
 
 test("overwrite and validation contracts reject non-boolean flags and invalid paths", async () => fixture(async (root, _files, input) => {
   for (const overwrite of [null, "true", 1]) {
@@ -593,7 +657,7 @@ test("[AUTHOR-016] local manifest checks catch common kernel entry/tool/lock mis
     { entry: "lib/index.ts" }, { entry: { path: "index.ts" } }, { entry: { path: "index.ts", runtime: "bun --no-install" } },
     { entry: { path: "index.ts", runtime: "bun", args: [12] } },
     { effects: ["network", "network"] }, { effects: ["filesystem"] }, { name: "modules" }, { pages: [] },
-    { scopes: [] }, { description: "" }, { admin: "true" }, { uses: null }, { uses: ["modules."] }, { uses: ["*.read"] }, { uses: ["files.*", "files.*"] },
+    { scopes: [] }, { description: "" }, { admin: "true" }, { uses: null }, { uses: ["modules."] }, { uses: ["*.read"] }, { uses: ["*"] }, { uses: ["modules.list", "files.*", "*"] }, { uses: ["files.*", "files.*"] },
     { tools: [{ ...original.tools[0], parameters: { type: "object", required: ["missing"] } }] },
     { tools: [{ ...original.tools[0], parameters: { type: "object", properties: { inner: { type: "object", properties: {}, required: ["missing"] } } } }] },
     { tools: [{ ...original.tools[0], agentCallable: "false" }] },
@@ -606,7 +670,7 @@ test("[AUTHOR-016] local manifest checks catch common kernel entry/tool/lock mis
     expect((await validateWorkspace(files, { path, runTests: false })).checks.some(check => !check.ok), JSON.stringify(patch)).toBe(true);
   }
   await files.write(`${path}/module.json`, JSON.stringify({ ...original, entry: { path: "index.ts", runtime: "bun", args: ["--no-install"] }, tests: [],
-    admin: true, uses: ["modules.list", "files.*", "*"], tools: [] }));
+    admin: true, uses: ["modules.list", "files.*"], tools: [] }));
   expect((await validateWorkspace(files, { path })).checks.every(check => check.ok)).toBe(true);
   await files.write(`${path}/pyproject.toml`, "[project]\nname = 'fixture'\n");
   expect((await validateWorkspace(files, { path })).checks).toEqual(expect.arrayContaining([expect.objectContaining({ name: "dependencies", ok: false, detail: "pyproject.toml requires uv.lock in the workspace." })]));
@@ -753,7 +817,7 @@ test("[AUTHOR-024] snapshot typechecking includes migration SDK imports when ski
   expect(result.diagnostics.items.find(item => item.file === "index.ts")?.message).toContain("'@chrona/web-ui'");
 }));
 
-test.skipIf(!process.env.CHRONA_SDK)("[AUTHOR-024] validateWorkspace catches TypeScript contract errors and enforces zero-CSS page artifact rules", async () => validationFixture(async (files, path) => {
+test("[AUTHOR-024] validateWorkspace catches TypeScript contract errors and checks routed calls", async () => validationFixture(async (files, path) => {
   await files.write(`${path}/index.ts`, 'import { chrona } from "chrona"; export async function bad() { return chrona.call("modules.list", { nonexistentOption: 123 }); }\n');
   const brokenTs = await validateWorkspace(files, { path, runTests: false });
   expect(brokenTs.ok).toBe(false);
@@ -775,44 +839,93 @@ test.skipIf(!process.env.CHRONA_SDK)("[AUTHOR-024] validateWorkspace catches Typ
     return undefined;
   } });
   expect(routed.checks.find(check => check.name === "typecheck")).toMatchObject({ ok: true });
-
-  await files.write(`${path}/index.ts`, 'import { on } from "chrona"; on("tool", () => ({ result: {} }));\n');
-  await files.write(`${path}/dist/page.js`, 'import { defineChronaPage } from "@chrona/web-ui"; export default defineChronaPage(() => null);\n');
-  const incompatible = await validateWorkspace(files, { path, runTests: false }, { async call(target, args) {
-    expect(target).toBe("modules.compatibility");
-    expect(args.page).toContain("defineChronaPage");
-    return { blockers: ["@chrona/web-ui does not export defineChronaPage"] };
-  } });
-  expect(incompatible.ok).toBe(false);
-  expect(incompatible.checks).toContainEqual(expect.objectContaining({ detail: "@chrona/web-ui does not export defineChronaPage" }));
-  const zeroCssPage = await validateWorkspace(files, { path, runTests: false });
-  expect(zeroCssPage.checks.every(check => check.ok)).toBe(true);
-  expect(zeroCssPage.checks.find(check => check.name === "page-artifacts")).toMatchObject({ ok: true });
-
-  await files.write(`${path}/dist/page.css`, '.box { color: #ff0000; font-size: 11px; }\n'.repeat(200));
-  const hardcodedColor = await validateWorkspace(files, { path, runTests: false });
-  expect(hardcodedColor.checks.every(check => check.ok)).toBe(true);
-  await files.write(`${path}/dist/page.css`, '/* @import */ .box::after {content: "@scope"}');
-  expect((await validateWorkspace(files, { path, runTests: false })).checks).toContainEqual({ name: "page-artifacts", ok: true });
-  await files.write(`${path}/dist/page.css`, '@import "other.css";');
-  expect((await validateWorkspace(files, { path, runTests: false })).checks).toContainEqual(expect.objectContaining({ name: "page-artifacts", ok: false }));
-  expect(hardcodedColor.checks.find(check => check.name === "page-artifacts")).toMatchObject({ ok: true });
 }));
 
-for (const artifact of ["dist/ui.js", "dist/workspace.js", "page-bundle.js"]) {
-  test(`validateWorkspace checks the Web import map for ${artifact}`, async () => validationFixture(async (files, path) => {
-    const writePage = (javascript: string) => files.write(`${path}/${artifact}`, artifact === "page-bundle.js"
-      ? `export const javascript = ${JSON.stringify(javascript)};\nexport const css = "";\n`
-      : javascript);
-    await writePage('import browser from "undeclared-browser-package"; export default browser;\n');
-    const invalid = await validateWorkspace(files, { path, runTests: false });
-    expect(invalid.checks.find(check => check.name === "page-artifacts")).toMatchObject({ ok: false, detail: expect.stringContaining("shared Web import map") });
-
-    await writePage('import { defineChronaPage } from "@chrona/web-ui"; export default defineChronaPage(() => null);\n');
-    const valid = await validateWorkspace(files, { path, runTests: false });
-    expect(valid.checks.find(check => check.name === "page-artifacts")).toMatchObject({ ok: true });
+describe("[AUTHOR-024] registered Web page artifacts", () => {
+  const name = "reading-list", path = `sources/${name}`;
+  let release: MaterialFile[];
+  beforeAll(async () => fixture(async (root, files) => {
+    const { CHRONA_TEST_WEB_PACKAGE: web, CHRONA_TEST_WEB_DIGEST: expected, CHRONA_TEST_BUILD_CACHE: cache } = process.env;
+    if (!web || !expected || !cache) throw Error("Set CHRONA_TEST_WEB_PACKAGE, CHRONA_TEST_WEB_DIGEST and CHRONA_TEST_BUILD_CACHE");
+    const app = join(root, "app"), output = join(root, name);
+    for (const file of moduleTemplate({ name, description: "阅读清单", variant: "page" }).files) {
+      await Bun.write(join(app, file.path), Buffer.from(file.content, file.encoding ?? "utf8"));
+    }
+    const result = Bun.spawnSync([process.execPath, "--no-install", join(import.meta.dir, "../Chrona/apps/cli/src/index.ts"),
+      "package", "build", app, output, "--cache", cache, "--sdk-package", `web@${expected}=${web}`]);
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    release = await files.snapshotRelease(output);
+    expect(validateMaterial(release).record?.build.sdk).toMatchObject({ unbound: false, imports: { web: { digest: expected, unverified: false } } });
   }));
-}
+
+  // Keep the registration and outer hashes consistent so failures reach the Web checks.
+  function page({ javascript, artifact, css }: { javascript?: string; artifact?: string; css?: string }) {
+    const files = new Map(release.map(file => [file.path, { ...file }]));
+    const json = (file: string) => JSON.parse(files.get(file)!.bytes.toString());
+    const registration = json("page-registration.json"), paths = json("page-assets.json");
+    const record = parseMaterialRecord(files.get(MATERIAL_RECORD)!.bytes);
+    const { assets } = registration;
+    if (artifact) {
+      const original = paths[assets.javascript.name];
+      files.set(artifact, { ...files.get(original)!, path: artifact });
+      files.delete(original);
+      record.artifacts.find(item => item.path === original)!.path = artifact;
+      paths[assets.javascript.name] = artifact;
+    }
+    if (css === undefined) {
+      const original = paths[assets.css.name];
+      files.delete(original);
+      record.artifacts = record.artifacts.filter(item => item.path !== original);
+      delete paths[assets.css.name];
+      delete assets.css;
+    }
+    for (const [key, text] of Object.entries({ javascript, css })) {
+      if (text === undefined) continue;
+      const ref = assets[key];
+      files.get(paths[ref.name])!.bytes = Buffer.from(text);
+      ref.sha256 = digest(text);
+    }
+    files.get("page-assets.json")!.bytes = Buffer.from(JSON.stringify(paths));
+    files.get("page-registration.json")!.bytes = Buffer.from(JSON.stringify(registration));
+    for (const item of record.artifacts) item.sha256 = digest(files.get(item.path)!.bytes);
+    files.get(MATERIAL_RECORD)!.bytes = Buffer.from(JSON.stringify(record));
+    return [...files.values()];
+  }
+
+  test("propagates manifest blockers without sending page text and rejects missing SDK exports", async () => {
+    const incompatible = await validateSnapshot(page({}), { path, runTests: false }, { async call(target, args) {
+      expect(target).toBe("modules.compatibility");
+      expect(Object.keys(args).sort()).toEqual(["manifest", "offline", "protobufMaterial"]);
+      expect(args.offline).toBe(true);
+      return { blockers: ["manifest incompatible"] };
+    } });
+    expect(incompatible.ok).toBe(false);
+    expect(incompatible.checks).toContainEqual(expect.objectContaining({ ok: false, detail: "manifest incompatible" }));
+    const invalid = page({ javascript: 'import { missingExport } from "@chrona/web-ui"; export default missingExport;' });
+    expect(checkMaterial(invalid).checks).toContainEqual(expect.objectContaining({ name: "page-artifacts", ok: false,
+      detail: expect.stringContaining("@chrona/web-ui import missingExport missing") }));
+  });
+
+  test("accepts no CSS, literal colors and quoted rules but rejects external imports", () => {
+    for (const css of [undefined, '.box { color: #ff0000; font-size: 11px; }\n'.repeat(200), '/* @import */ .box::after {content: "@scope"}']) {
+      const { checks } = checkMaterial(page({ css }));
+      expect(checks.every(check => check.ok)).toBe(true);
+      expect(checks).toContainEqual({ name: "page-artifacts", ok: true });
+    }
+    expect(checkMaterial(page({ css: '@import "other.css";' })).checks).toContainEqual(expect.objectContaining({
+      name: "page-artifacts", ok: false, detail: expect.stringContaining("scope") }));
+  });
+
+  for (const artifact of ["dist/ui.js", "dist/workspace.js", "page-bundle.js"]) {
+    test(`checks the Web import map for registered ${artifact}`, () => {
+      const invalid = page({ artifact, javascript: 'import browser from "undeclared-browser-package"; export default browser;' });
+      expect(checkMaterial(invalid).checks).toContainEqual(expect.objectContaining({ name: "page-artifacts", ok: false,
+        detail: expect.stringContaining(`${artifact}: undeclared-browser-package is not in the shared Web import map`) }));
+      const valid = page({ artifact, javascript: 'import { defineChronaPage } from "@chrona/web-ui"; export default defineChronaPage(() => null);' });
+      expect(checkMaterial(valid).checks).toContainEqual({ name: "page-artifacts", ok: true });
+    });
+  }
+});
 
 test("[SDK-083] [AUTHOR-009] selected binary descriptor and schema artifacts retain bytes and modes across export and reimport", async () => fixture(async (root, files, input) => {
   const method = "chrona.starter.v1.EchoService/Execute";

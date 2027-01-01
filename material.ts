@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
-import { AuthorError, fail, object, relative, sourceDir, materialDir, workspaceDirectory } from "./contracts";
+import { z } from "zod";
+import { AuthorError, fail, object, relative, slug, sourceDir, materialDir, workspaceDirectory } from "./contracts";
 export type MaterialFile = { path: string; bytes: Buffer; executable?: boolean };
 
 export const MATERIAL_RECORD = "chrona-material.json";
 export const SOURCE_LIMITS = { outputBytes: 16384, readCharacters: 2000 } as const;
 export type Build = { commands: string[]; toolchain: string; target: string };
 export type Artifact = { path: string; executable?: boolean };
-export type MaterialRecord = { schema: 1; source: string[]; artifacts: (Artifact & { sha256: string })[]; build: Build };
+export type MaterialRecord = { schema: 1; source: string[]; artifacts: (Artifact & { sha256: string })[]; build: Build & { sdk?: z.infer<typeof sdkEvidence> } };
 export type ImportMaterial = { from: string; to: string; source: string[]; artifacts: Artifact[]; build: Build; overwrite?: boolean };
 export type ExportMaterial = { path: string; to: string; overwrite?: boolean };
 export const digest = (value: Buffer | string) => createHash("sha256").update(value).digest("hex");
@@ -39,7 +40,23 @@ function selection(source: unknown, artifacts: unknown, recorded: boolean) {
   checkPaths(paths);
   return { source: sources, artifacts: outputs };
 }
-function build(value: unknown): Build {
+// The injected SDK does not expose the module-material schema. Mirror only its
+// SDK evidence here; provider identity and approval are verified by the host.
+const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+const specifier = z.string().refine(value => value.trim().length > 0);
+const symbols = z.array(z.string().min(1));
+const external = z.strictObject({ path: z.string().transform(materialPath), sha256 });
+const runtime = external.extend({ specifier, externals: z.record(specifier, external).optional(),
+  resourceLoader: external.extend({ prefix: z.string().regex(/^\/(?:[\w-]+\/)+$/) }).optional() });
+const sdkEvidence = z.strictObject({
+  runtime: runtime.extend({ exports: symbols.optional(),
+    externals: z.record(specifier, external.extend({ exports: symbols.optional() })).optional() }).optional(),
+  unbound: z.boolean(),
+  imports: z.record(z.string().regex(slug), z.strictObject({ digest: sha256, entry: sha256, builder: sha256,
+    protobuf: sha256.optional(), runtime: runtime.optional(), symbols, unverified: z.boolean(),
+    externalSymbols: z.record(specifier, symbols).optional() })),
+});
+export function buildInfo(value: unknown): Build {
   const row = object(value, ["commands", "toolchain", "target"]);
   if (!Array.isArray(row.commands)) return fail("build.commands must be an array of commands.");
   function note(field: string, value: unknown) {
@@ -52,7 +69,7 @@ function build(value: unknown): Build {
 export function parseImport(value: unknown): ImportMaterial {
   const row = object(value, ["from", "to", "source", "artifacts", "build", "overwrite"], ["from", "to", "source", "artifacts", "build"]);
   const overwrite = row.overwrite === undefined ? undefined : typeof row.overwrite === "boolean" ? row.overwrite : fail("Expected a boolean overwrite flag.");
-  return { from: workspaceDirectory(row.from), to: sourceDir(row.to), ...selection(row.source, row.artifacts, false), build: build(row.build), ...(overwrite === undefined ? {} : { overwrite }) };
+  return { from: workspaceDirectory(row.from), to: sourceDir(row.to), ...selection(row.source, row.artifacts, false), build: buildInfo(row.build), ...(overwrite === undefined ? {} : { overwrite }) };
 }
 export function parseExport(value: unknown): ExportMaterial {
   const row = object(value, ["path", "to", "overwrite"], ["path", "to"]);
@@ -64,7 +81,14 @@ export function parseMaterialRecord(bytes: Buffer): MaterialRecord {
   try { value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); } catch { return fail("Material record must be UTF-8 JSON."); }
   const row = object(value, ["schema", "source", "artifacts", "build"]);
   if (row.schema !== 1) return fail("Expected material record schema 1.");
-  return { schema: 1, ...selection(row.source, row.artifacts, true), build: build(row.build) } as MaterialRecord;
+  const { sdk, ...notes } = object(row.build, ["commands", "toolchain", "target", "sdk"], ["commands", "toolchain", "target"]);
+  const build: MaterialRecord["build"] = buildInfo(notes);
+  if (sdk !== undefined) {
+    const result = sdkEvidence.safeParse(sdk);
+    if (!result.success) return fail(`Invalid build.sdk at ${result.error.issues[0]!.path.join(".") || "root"}.`);
+    build.sdk = result.data;
+  }
+  return { schema: 1, ...selection(row.source, row.artifacts, true), build } as MaterialRecord;
 }
 /** Validate full snapshots, including the record's actual bytes/modes and exact membership. */
 export function validateMaterial(files: MaterialFile[]) {
@@ -84,6 +108,16 @@ export function validateMaterial(files: MaterialFile[]) {
     if (artifact && (digest(file.bytes) !== artifact.sha256 || Boolean(file.executable) !== Boolean(artifact.executable))) throw new AuthorError("conflict", "Artifact bytes or executable mode differ from the material record.");
   }
   if (record && files.length !== record.source.length + record.artifacts.length + 1) return fail("Material record names missing files.");
+  const runtime = record?.build.sdk?.runtime;
+  if (runtime) {
+    // Only the provider's own runtime is in this snapshot, not its imported SDKs.
+    for (const entry of [runtime, ...Object.values(runtime.externals ?? {}), runtime.resourceLoader]) {
+      if (!entry) continue;
+      const actual = artifacts.size ? artifacts.get(entry.path)?.sha256 :
+        sources.has(entry.path) && digest(files.find(file => file.path === entry.path)!.bytes);
+      if (actual !== entry.sha256) throw new AuthorError("conflict", `build.sdk.runtime does not match ${entry.path}.`);
+    }
+  }
   return { bytes: total, record };
 }
 export function materialSummary(files: MaterialFile[]) {

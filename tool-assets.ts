@@ -20,6 +20,7 @@ export const pageAssets = [
   "preview-tools.ts",
   "src/App.tsx",
   "src/checklist.ts",
+  "src/page.css",
   "src/pages.ts",
   "src/Workspace.tsx",
   "test.ts",

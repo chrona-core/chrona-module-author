@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import * as childProcess from "node:child_process";
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -48,6 +49,31 @@ test.skipIf(!process.env.CHRONA_PROTO_GENERATOR)("[SDK-080] detached starter rep
       expect(out.exitCode, out.stderr.toString()).toBe(0);
     }
   }), 120_000);
+
+test("[AUTHOR-024] detached Git prepare and build have no implicit command deadline", () =>
+  withStarter(async (source, commit, output) => {
+    const cli = join(source, "fixture-cli.ts"), previous = process.env.CHRONA_PACKAGE_CLI;
+    const config = moduleTemplate(input).files.find(file => file.path === "module.config.ts")!;
+    await writeFile(cli, `
+      const [, , , phase, dir] = process.argv;
+      if (await Bun.file(dir + "/module.config.ts").text() !== ${JSON.stringify(config.content)}) process.exit(2);
+      if (phase === "build") process.exit(1);
+    `);
+    const spawn = spyOn(childProcess, "spawn");
+    try {
+      process.env.CHRONA_PACKAGE_CLI = cli;
+      await expect(buildGit(source, commit, output, async () => ({}))).rejects.toMatchObject({
+        code: "failed", message: expect.stringContaining("Package build failed (exit 1)"),
+      });
+      const commands = spawn.mock.calls.filter(([, args]) => Array.isArray(args) && args[0] === cli);
+      expect(commands).toHaveLength(2);
+      for (const [, , options] of commands) expect(options).not.toHaveProperty("timeout");
+    } finally {
+      spawn.mockRestore();
+      if (previous === undefined) delete process.env.CHRONA_PACKAGE_CLI;
+      else process.env.CHRONA_PACKAGE_CLI = previous;
+    }
+  }));
 
 // Run with the packaged SDK loader. No import of a kernel, CLI implementation or workspace package.
 const hasOfflinePackageRuntime = Boolean(process.env.CHRONA_PACKAGE_CLI && process.env.CHRONA_SDK);

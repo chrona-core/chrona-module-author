@@ -54,8 +54,7 @@
           "$ref": "#/$defs/chrona.author.v1.Material.jsonschema.strict.json"
         },
         "materialDigest": {
-          "description": "SHA-256 of the exact snapshot returned by validate.",
-          "minLength": 1,
+          "description": "Optional pin from a previous validation.",
           "pattern": "^[a-f0-9]{64}$",
           "type": "string"
         },
@@ -66,17 +65,18 @@
         "project": {
           "$ref": "#/$defs/chrona.author.v1.ProjectSelection.jsonschema.strict.json"
         },
+        "release": {
+          "minLength": 1,
+          "type": "string"
+        },
         "to": {
-          "description": "New packages/<name> directory for the reviewed release.",
+          "description": "Omit to allocate a new packages directory.",
           "minLength": 1,
           "type": "string"
         }
       },
       "required": [
         "name",
-        "material",
-        "materialDigest",
-        "to",
         "project"
       ],
       "title": "Deliver Request",

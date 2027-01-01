@@ -21,7 +21,7 @@
           "type": "string"
         },
         "web": {
-          "description": "Web compatibility identifier passed to modules.compatibility.",
+          "description": "Retired. Explicit values are rejected; this cannot select an SDK.",
           "minLength": 1,
           "type": "string"
         }

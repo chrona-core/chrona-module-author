@@ -16,10 +16,9 @@ export default defineModule({
   version: "0.5.0",
   description: "Guides the current Agent, opens app Git workspaces, builds exact commits, and transfers verified materials.",
 
-  provides: { workspace: "1.0.0", proposals: "3.0.0" },
+  provides: { workspace: "1.1.0", submission: "1.0.0" },
 
   dependencies: {
-    "chat.conversations": { version: "^2.0.0", optional: true, feature: "当前对话方案", uses: ["chat.proposal-context", "chat.proposal-saved"] },
     "kernel.modules": { version: "^1.0.0" },
     "qq.channels": { version: "^2.0.0", optional: true, feature: "QQ 观察点查询", uses: ["qq.observation-points"] },
     "web.pages": { version: "^1.0.0", optional: true, feature: "Web 页面目录查询", uses: ["web.catalog"] },
@@ -27,18 +26,15 @@ export default defineModule({
 
   runtime: { activated: true },
 
-  permissions: { admin: true, uses: ["modules.*", "workspace-local.calls"] },
+  permissions: { admin: true, uses: ["modules.*", "module-callback.describe", "module-callback.invoke", "workspace-local.calls"] },
 
-  data: { schema: 1, storage: { proposals: { kind: "sqlite" }, workspace: { kind: "tree", area: "content" } } },
+  data: { schema: 1, storage: { submissions: { kind: "sqlite" }, proposals: { kind: "sqlite" }, workspace: { kind: "tree", area: "content" } } },
 
   tools: {
+    "submission-set": {method: WorkspaceService.method.submissionSet, contract: "submission", agent: "never", visibility: ["modules"]},
     build: { method: WorkspaceService.method.build, contract: "workspace", agent: "never", visibility: ["modules"] },
     "observation-points": { method: WorkspaceService.method.observationPoints, agent: "explicit", contract: "workspace", visibility: ["modules"], readOnly: true },
-    plan: { method: WorkspaceService.method.plan },
-    proposals: { method: WorkspaceService.method.proposals, readOnly: true },
-    proposal: { method: WorkspaceService.method.proposal, readOnly: true },
-    revise: { method: WorkspaceService.method.revise },
-    review: { method: WorkspaceService.method.review, contract: "proposals", agent: "never", visibility: ["modules"], readOnly: true },
+    projects: {method: WorkspaceService.method.projects, contract: "workspace", agent: "never", visibility: ["modules"], readOnly: true},
     template: { method: WorkspaceService.method.template },
     write: { method: WorkspaceService.method.write, agent: "explicit", contract: "workspace", visibility: ["modules", "owner"] },
     read: { method: WorkspaceService.method.read, agent: "explicit", contract: "workspace", visibility: ["modules", "owner"], idempotent: true },

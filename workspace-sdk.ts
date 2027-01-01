@@ -1,13 +1,7 @@
-import { existsSync } from "node:fs";
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
-import { join, resolve, sep } from "node:path";
-
-export type WebSdkBundle = {
-  buildPageJs: string;
-  buildPageDts: string;
-  webUiDts: string;
-  runtimeImports: Record<string, string>;
-};
+import { existsSync, lstatSync } from "node:fs";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 export const defaultRuntimeImports: Record<string, string> = {
   react: "/runtime/react.js",
@@ -200,73 +194,35 @@ type BufferEncoding = "ascii" | "utf8" | "utf-8" | "utf16le" | "ucs2" | "ucs-2" 
 
 export function resolveHostSdkDir(): string | undefined {
   const dir = process.env.CHRONA_SDK;
-  return dir && existsSync(join(dir, "sdk.ts")) ? resolve(dir) : undefined;
+  return dir && existsSync(join(dir, "sdk.d.ts")) ? resolve(dir) : undefined;
 }
 
-export async function resolveWebSdk(call?: (target: string, args: Record<string, unknown>) => Promise<unknown>): Promise<WebSdkBundle | undefined> {
-  if (call) {
-    try {
-      const response = await call("web.catalog", { sdk: true }) as { sdk?: Partial<WebSdkBundle> } | null;
-      if (response?.sdk?.buildPageJs && response.sdk.webUiDts) {
-        return {
-          buildPageJs: response.sdk.buildPageJs,
-          buildPageDts: response.sdk.buildPageDts ?? 'export declare function buildChronaPage(options: { entry: string; module: string; css?: string }): Promise<{ javascript: string; css?: string }>;\n',
-          webUiDts: response.sdk.webUiDts,
-          runtimeImports: response.sdk.runtimeImports ?? defaultRuntimeImports,
-        };
-      }
-    } catch (error) {
-      console.error(JSON.stringify({ component: "author", event: "web_sdk_unavailable", error: String(error) }));
-    }
-  }
-  return undefined;
-}
-
-export function renderWorkspacePreload(options: { processHelper?: string; hasWebUi: boolean }): string {
-  const helperLine = options.processHelper
-    ? `process.env.CHRONA_PROCESS_HELPER ??= ${JSON.stringify(options.processHelper)};\n`
-    : "";
-  const webUiBlock = options.hasWebUi
-    ? `    build.module("@chrona/web-ui/build-page", () => ({\n      contents: \`export * from \${JSON.stringify(join(root, "web-ui", "build-page.js"))};\`,\n      loader: "js",\n    }));\n`
-    : "";
+/** Keep the same explicit package selection on both commands. No directory is inferred. */
+export function workspaceSdkNext(providers: string[]) {
+  const args = providers.map((provider, i) => ` --sdk-package "${provider}@\${SDK_DIGEST_${i + 1}:?}=\${SDK_DIR_${i + 1}:?}"`).join("");
   return [
-    'import { plugin } from "bun";',
-    'import { mkdirSync } from "node:fs";',
-    'import { tmpdir } from "node:os";',
-    'import { dirname, join } from "node:path";',
-    'import { fileURLToPath } from "node:url";',
-    "",
-    "const root = dirname(fileURLToPath(import.meta.url));",
-    'const sdk = process.env.CHRONA_SDK ?? join(root, "chrona-runtime");',
-    "process.env.CHRONA_SDK ??= sdk;",
-    helperLine + 'if (!process.env.CHRONA_DATA) {',
-    '  const scratch = join(tmpdir(), `chrona-workspace-${process.pid}`);',
-    '  const data = join(scratch, "data");',
-    '  const content = join(scratch, "content");',
-    "  mkdirSync(data, { recursive: true });",
-    "  mkdirSync(content, { recursive: true });",
-    "  process.env.CHRONA_DATA = data;",
-    "  process.env.CHRONA_CONTENT ??= content;",
-    "}",
-    "",
-    "plugin({",
-    '  name: "chrona-workspace-sdk",',
-    "  setup(build) {",
-    "    for (const [name, file] of [",
-    '      ["chrona", "sdk.ts"],',
-    '      ["chrona/storage", "storage.ts"],',
-    '      ["chrona/testing", "testing.ts"],',
-    '      ["chrona/preview", "preview.ts"],',
-    '      ["chrona/protobuf", "protobuf.ts"],',
-    '      ["chrona/process", "process.ts"],',
-    '      ["chrona/transport", "transport.ts"],',
-    "    ]) {",
-    '      build.module(name, () => ({ contents: `export * from ${JSON.stringify(join(sdk, file))};`, loader: "js" }));',
-    "    }",
-    webUiBlock + "  },",
-    "});",
-    "",
-  ].join("\n");
+    ...providers.map((provider, i) => `SDK preparation unavailable without an authorized target for ${provider}. For offline use set SDK_DIGEST_${i + 1} and SDK_DIR_${i + 1} to its approved runtime material digest and complete package directory.`),
+    `chrona package sdk .${args}`,
+    "chrona package prepare . --cache ../cache",
+    `chrona package build . ../release --cache ../cache${args}`,
+  ];
+}
+
+export async function workspaceProviders(workspace: string) {
+  const path = join(workspace, "module.config.ts");
+  if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) throw Error("Expected a regular module.config.ts");
+  const ts = await import("typescript");
+  const file = ts.createSourceFile(path, await readFile(path, "utf8"), ts.ScriptTarget.Latest);
+  const providers = new Set<string>();
+  for (const node of file.statements) {
+    if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier)) continue;
+    const clause = node.importClause, bindings = clause?.namedBindings;
+    if (clause?.isTypeOnly || (!clause?.name && bindings && ts.isNamedImports(bindings) &&
+      bindings.elements.length && bindings.elements.every(item => item.isTypeOnly))) continue;
+    const match = /^@chrona\/([a-z][a-z0-9-]*)-sdk$/.exec(node.moduleSpecifier.text);
+    if (match) providers.add(match[1]!);
+  }
+  return [...providers];
 }
 
 export function workspaceCompilerOptions(options: { hasChrona: boolean; hasWebUi: boolean }) {
@@ -280,12 +236,6 @@ export function workspaceCompilerOptions(options: { hasChrona: boolean; hasWebUi
       "chrona/protobuf": ["./.chrona/chrona/protobuf.d.ts"],
       "chrona/process": ["./.chrona/chrona/process.d.ts"],
       "chrona/transport": ["./.chrona/chrona/transport.d.ts"],
-    });
-  }
-  if (options.hasWebUi) {
-    Object.assign(paths, {
-      "@chrona/web-ui": ["./.chrona/web-ui/web-ui.d.ts"],
-      "@chrona/web-ui/build-page": ["./.chrona/web-ui/build-page.d.ts"],
     });
   }
   return {
@@ -307,75 +257,31 @@ export function workspaceCompilerOptions(options: { hasChrona: boolean; hasWebUi
   };
 }
 
-export function renderWorkspaceTsconfig(options: { hasChrona: boolean; hasWebUi: boolean }): string {
-  return `${JSON.stringify({
-    compilerOptions: workspaceCompilerOptions(options),
-    include: ["**/*.ts", "**/*.tsx", ".chrona/globals.d.ts"],
-    exclude: ["node_modules", "dist", ".chrona/chrona", ".chrona/chrona-runtime", ".chrona/web-ui"],
-  }, null, 2)}\n`;
-}
-
-/** Write non-submitted local SDK shims into an external authoring workspace so plain `bun` and `tsc` work out of the box. */
+/** Only declarations go into an exported project. Provider artifacts stay with the standard CLI. */
 export async function writeWorkspaceShims(workspace: string, options: { uses?: string[]; admin?: boolean; call?: (target: string, args: Record<string, unknown>) => Promise<unknown>; writeProjectConfigs?: boolean } = {}) {
-  const chronaRoot = join(workspace, ".chrona");
-  await mkdir(chronaRoot, { recursive: true, mode: 0o700 });
-  await writeFile(join(chronaRoot, "globals.d.ts"), WORKSPACE_GLOBALS_DTS, { mode: 0o600 });
-  const sdkDir = resolveHostSdkDir();
+  const root = join(workspace, ".chrona"), sdkDir = resolveHostSdkDir();
+  const create = { mode: 0o600, flag: "wx" };
+  await mkdir(root, { mode: 0o700 });
+  await writeFile(join(root, "globals.d.ts"), WORKSPACE_GLOBALS_DTS, create);
   if (sdkDir) {
-    const manifestPath = join(workspace, "module.json");
-    let declaration: string | undefined;
-    if (options.call && (options.uses || existsSync(manifestPath))) {
-      const { uses = [], admin = false } = options.uses ? options : JSON.parse(await readFile(manifestPath, "utf8"));
+    const types = join(root, "chrona");
+    await mkdir(types, { mode: 0o700 });
+    const manifest = join(workspace, "module.json");
+    let calls: string | undefined;
+    if (options.call && (options.uses || lstatSync(manifest, { throwIfNoEntry: false })?.isFile())) {
+      const { uses = [], admin = false } = options.uses ? options : JSON.parse(await readFile(manifest, "utf8"));
       const response = await options.call("workspace-local.calls", { uses, admin }) as { declaration?: unknown } | null;
       if (typeof response?.declaration !== "string" || !response.declaration.trim()) throw new Error("Workspace call declarations are unavailable.");
-      declaration = response.declaration;
+      calls = response.declaration;
     }
-    const runtimeDir = join(chronaRoot, "chrona-runtime");
-    const typesDir = join(chronaRoot, "chrona");
-    await mkdir(typesDir, { recursive: true, mode: 0o700 });
-    await cp(sdkDir, runtimeDir, {
-      recursive: true,
-      filter: (src: string) => !src.includes(`${sep}typecheck`) && !src.endsWith(".bun.test.ts") && !src.endsWith(".d.ts"),
-    });
-    await cp(sdkDir, typesDir, {
-      recursive: true,
-      filter: (src: string) => (declaration === undefined || src !== join(sdkDir, "calls.d.ts")) &&
-        (src === sdkDir || src.endsWith(".d.ts") || src.endsWith("package.json")),
-    });
-    if (declaration !== undefined) await writeFile(join(typesDir, "calls.d.ts"), declaration, { mode: 0o600 });
-  }
-  const webSdk = await resolveWebSdk(options.call);
-  if (webSdk) {
-    const webUiDir = join(chronaRoot, "web-ui");
-    await mkdir(webUiDir, { recursive: true, mode: 0o700 });
-    await Promise.all([
-      writeFile(join(webUiDir, "build-page.js"), webSdk.buildPageJs, { mode: 0o600 }),
-      writeFile(join(webUiDir, "build-page.d.ts"), webSdk.buildPageDts, { mode: 0o600 }),
-      writeFile(join(webUiDir, "web-ui.d.ts"), webSdk.webUiDts, { mode: 0o600 }),
-      writeFile(join(webUiDir, "runtime-imports.json"), `${JSON.stringify(webSdk.runtimeImports, null, 2)}\n`, { mode: 0o600 }),
-      writeFile(join(webUiDir, "package.json"), `${JSON.stringify({
-        name: "@chrona/web-ui",
-        private: true,
-        type: "module",
-        types: "./web-ui.d.ts",
-        exports: {
-          ".": { types: "./web-ui.d.ts" },
-          "./build-page": { types: "./build-page.d.ts", default: "./build-page.js" },
-        },
-      }, null, 2)}\n`, { mode: 0o600 }),
-    ]);
-  }
-  const processHelper = process.env.CHRONA_PROCESS_HELPER;
-  await writeFile(join(chronaRoot, "preload.ts"), renderWorkspacePreload({ processHelper, hasWebUi: Boolean(webSdk) }), { mode: 0o600 });
-  if (options.writeProjectConfigs !== false) {
-    const bunfigPath = join(workspace, "bunfig.toml");
-    if (!existsSync(bunfigPath)) {
-      await writeFile(bunfigPath, 'preload = ["./.chrona/preload.ts"]\n', { mode: 0o600 });
+    for (const file of await readdir(sdkDir)) if (file.endsWith(".d.ts")) {
+      await writeFile(join(types, file), file === "calls.d.ts" && calls ? calls : await readFile(join(sdkDir, file)), create);
     }
-    const tsconfigPath = join(workspace, "tsconfig.json");
-    if (!existsSync(tsconfigPath)) {
-      await writeFile(tsconfigPath, renderWorkspaceTsconfig({ hasChrona: Boolean(sdkDir), hasWebUi: Boolean(webSdk) }), { mode: 0o600 });
+    // Only validate.ts's disposable test directory needs a preload, never the user's workspace.
+    if (options.writeProjectConfigs === false && !process.env.CHRONA_SDK_LOADER) {
+      const loader = pathToFileURL(join(sdkDir, "chrona-sdk-loader.ts")).href;
+      await writeFile(join(root, "preload.ts"), `process.env.CHRONA_SDK = ${JSON.stringify(sdkDir)};\nawait import(${JSON.stringify(loader)});\n`, create);
     }
   }
-  return { hasChrona: Boolean(sdkDir), hasWebUi: Boolean(webSdk), webSdk };
+  return { hasChrona: !!sdkDir, hasWebUi: false };
 }

@@ -1,0 +1,59 @@
+{
+  "$defs": {
+    "chrona.author.v1.CheckRequest.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "items": {
+            "$ref": "#/$defs/chrona.author.v1.SubmissionFile.jsonschema.strict.json"
+          },
+          "type": "array"
+        },
+        "materialDigest": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "operation": {
+          "type": "string"
+        },
+        "project": {
+          "items": {
+            "$ref": "#/$defs/chrona.author.v1.SubmissionFile.jsonschema.strict.json"
+          },
+          "type": "array"
+        },
+        "projectDigest": {
+          "type": "string"
+        },
+        "tested": {
+          "type": "boolean"
+        }
+      },
+      "title": "Check Request",
+      "type": "object"
+    },
+    "chrona.author.v1.SubmissionFile.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "base64": {
+          "type": "string"
+        },
+        "executable": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "title": "Submission File",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.CheckRequest.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.CheckRequest.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

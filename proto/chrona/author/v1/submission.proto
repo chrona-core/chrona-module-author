@@ -1,0 +1,26 @@
+syntax = "proto3";
+package chrona.author.v1;
+
+// Implemented by a submission extension, not exposed as an Author tool.
+service SubmissionChecker {
+  // Check the selected material without modifying the submission.
+  rpc Check(CheckRequest) returns (CheckResponse);
+}
+message SubmissionFile {
+  optional string path = 1;
+  optional string base64 = 2;
+  optional bool executable = 3;
+}
+message CheckRequest {
+  optional string operation = 1;
+  optional string name = 2;
+  optional bool tested = 3;
+  optional string material_digest = 4;
+  repeated SubmissionFile files = 5;
+  optional string project_digest = 6;
+  repeated SubmissionFile project = 7;
+}
+message CheckResponse {
+  optional bool ok = 1;
+  optional string reason = 2;
+}

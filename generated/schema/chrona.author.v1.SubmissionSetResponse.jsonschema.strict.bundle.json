@@ -1,0 +1,29 @@
+{
+  "$defs": {
+    "chrona.author.v1.SubmissionSetResponse.jsonschema.strict.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "registrationKey": {
+          "enum": [
+            "check"
+          ],
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "ok",
+        "registrationKey"
+      ],
+      "title": "Submission Set Response",
+      "type": "object"
+    }
+  },
+  "$id": "chrona.author.v1.SubmissionSetResponse.jsonschema.strict.bundle.json",
+  "$ref": "#/$defs/chrona.author.v1.SubmissionSetResponse.jsonschema.strict.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
