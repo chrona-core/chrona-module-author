@@ -1,14 +1,33 @@
-# Chrona 页面模板
+# Chrona 页面工程
 
-零自定义 CSS 的双语列表管理黄金样板（`src/App.tsx`），直接组合 `@chrona/web-ui` 的吸顶 `PageHeader`、`FilterBar`、`SectionPanel`、`ItemRow`（单主操作 + `⋯` 菜单）与 `Dialog`。
+默认是双语清单，`src/App.tsx` 提供增删改查，`index.ts` 使用服务端 KV。布局、只读侧栏和改业务的文件顺序见 [AGENTS.md](AGENTS.md)。以下命令均从工程根执行，使用独立父目录，`../release` 必须是新目录。
 
-在 `proto/chrona/checklist/v1/checklist.proto` 定义请求和响应，重新生成 `generated/` 后在 `module.config.ts` 绑定 `ChecklistService.method` 下的对应方法。`index.ts` 用 `defineHandlers<typeof config>` 实现工具，页面由 Web SDK 自动登记。`data.storage` 声明 `checklist` KV 资源，`page` 指向 `src/App.tsx`。标准构建自动打包 `index.ts`、`build.tests` 中的 `test.ts` 和页面 `dist/page.js`。
+## 修改协议后
 
-在 `src/pages.ts` 中选择布局。默认 `layout = 'document'`，改为 `'workspace'` 即可使用带列表导航和详情的工作台。两种布局共用增删改、筛选和提示。只有工作台可打开其他应用的扩展。
+原样模板已有生成物。改动 `proto/` 后，用匹配的 Chrona 源码和已备好的生成工具（`CHRONA_ROOT` 为该源码根目录）运行：
 
-如需向其他应用提供只读清单，将 `provideSidebar` 设为 `true`。预览和实际激活共用登记定义。单应用预览会排除自己的扩展，联调时在另一个工作台中打开摘要。更改配置后重新构建并重启预览。
+```sh
+bun --no-install "${CHRONA_ROOT:?}/scripts/protobuf/generate.ts" --input proto --out generated
+bun --no-install "${CHRONA_ROOT:?}/scripts/protobuf/generate.ts" --input proto --out generated --check
+```
 
-- 使用活动 Web 的 `web.catalog` 和 `AGENTS.md` 选择布局并实现页面。
-- 运行 `chrona package prepare . --cache ../cache` 和 `chrona package build . ../release --cache ../cache --web-sdk .chrona/web-ui/build-page.js`，用宿主 SDK 在运行包内执行 `test.ts`。
-- Mind 协调任务按阶段指引交付构建结果。
-- 可选本地调试使用 `preview.ts` 或浏览器截图。预览时将 `CHRONA_WEB_ASSETS` 指向匹配版本的 Web 构建目录并运行 `bun run dev`。
+同步方法绑定、实现和测试；不要手改 `generated/`。
+
+## 离线目标与构建
+
+先取得本次核准的完整 Web 运行包。`SDK_DIGEST_1` 填其运行材料摘要，`SDK_DIR_1` 填整包绝对路径。变量只传值，不授予权限。缺包或摘要不符就保留工程并请求正确材料，不用活动版本或目录查询结果替代。仅当宿主明确为本次调用提供在线目标时才走宿主路径，不混用离线绑定。
+
+```sh
+chrona package sdk . --sdk-package "web@${SDK_DIGEST_1:?}=${SDK_DIR_1:?}"
+chrona package prepare . --cache ../cache
+chrona package build . ../release --cache ../cache --sdk-package "web@${SDK_DIGEST_1:?}=${SDK_DIR_1:?}"
+(cd ../release && bun --no-install test.ts)
+```
+
+`prepare` 准备锁定依赖缓存。工程中另有匹配锁文件的开发依赖和 TypeScript 时，用 `tsc -p .chrona/tsconfig.json` 检查类型。核对 `.chrona/sdk.json` 的 `imports.web` 与 `../release/chrona-material.json` 的 `build.sdk.imports.web`，确认摘要、入口和运行时一致。修复后用新输出目录重建、复测。
+
+## 可选界面预览
+
+在具备开发依赖的工程中运行 `CHRONA_WEB_ASSETS="${SDK_DIR_1:?}" bun run dev`，打开打印的本地地址。预览固定读取 `../release` 的页面和样式，修改后重新构建并重启预览。身份、工具和内存数据均为模拟；真实登记、授权、重启持久化须另行联测。
+
+交付时分开保存工程与运行包；工程含源码、锁、完整协议和生成物、测试及文档，排除 `.chrona/`、依赖目录和凭据。可用时按 `chrona-delivery` 准备审核材料，未批准不激活。

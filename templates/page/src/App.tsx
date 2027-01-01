@@ -96,7 +96,7 @@ function Checklist({ workspace }: { workspace: boolean }) {
         <PageHeader level={1} title={t('待办清单', 'Checklist')} actions={addButton} filters={filters} />
         {status}
         {filtered.length > 0 && <SectionPanel title={t('事项列表', 'Items')} count={filtered.length} flush>
-          <ul className="ui-item-list">{filtered.map(record => <li key={record.id}>{row(record)}</li>)}</ul>
+          <ul className="ui-item-list checklist-items">{filtered.map(record => <li key={record.id}>{row(record)}</li>)}</ul>
         </SectionPanel>}
       </PageShell>}
 

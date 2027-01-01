@@ -1,31 +1,50 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open, readdir, realpath } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
+
+async function read(root: string, path: string) {
+  if (path.split(/[/\\]/).some(part => !part || part === '.' || part === '..')) throw Error(`Invalid package path: ${path}`);
+  const file = join(root, path);
+  if (await realpath(file) !== file) throw Error(`Unsafe release path: ${path}`);
+  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.nlink !== 1) throw Error(`Invalid release file: ${path}`);
+    return { bytes: await handle.readFile(), executable: Boolean(stat.mode & 0o111) };
+  } finally { await handle.close(); }
+}
+
+// Serve only the browser files from the same Web package used by the build.
+export async function previewWeb(root: string, expected: string) {
+  const paths = (await readdir(root, { recursive: true, withFileTypes: true }))
+    .filter(entry => !entry.isDirectory())
+    .map(entry => relative(root, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
+    .sort((a, b) => a.localeCompare(b));
+  const digest = createHash('sha256');
+  const assets = new Map<string, string>();
+  for (const path of paths) {
+    const { bytes, executable } = await read(root, path);
+    digest.update(path).update('\0').update(`${executable ? '755' : '644'}:${bytes.byteLength}:`).update(bytes).update('\0');
+    if (path === 'index.html' || path === 'style.css' || /^runtime\/[\w-]+\.js$/.test(path)) assets.set('/' + path, bytes.toString('utf8'));
+  }
+  if (digest.digest('hex') !== expected) throw Error(`Preview requires the complete Web package used for the build: web@${expected}`);
+  return assets;
+}
 
 // Keep a single snapshot of the compiled files for both validation and display.
 export async function previewMaterials(root: string, id: string) {
   if (typeof id !== 'string' || !/^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(id)) throw Error('Invalid Protobuf material id');
   const prefix = `contracts/protobuf/${id}/`;
   const files = new Map<string, Uint8Array>();
-  async function read(path: string) {
-    const file = join(root, path);
-    if (await realpath(file) !== file) throw Error(`Unsafe release path: ${path}`);
-    const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    try {
-      const stat = await handle.stat();
-      if (!stat.isFile() || stat.nlink !== 1) throw Error(`Invalid release file: ${path}`);
-      return { bytes: await handle.readFile(), executable: Boolean(stat.mode & 0o111) };
-    } finally { await handle.close(); }
-  }
-  const record = JSON.parse((await read('chrona-material.json')).bytes.toString('utf8'));
+  const record = JSON.parse((await read(root, 'chrona-material.json')).bytes.toString('utf8'));
   const artifacts = record.artifacts.filter((entry: { path: string }) => entry.path.startsWith('contracts/protobuf/'));
   for (const item of artifacts) {
     const path = item.path;
     if (!path.startsWith(prefix) || files.has(path) || !/^(descriptor\.bin|schema\/[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\.jsonschema\.strict\.bundle\.json)$/.test(path.slice(prefix.length))) {
       throw Error(`Unexpected Protobuf file: ${path}`);
     }
-    const { bytes, executable } = await read(path);
+    const { bytes, executable } = await read(root, path);
     if (executable !== (item.executable ?? false) || createHash('sha256').update(bytes).digest('hex') !== item.sha256) {
       throw Error(`Protobuf artifact differs from its record: ${path}`);
     }
